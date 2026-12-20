@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -191,8 +192,9 @@ fun ChatScreen(
         modifier = Modifier
             .fillMaxSize()
             .then(if (vanishMode) Modifier.background(Color(0xCC0E0B1A)) else Modifier)
+            .navigationBarsPadding()
             .imePadding()
-            .padding(bottom = 86.dp)
+            .padding(bottom = 102.dp)
     ) {
         // Floating Liquid Glass IG Header
         Row(
@@ -226,7 +228,12 @@ fun ChatScreen(
                     tint = if (vanishMode) Color.White else palette.textPrimary
                 )
             }
-            AvatarBadge(name = partnerNick, size = 38.dp, bgColor = accentColor)
+            AvatarBadge(
+                name = partnerNick,
+                size = 38.dp,
+                bgColor = accentColor,
+                avatarUrl = couple.partnerUser(user.id)?.avatarUrl.orEmpty()
+            )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -239,7 +246,7 @@ fun ChatScreen(
                     text = when {
                         partnerTyping -> "Đang soạn tin nhắn..."
                         vanishMode -> "Chế độ tự hủy đang bật"
-                        else -> "Đang hoạt động • IG Chat"
+                        else -> "Đang hoạt động"
                     },
                     fontSize = 11.sp,
                     color = if (vanishMode) Color(0xFFC4B5FD) else palette.textSecondary
@@ -501,7 +508,7 @@ fun ChatScreen(
                     .clickable { showDrawDialog = true },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Brush, contentDescription = "Vẽ như IG", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Brush, contentDescription = "Vẽ hình", tint = Color.White, modifier = Modifier.size(20.dp))
             }
             OutlinedTextField(
                 value = draft,

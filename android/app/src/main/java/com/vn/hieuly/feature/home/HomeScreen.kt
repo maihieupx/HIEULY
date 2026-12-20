@@ -202,7 +202,12 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarBadge(name = myNick, size = 58.dp, bgColor = Color(0xFF7B6CCB))
+                        AvatarBadge(
+                            name = myNick,
+                            size = 58.dp,
+                            bgColor = Color(0xFF7B6CCB),
+                            avatarUrl = user.avatarUrl
+                        )
                     }
                     Box(
                         modifier = Modifier
@@ -219,7 +224,12 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarBadge(name = partnerNick, size = 58.dp, bgColor = Color(0xFFF472B6))
+                        AvatarBadge(
+                            name = partnerNick,
+                            size = 58.dp,
+                            bgColor = Color(0xFFF472B6),
+                            avatarUrl = couple.partnerUser(user.id)?.avatarUrl.orEmpty()
+                        )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -425,7 +435,7 @@ fun HomeScreen(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             QuickTile(
                 modifier = Modifier.weight(1f),
-                title = "Box Chat IG",
+                title = "Box Chat",
                 subtitle = "Nhắn tin & vẽ trực tiếp",
                 icon = Icons.Default.ChatBubble,
                 iconTint = Color(0xFF6366F1),

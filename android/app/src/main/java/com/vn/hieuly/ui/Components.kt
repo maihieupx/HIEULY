@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,11 +41,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.theme.HlyPalette
 import com.vn.hieuly.core.theme.LocalGlassConfig
 import com.vn.hieuly.core.theme.LocalHlyPalette
@@ -438,22 +442,37 @@ fun AvatarBadge(
     name: String,
     size: Dp = 44.dp,
     bgColor: Color = Color(0xFF7B6CCB),
+    avatarUrl: String = "",
 ) {
-    val initial = name.trim().firstOrNull()?.uppercase() ?: "H"
-    Box(
-        modifier = Modifier
-            .size(size)
-            .background(
-                Brush.linearGradient(listOf(bgColor, bgColor.copy(alpha = 0.72f))),
-                CircleShape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = initial,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = (size.value * 0.42f).sp
+    val context = LocalContext.current
+    val resolvedUrl = if (avatarUrl.isNotBlank()) context.appContainer.api.mediaUrl(avatarUrl) else ""
+    if (resolvedUrl.isNotBlank()) {
+        AsyncImage(
+            model = resolvedUrl,
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
         )
+    } else {
+        val initial = name.trim().firstOrNull()?.uppercase() ?: "H"
+        Box(
+            modifier = Modifier
+                .size(size)
+                .background(
+                    Brush.linearGradient(listOf(bgColor, bgColor.copy(alpha = 0.72f))),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initial,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.42f).sp
+            )
+        }
     }
 }

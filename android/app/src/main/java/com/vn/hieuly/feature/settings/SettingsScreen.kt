@@ -1,6 +1,12 @@
 package com.vn.hieuly.feature.settings
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,11 +59,15 @@ import com.vn.hieuly.core.model.UserProfile
 import com.vn.hieuly.core.theme.LocalGlassConfig
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.core.theme.ThemePalettes
+import com.vn.hieuly.ui.AvatarBadge
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
 import com.vn.hieuly.ui.glass.LiquidGlassSwitch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 @Composable
 fun SettingsScreen(
@@ -76,11 +86,41 @@ fun SettingsScreen(
     var fullName by remember(user) { mutableStateOf(user.fullName) }
     var nickname by remember(user) { mutableStateOf(user.nickname) }
     var gender by remember(user) { mutableStateOf(user.gender) }
+    var avatarUrl by remember(user) { mutableStateOf(user.avatarUrl) }
+    var uploadingAvatar by remember { mutableStateOf(false) }
     var nick1 by remember(couple) { mutableStateOf(couple?.nicknameForUser1.orEmpty()) }
     var nick2 by remember(couple) { mutableStateOf(couple?.nicknameForUser2.orEmpty()) }
     var loveDate by remember(couple) { mutableStateOf(couple?.loveStartDate.orEmpty()) }
     var serverUrl by remember(appearance.serverUrl) { mutableStateOf(appearance.serverUrl) }
     var msg by remember { mutableStateOf<String?>(null) }
+
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                uploadingAvatar = true
+                val b64 = encodeAvatarToJpegBase64(context, uri, 512)
+                if (b64 != null) {
+                    container.api.uploadMediaBase64(b64, "image/jpeg", "avatar")
+                        .onSuccess { res ->
+                            container.api.updateMe(fullName, nickname, gender, res.key)
+                                .onSuccess { updatedUser ->
+                                    avatarUrl = updatedUser.avatarUrl
+                                    container.sessionStore.saveUser(updatedUser)
+                                    onUpdated(updatedUser, couple)
+                                    msg = "Đã cập nhật ảnh đại diện!"
+                                }
+                                .onFailure { msg = it.message }
+                        }
+                        .onFailure { msg = it.message }
+                } else {
+                    msg = "Không đọc được ảnh đã chọn"
+                }
+                uploadingAvatar = false
+            }
+        }
+    }
 
     val wallpaperPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -117,6 +157,22 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Hồ sơ & Biệt danh cặp đôi", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    AvatarBadge(name = nickname.ifBlank { fullName }, size = 72.dp, bgColor = palette.accent, avatarUrl = avatarUrl)
+                    OutlinedButton(
+                        enabled = !uploadingAvatar,
+                        shape = RoundedCornerShape(20.dp),
+                        onClick = {
+                            avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                    ) {
+                        Text(if (uploadingAvatar) "Đang tải ảnh..." else "Đổi ảnh đại diện")
+                    }
+                }
                 OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Họ và tên") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = nickname, onValueChange = { nickname = it }, label = { Text("Biệt danh cá nhân") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -144,7 +200,7 @@ fun SettingsScreen(
                     onClick = {
                         scope.launch {
                             var u = user
-                            container.api.updateMe(fullName, nickname, gender).onSuccess {
+                            container.api.updateMe(fullName, nickname, gender, avatarUrl).onSuccess {
                                 u = it
                                 container.sessionStore.saveUser(it)
                             }
@@ -342,3 +398,32 @@ private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRan
         Slider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
+
+private suspend fun encodeAvatarToJpegBase64(context: Context, uri: Uri, maxEdge: Int): String? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val src = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > maxEdge) {
+                        val ratio = maxEdge.toFloat() / longest
+                        decoder.setTargetSize(
+                            (w * ratio).toInt().coerceAtLeast(1),
+                            (h * ratio).toInt().coerceAtLeast(1)
+                        )
+                    }
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            } ?: return@runCatching null
+
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 84, out)
+            bitmap.recycle()
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull()
+    }
