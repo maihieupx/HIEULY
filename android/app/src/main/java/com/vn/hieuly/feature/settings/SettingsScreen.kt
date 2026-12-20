@@ -393,8 +393,12 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(def.light.accent, def.light.orbSecondary)))
-                                    .border(if (active) 3.dp else 1.dp, if (active) palette.textPrimary else Color.Transparent, CircleShape)
+                                    .background(Brush.linearGradient(listOf(def.light.bgTop, def.light.orbPrimary, def.light.accent)))
+                                    .border(
+                                        if (active) 3.dp else 1.dp,
+                                        if (active) palette.textPrimary else Color(0xFFCBD5E1),
+                                        CircleShape
+                                    )
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(def.nameVi.split(" ").take(2).joinToString(" "), fontSize = 10.sp, color = palette.textSecondary)
