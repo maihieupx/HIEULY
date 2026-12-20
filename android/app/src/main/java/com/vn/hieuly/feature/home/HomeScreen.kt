@@ -1,9 +1,6 @@
 package com.vn.hieuly.feature.home
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -42,8 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -52,21 +45,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.cycle.CycleCalculator
+import com.vn.hieuly.core.data.CachedSession
 import com.vn.hieuly.core.model.CoupleInfo
-import com.vn.hieuly.core.model.MoodEntry
-import com.vn.hieuly.core.model.MoodType
 import com.vn.hieuly.core.model.UserProfile
+import com.vn.hieuly.core.model.WishlistItem
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.AvatarBadge
 import com.vn.hieuly.ui.GlassCircleIconButton
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
-import java.io.File
 import java.time.LocalDate
 import java.time.Period
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 @Composable
@@ -79,11 +71,11 @@ fun HomeScreen(
     val container = context.appContainer
     val palette = LocalHlyPalette.current
     val session by container.sessionStore.session.collectAsStateWithLifecycle(
-        initialValue = com.vn.hieuly.core.data.CachedSession()
+        initialValue = CachedSession()
     )
     val wsConnected by container.realtime.connected.collectAsStateWithLifecycle()
 
-    var partnerLatestMood by remember { mutableStateOf<MoodEntry?>(null) }
+    var recentWishlists by remember { mutableStateOf<List<WishlistItem>>(emptyList()) }
 
     val startDate = remember(couple.loveStartDate) {
         runCatching { LocalDate.parse(couple.loveStartDate.take(10)) }.getOrElse { LocalDate.now() }
@@ -97,21 +89,31 @@ fun HomeScreen(
     }
 
     LaunchedEffect(couple.id) {
-        val monthKey = today.format(DateTimeFormatter.ofPattern("yyyy-MM"))
-        container.api.getMoods(monthKey).onSuccess { list ->
-            partnerLatestMood = list.lastOrNull { it.userId != user.id }
+        container.api.getWishlist().onSuccess { list ->
+            recentWishlists = list.take(3)
         }
         container.api.getCycle().onSuccess { resp ->
             resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
         }
     }
 
+    LaunchedEffect(Unit) {
+        container.realtime.events.collect { env ->
+            when (env.type) {
+                "wishlist_updated" -> {
+                    container.api.getWishlist().onSuccess { recentWishlists = it.take(3) }
+                }
+                "cycle_updated" -> {
+                    container.api.getCycle().onSuccess { resp ->
+                        resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
+                    }
+                }
+            }
+        }
+    }
+
     val cyclePred = remember(session.cycleProfile) {
         session.cycleProfile?.let { CycleCalculator.predict(it) }
-    }
-    val noteBitmap = remember(session.latestNotePath) {
-        val f = File(session.latestNotePath)
-        if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull() else null
     }
 
     val myNick = couple.myCoupleNickname(user.id)
@@ -180,12 +182,10 @@ fun HomeScreen(
             }
         }
 
-        // Love Counter Hero Liquid Glass Card — perfectly centered & symmetrical
+        // 1. Đếm ngày yêu (Love Counter Hero Liquid Glass Card)
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 28.dp,
-            tintAlpha = 0.62f,
-            useShader = true
+            cornerRadius = 28.dp
         ) {
             Column(
                 modifier = Modifier
@@ -193,7 +193,6 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Row 1: Avatars & Heart (exact vertical + horizontal center alignment)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -233,7 +232,6 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                // Row 2: Full nicknames aligned directly underneath each avatar (shared uniform size + multi-line wrap, never truncated)
                 val longestNick = maxOf(myNick.length, partnerNick.length)
                 val nickFontSize = when {
                     longestNick <= 10 -> 13f
@@ -307,68 +305,115 @@ fun HomeScreen(
             }
         }
 
-        // Realtime Screen-Note Preview Card
+        // 2. Các Wishlist mới (Recent Wishlist Items)
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 24.dp,
-            tintAlpha = 0.66f,
-            onClick = { onNavigate("screen_note") }
+            onClick = { onNavigate("wishlist") }
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                        Text("Lời nhắc trên màn hình khóa", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
+                        Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        Text("Wishlist mới", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
                     }
-                    Text("Vẽ ngay →", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                    Text("Xem tất cả →", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.height(10.dp))
-                if (noteBitmap != null) {
-                    Image(
-                        bitmap = noteBitmap,
-                        contentDescription = "Nét vẽ mới nhất",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(130.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                    )
-                    if (session.latestNoteCaption.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "${session.latestNoteAuthor}: ${session.latestNoteCaption}",
-                            fontSize = 13.sp,
-                            color = palette.textSecondary
-                        )
-                    }
-                } else {
+
+                if (recentWishlists.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(92.dp)
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.32f), RoundedCornerShape(18.dp)),
+                            .height(68.dp)
+                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.28f), RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Chạm để vẽ lời nhắc đầu tiên lên màn hình $partnerNick",
-                            fontSize = 13.sp,
-                            color = palette.accent,
-                            fontWeight = FontWeight.Medium
+                            text = "Chưa có wishlist nào — chạm để thêm mong muốn mới",
+                            fontSize = 12.5.sp,
+                            color = palette.textSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
                         )
+                    }
+                } else {
+                    recentWishlists.forEach { item ->
+                        val imgUrl = remember(item.imageUrl) { container.api.mediaUrl(item.imageUrl) }
+                        val ownerLabel = if (item.ownerId == user.id) "Của mình" else partnerNick
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.26f), RoundedCornerShape(16.dp))
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (imgUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = imgUrl,
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(palette.accentSoft.copy(alpha = 0.55f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.FavoriteBorder,
+                                        contentDescription = null,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.5.sp,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.note.ifBlank { ownerLabel },
+                                    fontSize = 11.5.sp,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = ownerLabel,
+                                fontSize = 10.5.sp,
+                                color = palette.accent,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Cycle reminder summary card
+        // 3. Hiển thị nhanh chu kỳ đến tháng (Cycle Quick Summary Card)
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 24.dp,
-            tintAlpha = 0.66f,
             onClick = { onNavigate("cycle") }
         ) {
             Row(
@@ -411,77 +456,6 @@ fun HomeScreen(
                     )
                 }
             }
-        }
-
-        // Quick 2x2 Navigation Tiles
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickTile(
-                modifier = Modifier.weight(1f),
-                title = "Hũ tâm trạng",
-                subtitle = partnerLatestMood?.let { "$partnerNick: ${MoodType.fromKey(it.moodType).labelVi}" } ?: "Thả cảm xúc hôm nay",
-                icon = Icons.Default.Mood,
-                iconTint = Color(0xFFEC4899),
-                onClick = { onNavigate("mood") }
-            )
-            QuickTile(
-                modifier = Modifier.weight(1f),
-                title = "Wishlist",
-                subtitle = "Món đồ yêu thích",
-                icon = Icons.Default.CardGiftcard,
-                iconTint = Color(0xFF7B6CCB),
-                onClick = { onNavigate("wishlist") }
-            )
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickTile(
-                modifier = Modifier.weight(1f),
-                title = "Box Chat",
-                subtitle = "Nhắn tin & vẽ trực tiếp",
-                icon = Icons.Default.ChatBubble,
-                iconTint = Color(0xFF6366F1),
-                onClick = { onNavigate("chat") }
-            )
-            QuickTile(
-                modifier = Modifier.weight(1f),
-                title = "Vẽ màn hình",
-                subtitle = "Realtime lên màn khóa",
-                icon = Icons.Default.Brush,
-                iconTint = Color(0xFF10B981),
-                onClick = { onNavigate("screen_note") }
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickTile(
-    modifier: Modifier = Modifier,
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    iconTint: Color,
-    onClick: () -> Unit,
-) {
-    val palette = LocalHlyPalette.current
-    LiquidGlassCard(
-        modifier = modifier,
-        cornerRadius = 22.dp,
-        tintAlpha = 0.66f,
-        onClick = onClick
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(iconTint.copy(alpha = 0.14f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
-            Spacer(Modifier.height(2.dp))
-            Text(subtitle, fontSize = 11.sp, color = palette.textSecondary, maxLines = 1)
         }
     }
 }
