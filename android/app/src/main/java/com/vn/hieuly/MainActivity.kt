@@ -1,0 +1,115 @@
+package com.vn.hieuly
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vn.hieuly.core.data.AppearanceSettings
+import com.vn.hieuly.core.data.ThemeMode
+import com.vn.hieuly.core.data.WallpaperStore
+import com.vn.hieuly.core.theme.GlassConfig
+import com.vn.hieuly.core.theme.HieulyTheme
+import com.vn.hieuly.core.theme.ThemePalettes
+import com.vn.hieuly.navigation.AppNavHost
+import com.vn.hieuly.ui.glass.rememberLiquidBackdropState
+
+class MainActivity : ComponentActivity() {
+
+    private val notificationPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        val initialRoute = intent?.getStringExtra("open_route")?.takeIf { it.isNotBlank() } ?: "home"
+        val container = appContainer
+
+        setContent {
+            val appearance by container.settings.appearance.collectAsStateWithLifecycle(
+                initialValue = AppearanceSettings()
+            )
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (appearance.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            val palette = ThemePalettes.resolve(appearance.themeId, dark)
+
+            DisposableEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
+
+            val wallpaperBitmap by produceState<ImageBitmap?>(
+                initialValue = null,
+                key1 = appearance.wallpaperPath,
+            ) {
+                value = WallpaperStore.loadWallpaperBitmap(appearance.wallpaperPath)?.asImageBitmap()
+            }
+
+            val ambientBackdrop = rememberLiquidBackdropState()
+            val scrollTick = remember { mutableFloatStateOf(0f) }
+
+            val appearanceTrigger: () -> Float = {
+                scrollTick.floatValue +
+                    (appearance.wallpaperPath.hashCode() and 0xFFFF) * 0.01f +
+                    appearance.wallpaperDimAlpha * 10f +
+                    (appearance.themeId.hashCode() and 0xFF) * 0.001f +
+                    (if (dark) 0.5f else 0.25f)
+            }
+
+            val glassConfig = GlassConfig(
+                enabled = appearance.glassEnabled,
+                blurDp = appearance.glassBlurDp,
+                refraction = appearance.glassRefraction,
+                dispersion = appearance.glassDispersion,
+                ambientBackdrop = ambientBackdrop,
+                backdrop = ambientBackdrop,
+                scrollTrigger = appearanceTrigger,
+                notifyScrollDelta = { scrollTick.floatValue = it },
+            )
+
+            HieulyTheme(palette = palette, glassConfig = glassConfig) {
+                Surface(Modifier.fillMaxSize(), color = ComposeColor.Transparent) {
+                    AppNavHost(
+                        appearance = appearance,
+                        wallpaperBitmap = wallpaperBitmap,
+                        ambientBackdrop = ambientBackdrop,
+                        scrollTrigger = appearanceTrigger,
+                        initialRoute = initialRoute,
+                    )
+                }
+            }
+        }
+    }
+}

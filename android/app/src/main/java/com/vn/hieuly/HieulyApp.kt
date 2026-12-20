@@ -1,0 +1,21 @@
+package com.vn.hieuly
+
+import android.app.Application
+import android.content.Context
+import com.vn.hieuly.core.notifications.CycleReminderWorker
+import com.vn.hieuly.core.notifications.HieulyNotificationManager
+
+class HieulyApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        HieulyNotificationManager.ensureChannels(this)
+        CycleReminderWorker.schedule(this)
+    }
+}
+
+val Context.appContainer: AppContainer
+    get() = (applicationContext as HieulyApp).container

@@ -1,0 +1,229 @@
+package com.vn.hieuly.core.model
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+@Serializable
+data class UserProfile(
+    val id: String = "",
+    val email: String = "",
+    val fullName: String = "",
+    val nickname: String = "",
+    val avatarUrl: String = "",
+    val coupleId: String? = null,
+    val createdAt: Long = 0L,
+) {
+    val displayName: String
+        get() = nickname.ifBlank { fullName.ifBlank { "Bạn" } }
+}
+
+@Serializable
+data class CoupleInfo(
+    val id: String = "",
+    val inviteCode: String = "",
+    val user1Id: String = "",
+    val user2Id: String? = null,
+    val isLocked: Boolean = false,
+    val loveStartDate: String = "2026-01-01",
+    val nicknameForUser1: String = "",
+    val nicknameForUser2: String = "",
+    val chatTheme: String = "lavender_cloud",
+    val vanishMode: Boolean = false,
+    val createdAt: Long = 0L,
+    val user1: UserProfile? = null,
+    val user2: UserProfile? = null,
+) {
+    fun myCoupleNickname(myId: String): String {
+        return if (myId == user1Id) {
+            nicknameForUser1.ifBlank { user1?.displayName ?: "Mình" }
+        } else {
+            nicknameForUser2.ifBlank { user2?.displayName ?: "Mình" }
+        }
+    }
+
+    fun partnerCoupleNickname(myId: String): String {
+        return if (myId == user1Id) {
+            nicknameForUser2.ifBlank { user2?.displayName ?: "Người yêu" }
+        } else {
+            nicknameForUser1.ifBlank { user1?.displayName ?: "Người yêu" }
+        }
+    }
+
+    fun partnerUser(myId: String): UserProfile? = if (myId == user1Id) user2 else user1
+}
+
+@Serializable
+data class AuthResponse(
+    val token: String = "",
+    val user: UserProfile,
+    val couple: CoupleInfo? = null,
+)
+
+@Serializable
+data class MeResponse(
+    val user: UserProfile,
+    val couple: CoupleInfo? = null,
+)
+
+@Serializable
+data class CoupleResponse(
+    val couple: CoupleInfo? = null,
+)
+
+@Serializable
+data class UserResponse(
+    val user: UserProfile,
+)
+
+enum class MoodType(val apiKey: String, val labelVi: String) {
+    GREAT("great", "Tuyệt vời"),
+    KISS("kiss", "Kiss"),
+    NORMAL("normal", "Bình thường"),
+    TIRED("tired", "Mệt mỏi"),
+    ANGRY("angry", "Giận dữ");
+
+    companion object {
+        fun fromKey(key: String): MoodType =
+            entries.firstOrNull { it.apiKey.equals(key, ignoreCase = true) } ?: GREAT
+    }
+}
+
+@Serializable
+data class MoodEntry(
+    val id: String,
+    val coupleId: String = "",
+    val userId: String,
+    val moodType: String,
+    val note: String = "",
+    val entryDate: String,
+    val monthKey: String = "",
+    val posX: Float = 0.5f,
+    val rotation: Float = 0f,
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class MoodListResponse(
+    val items: List<MoodEntry> = emptyList(),
+    val month: String = "",
+)
+
+@Serializable
+data class MoodItemResponse(val item: MoodEntry)
+
+@Serializable
+data class WishlistItem(
+    val id: String,
+    val coupleId: String = "",
+    val ownerId: String,
+    val tabType: String = "like",
+    val title: String,
+    val priceText: String = "",
+    val productUrl: String = "",
+    val imageUrl: String = "",
+    val note: String = "",
+    val isFulfilled: Boolean = false,
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class WishlistListResponse(val items: List<WishlistItem> = emptyList())
+
+@Serializable
+data class WishlistItemResponse(val item: WishlistItem)
+
+@Serializable
+data class ChatMessage(
+    val id: String,
+    val coupleId: String = "",
+    val senderId: String,
+    val msgType: String = "text",
+    val content: String = "",
+    val mediaKey: String = "",
+    val replyToId: String? = null,
+    val reactions: Map<String, String> = emptyMap(),
+    val isPinned: Boolean = false,
+    val isVanish: Boolean = false,
+    val isEdited: Boolean = false,
+    val isUnsent: Boolean = false,
+    val seenAt: Long? = null,
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class ChatListResponse(val items: List<ChatMessage> = emptyList())
+
+@Serializable
+data class ChatItemResponse(val item: ChatMessage)
+
+@Serializable
+data class ReactionResponse(val reactions: Map<String, String> = emptyMap())
+
+@Serializable
+data class PinResponse(val isPinned: Boolean = false)
+
+@Serializable
+data class MediaUploadResponse(val key: String, val url: String)
+
+@Serializable
+data class CycleProfile(
+    val coupleId: String = "",
+    val trackerUserId: String = "",
+    val lastPeriodStart: String = "",
+    val cycleLength: Int = 28,
+    val periodLength: Int = 5,
+    val lutealLength: Int = 14,
+    val partnerReminders: Boolean = true,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class CycleLog(
+    val id: String = "",
+    val coupleId: String = "",
+    val logDate: String = "",
+    val flowLevel: Int = 0,
+    val symptoms: List<String> = emptyList(),
+    val note: String = "",
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class CycleResponse(
+    val profile: CycleProfile? = null,
+    val logs: List<CycleLog> = emptyList(),
+)
+
+@Serializable
+data class CycleProfileResponse(val profile: CycleProfile)
+
+@Serializable
+data class CycleLogResponse(val item: CycleLog)
+
+@Serializable
+data class ScreenNote(
+    val id: String,
+    val coupleId: String = "",
+    val authorId: String,
+    val imageKey: String,
+    val caption: String = "",
+    val bgStyle: String = "lavender",
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class ScreenNoteLatestResponse(val item: ScreenNote? = null)
+
+@Serializable
+data class ScreenNoteListResponse(val items: List<ScreenNote> = emptyList())
+
+@Serializable
+data class ScreenNoteItemResponse(val item: ScreenNote)
+
+@Serializable
+data class RealtimeEnvelope(
+    val type: String,
+    val senderId: String? = null,
+    val timestamp: Long = 0L,
+    val payload: JsonObject? = null,
+)

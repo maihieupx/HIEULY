@@ -1,0 +1,118 @@
+package com.vn.hieuly.core.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.vn.hieuly.BuildConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import java.io.IOException
+
+private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "hieuly_settings")
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+data class AppearanceSettings(
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themeId: String = "lavender_cloud",
+    val glassEnabled: Boolean = true,
+    val glassBlurDp: Float = 8f,
+    val glassRefraction: Float = 1.15f,
+    val glassDispersion: Float = 1.25f,
+    val wallpaperPath: String = "",
+    val wallpaperDimAlpha: Float = 0.20f,
+    val autoLockWallpaper: Boolean = false,
+    val lockScreenNotifEnabled: Boolean = true,
+    val serverUrl: String = BuildConfig.API_BASE_URL,
+)
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val THEME = stringPreferencesKey("theme_mode")
+        val THEME_ID = stringPreferencesKey("theme_id")
+        val GLASS_ENABLED = booleanPreferencesKey("glass_enabled")
+        val GLASS_BLUR = floatPreferencesKey("glass_blur_dp")
+        val GLASS_REFRACTION = floatPreferencesKey("glass_refraction")
+        val GLASS_DISPERSION = floatPreferencesKey("glass_dispersion")
+        val WALLPAPER_PATH = stringPreferencesKey("wallpaper_path")
+        val WALLPAPER_DIM = floatPreferencesKey("wallpaper_dim")
+        val AUTO_LOCK_WALLPAPER = booleanPreferencesKey("auto_lock_wallpaper")
+        val LOCK_NOTIF = booleanPreferencesKey("lock_screen_notif")
+        val SERVER_URL = stringPreferencesKey("server_url")
+    }
+
+    private val data: Flow<Preferences> = context.settingsStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+
+    val appearance: Flow<AppearanceSettings> = data.map { p ->
+        AppearanceSettings(
+            themeMode = p[Keys.THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.LIGHT,
+            themeId = p[Keys.THEME_ID]?.takeIf { it.isNotBlank() } ?: "lavender_cloud",
+            glassEnabled = p[Keys.GLASS_ENABLED] ?: true,
+            glassBlurDp = (p[Keys.GLASS_BLUR] ?: 8f).coerceIn(0f, 16f),
+            glassRefraction = (p[Keys.GLASS_REFRACTION] ?: 1.15f).coerceIn(0.4f, 2.0f),
+            glassDispersion = (p[Keys.GLASS_DISPERSION] ?: 1.25f).coerceIn(0f, 2.4f),
+            wallpaperPath = p[Keys.WALLPAPER_PATH].orEmpty(),
+            wallpaperDimAlpha = (p[Keys.WALLPAPER_DIM] ?: 0.20f).coerceIn(0f, 0.70f),
+            autoLockWallpaper = p[Keys.AUTO_LOCK_WALLPAPER] ?: false,
+            lockScreenNotifEnabled = p[Keys.LOCK_NOTIF] ?: true,
+            serverUrl = p[Keys.SERVER_URL]?.takeIf { it.isNotBlank() } ?: BuildConfig.API_BASE_URL,
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.settingsStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    suspend fun setThemeId(id: String) {
+        context.settingsStore.edit { it[Keys.THEME_ID] = id }
+    }
+
+    suspend fun setGlassEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.GLASS_ENABLED] = enabled }
+    }
+
+    suspend fun setGlassBlurDp(blur: Float) {
+        context.settingsStore.edit { it[Keys.GLASS_BLUR] = blur.coerceIn(0f, 16f) }
+    }
+
+    suspend fun setGlassRefraction(refraction: Float) {
+        context.settingsStore.edit { it[Keys.GLASS_REFRACTION] = refraction.coerceIn(0.4f, 2.0f) }
+    }
+
+    suspend fun setGlassDispersion(dispersion: Float) {
+        context.settingsStore.edit { it[Keys.GLASS_DISPERSION] = dispersion.coerceIn(0f, 2.4f) }
+    }
+
+    suspend fun setWallpaperPath(path: String) {
+        context.settingsStore.edit { it[Keys.WALLPAPER_PATH] = path }
+    }
+
+    suspend fun setWallpaperDimAlpha(alpha: Float) {
+        context.settingsStore.edit { it[Keys.WALLPAPER_DIM] = alpha.coerceIn(0f, 0.70f) }
+    }
+
+    suspend fun setAutoLockWallpaper(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.AUTO_LOCK_WALLPAPER] = enabled }
+    }
+
+    suspend fun setLockScreenNotifEnabled(enabled: Boolean) {
+        context.settingsStore.edit { it[Keys.LOCK_NOTIF] = enabled }
+    }
+
+    suspend fun setServerUrl(url: String) {
+        val cleaned = url.trim().trimEnd('/')
+        if (cleaned.isNotBlank()) {
+            context.settingsStore.edit { it[Keys.SERVER_URL] = cleaned }
+        }
+    }
+}

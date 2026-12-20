@@ -1,0 +1,22 @@
+# Android / Gradle
+android/.gradle/
+android/.idea/
+android/local.properties
+android/app/build/
+android/build/
+android/.kotlin/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Backend / Node / Cloudflare
+backend/node_modules/
+backend/.wrangler/
+backend/.dev.vars
+.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db

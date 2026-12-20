@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HIEULY</string>
+    <string name="widget_name">HIEULY • Lời nhắc màn hình</string>
+    <string name="widget_description">Hiển thị nét vẽ và lời nhắn mới nhất từ người yêu ngay trên màn hình chính và màn hình khóa.</string>
+</resources>

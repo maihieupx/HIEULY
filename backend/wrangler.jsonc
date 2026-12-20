@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hieuly-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "ALLOW_DEMO_AUTH": "true",
+    "GOOGLE_CLIENT_ID": ""
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hieuly-db",
+      "database_id": "90fdacd6-3f81-4d31-95be-e7447900af43",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // R2 bucket binding (optional — enable R2 in Cloudflare Dashboard and uncomment for 10GB+ media storage)
+  // "r2_buckets": [
+  //   {
+  //     "binding": "MEDIA",
+  //     "bucket_name": "hieuly-media"
+  //   }
+  // ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "COUPLE_ROOM",
+        "class_name": "CoupleRoomDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["CoupleRoomDO"]
+    }
+  ]
+}

@@ -1,0 +1,353 @@
+package com.vn.hieuly.core.network
+
+import com.vn.hieuly.core.model.AuthResponse
+import com.vn.hieuly.core.model.ChatItemResponse
+import com.vn.hieuly.core.model.ChatListResponse
+import com.vn.hieuly.core.model.ChatMessage
+import com.vn.hieuly.core.model.CoupleInfo
+import com.vn.hieuly.core.model.CoupleResponse
+import com.vn.hieuly.core.model.CycleLog
+import com.vn.hieuly.core.model.CycleLogResponse
+import com.vn.hieuly.core.model.CycleProfile
+import com.vn.hieuly.core.model.CycleProfileResponse
+import com.vn.hieuly.core.model.CycleResponse
+import com.vn.hieuly.core.model.MeResponse
+import com.vn.hieuly.core.model.MediaUploadResponse
+import com.vn.hieuly.core.model.MoodEntry
+import com.vn.hieuly.core.model.MoodItemResponse
+import com.vn.hieuly.core.model.MoodListResponse
+import com.vn.hieuly.core.model.PinResponse
+import com.vn.hieuly.core.model.ReactionResponse
+import com.vn.hieuly.core.model.ScreenNote
+import com.vn.hieuly.core.model.ScreenNoteItemResponse
+import com.vn.hieuly.core.model.ScreenNoteLatestResponse
+import com.vn.hieuly.core.model.ScreenNoteListResponse
+import com.vn.hieuly.core.model.UserProfile
+import com.vn.hieuly.core.model.UserResponse
+import com.vn.hieuly.core.model.WishlistItem
+import com.vn.hieuly.core.model.WishlistItemResponse
+import com.vn.hieuly.core.model.WishlistListResponse
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+class HieulyApiClient(
+    private val baseUrlProvider: () -> String,
+    private val tokenProvider: () -> String,
+) {
+    val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    val okHttp: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private fun baseUrl(): String = baseUrlProvider().trim().trimEnd('/')
+
+    fun mediaUrl(key: String): String {
+        if (key.isBlank()) return ""
+        return if (key.startsWith("http")) key else "${baseUrl()}/api/media/$key"
+    }
+
+    private suspend fun execute(
+        method: String,
+        path: String,
+        body: JsonObject? = null,
+        requiresAuth: Boolean = true,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val builder = Request.Builder().url("${baseUrl()}$path")
+            if (requiresAuth) {
+                val token = tokenProvider()
+                if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
+            }
+            val reqBody = body?.toString()?.toRequestBody(jsonMedia)
+            when (method) {
+                "GET" -> builder.get()
+                "POST" -> builder.post(reqBody ?: "{}".toRequestBody(jsonMedia))
+                "PUT" -> builder.put(reqBody ?: "{}".toRequestBody(jsonMedia))
+                "PATCH" -> builder.patch(reqBody ?: "{}".toRequestBody(jsonMedia))
+                "DELETE" -> builder.delete(reqBody)
+            }
+            okHttp.newCall(builder.build()).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val msg = runCatching {
+                        json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content
+                    }.getOrNull() ?: "Lỗi máy chủ (${res.code})"
+                    throw IOException(msg)
+                }
+                text
+            }
+        }
+    }
+
+    suspend fun loginWithGoogle(idToken: String): Result<AuthResponse> =
+        execute("POST", "/api/auth/google", buildJsonObject { put("idToken", idToken) }, requiresAuth = false)
+            .mapCatching { json.decodeFromString<AuthResponse>(it) }
+
+    suspend fun loginDemo(email: String, fullName: String, nickname: String = ""): Result<AuthResponse> =
+        execute(
+            "POST",
+            "/api/auth/demo",
+            buildJsonObject {
+                put("email", email)
+                put("fullName", fullName)
+                put("nickname", nickname)
+            },
+            requiresAuth = false
+        ).mapCatching { json.decodeFromString<AuthResponse>(it) }
+
+    suspend fun getMe(): Result<MeResponse> =
+        execute("GET", "/api/me").mapCatching { json.decodeFromString<MeResponse>(it) }
+
+    suspend fun updateMe(fullName: String, nickname: String): Result<UserProfile> =
+        execute(
+            "PATCH",
+            "/api/me",
+            buildJsonObject {
+                put("fullName", fullName)
+                put("nickname", nickname)
+            }
+        ).mapCatching { json.decodeFromString<UserResponse>(it).user }
+
+    suspend fun createCouple(loveStartDate: String, myCoupleNickname: String): Result<CoupleInfo?> =
+        execute(
+            "POST",
+            "/api/couple/create",
+            buildJsonObject {
+                put("loveStartDate", loveStartDate)
+                put("myCoupleNickname", myCoupleNickname)
+            }
+        ).mapCatching { json.decodeFromString<CoupleResponse>(it).couple }
+
+    suspend fun joinCouple(inviteCode: String, myCoupleNickname: String): Result<CoupleInfo?> =
+        execute(
+            "POST",
+            "/api/couple/join",
+            buildJsonObject {
+                put("inviteCode", inviteCode)
+                put("myCoupleNickname", myCoupleNickname)
+            }
+        ).mapCatching { json.decodeFromString<CoupleResponse>(it).couple }
+
+    suspend fun getCouple(): Result<CoupleInfo?> =
+        execute("GET", "/api/couple").mapCatching { json.decodeFromString<CoupleResponse>(it).couple }
+
+    suspend fun updateCouple(
+        loveStartDate: String? = null,
+        nicknameForUser1: String? = null,
+        nicknameForUser2: String? = null,
+        chatTheme: String? = null,
+        vanishMode: Boolean? = null,
+    ): Result<CoupleInfo?> =
+        execute(
+            "PATCH",
+            "/api/couple",
+            buildJsonObject {
+                loveStartDate?.let { put("loveStartDate", it) }
+                nicknameForUser1?.let { put("nicknameForUser1", it) }
+                nicknameForUser2?.let { put("nicknameForUser2", it) }
+                chatTheme?.let { put("chatTheme", it) }
+                vanishMode?.let { put("vanishMode", it) }
+            }
+        ).mapCatching { json.decodeFromString<CoupleResponse>(it).couple }
+
+    // Mood Jar
+    suspend fun getMoods(monthKey: String): Result<List<MoodEntry>> =
+        execute("GET", "/api/moods?month=$monthKey")
+            .mapCatching { json.decodeFromString<MoodListResponse>(it).items }
+
+    suspend fun dropMood(moodType: String, note: String, entryDate: String): Result<MoodEntry> =
+        execute(
+            "POST",
+            "/api/moods",
+            buildJsonObject {
+                put("moodType", moodType)
+                put("note", note)
+                put("entryDate", entryDate)
+            }
+        ).mapCatching { json.decodeFromString<MoodItemResponse>(it).item }
+
+    // Wishlist
+    suspend fun getWishlist(): Result<List<WishlistItem>> =
+        execute("GET", "/api/wishlist")
+            .mapCatching { json.decodeFromString<WishlistListResponse>(it).items }
+
+    suspend fun addWishlistItem(
+        tabType: String,
+        title: String,
+        priceText: String,
+        productUrl: String,
+        note: String,
+    ): Result<WishlistItem> =
+        execute(
+            "POST",
+            "/api/wishlist",
+            buildJsonObject {
+                put("tabType", tabType)
+                put("title", title)
+                put("priceText", priceText)
+                put("productUrl", productUrl)
+                put("note", note)
+            }
+        ).mapCatching { json.decodeFromString<WishlistItemResponse>(it).item }
+
+    suspend fun toggleWishlistFulfilled(id: String, fulfilled: Boolean): Result<Unit> =
+        execute("PATCH", "/api/wishlist/$id", buildJsonObject { put("isFulfilled", fulfilled) }).map { }
+
+    suspend fun deleteWishlistItem(id: String): Result<Unit> =
+        execute("DELETE", "/api/wishlist/$id").map { }
+
+    suspend fun sendWishlistReminder(message: String): Result<Unit> =
+        execute("POST", "/api/wishlist/remind", buildJsonObject { put("message", message) }).map { }
+
+    // Chat
+    suspend fun getChatMessages(): Result<List<ChatMessage>> =
+        execute("GET", "/api/chat/messages")
+            .mapCatching { json.decodeFromString<ChatListResponse>(it).items }
+
+    suspend fun sendChatMessage(
+        msgType: String,
+        content: String,
+        mediaKey: String = "",
+        replyToId: String? = null,
+        isVanish: Boolean = false,
+    ): Result<ChatMessage> =
+        execute(
+            "POST",
+            "/api/chat/messages",
+            buildJsonObject {
+                put("msgType", msgType)
+                put("content", content)
+                put("mediaKey", mediaKey)
+                replyToId?.let { put("replyToId", it) }
+                put("isVanish", isVanish)
+            }
+        ).mapCatching { json.decodeFromString<ChatItemResponse>(it).item }
+
+    suspend fun reactMessage(id: String, emoji: String): Result<Map<String, String>> =
+        execute("POST", "/api/chat/messages/$id/react", buildJsonObject { put("emoji", emoji) })
+            .mapCatching { json.decodeFromString<ReactionResponse>(it).reactions }
+
+    suspend fun editMessage(id: String, content: String): Result<Unit> =
+        execute("PATCH", "/api/chat/messages/$id", buildJsonObject { put("content", content) }).map { }
+
+    suspend fun unsendMessage(id: String): Result<Unit> =
+        execute("DELETE", "/api/chat/messages/$id").map { }
+
+    suspend fun pinMessage(id: String): Result<Boolean> =
+        execute("POST", "/api/chat/messages/$id/pin")
+            .mapCatching { json.decodeFromString<PinResponse>(it).isPinned }
+
+    suspend fun markChatSeen(): Result<Unit> =
+        execute("POST", "/api/chat/seen").map { }
+
+    suspend fun clearVanishMessages(): Result<Unit> =
+        execute("POST", "/api/chat/vanish/clear").map { }
+
+    // Media upload
+    suspend fun uploadMediaBase64(
+        base64: String,
+        contentType: String = "image/png",
+        prefix: String = "chat",
+    ): Result<MediaUploadResponse> =
+        execute(
+            "POST",
+            "/api/media/upload",
+            buildJsonObject {
+                put("base64", base64)
+                put("contentType", contentType)
+                put("prefix", prefix)
+            }
+        ).mapCatching { json.decodeFromString<MediaUploadResponse>(it) }
+
+    suspend fun downloadBytes(url: String): Result<ByteArray> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url(url).get().build()
+            okHttp.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IOException("Tải ảnh lỗi (${res.code})")
+                res.body?.bytes() ?: throw IOException("Dữ liệu ảnh trống")
+            }
+        }
+    }
+
+    // Cycle
+    suspend fun getCycle(): Result<CycleResponse> =
+        execute("GET", "/api/cycle").mapCatching { json.decodeFromString<CycleResponse>(it) }
+
+    suspend fun saveCycleProfile(
+        lastPeriodStart: String,
+        cycleLength: Int,
+        periodLength: Int,
+        lutealLength: Int = 14,
+        partnerReminders: Boolean = true,
+    ): Result<CycleProfile> =
+        execute(
+            "PUT",
+            "/api/cycle",
+            buildJsonObject {
+                put("lastPeriodStart", lastPeriodStart)
+                put("cycleLength", cycleLength)
+                put("periodLength", periodLength)
+                put("lutealLength", lutealLength)
+                put("partnerReminders", partnerReminders)
+            }
+        ).mapCatching { json.decodeFromString<CycleProfileResponse>(it).profile }
+
+    suspend fun addCycleLog(
+        logDate: String,
+        flowLevel: Int,
+        symptoms: List<String>,
+        note: String,
+    ): Result<CycleLog> =
+        execute(
+            "POST",
+            "/api/cycle/logs",
+            buildJsonObject {
+                put("logDate", logDate)
+                put("flowLevel", flowLevel)
+                put("symptoms", JsonArray(symptoms.map { JsonPrimitive(it) }))
+                put("note", note)
+            }
+        ).mapCatching { json.decodeFromString<CycleLogResponse>(it).item }
+
+    // Screen Notes
+    suspend fun getLatestScreenNote(): Result<ScreenNote?> =
+        execute("GET", "/api/screen-notes/latest")
+            .mapCatching { json.decodeFromString<ScreenNoteLatestResponse>(it).item }
+
+    suspend fun getScreenNotes(): Result<List<ScreenNote>> =
+        execute("GET", "/api/screen-notes")
+            .mapCatching { json.decodeFromString<ScreenNoteListResponse>(it).items }
+
+    suspend fun sendScreenNote(
+        imageBase64: String,
+        caption: String,
+        bgStyle: String,
+    ): Result<ScreenNote> =
+        execute(
+            "POST",
+            "/api/screen-notes",
+            buildJsonObject {
+                put("imageBase64", imageBase64)
+                put("caption", caption)
+                put("bgStyle", bgStyle)
+            }
+        ).mapCatching { json.decodeFromString<ScreenNoteItemResponse>(it).item }
+}

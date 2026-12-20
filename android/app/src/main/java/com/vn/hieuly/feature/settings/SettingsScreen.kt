@@ -1,0 +1,301 @@
+package com.vn.hieuly.feature.settings
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vn.hieuly.appContainer
+import com.vn.hieuly.core.data.AppearanceSettings
+import com.vn.hieuly.core.data.ThemeMode
+import com.vn.hieuly.core.data.WallpaperStore
+import com.vn.hieuly.core.model.CoupleInfo
+import com.vn.hieuly.core.model.UserProfile
+import com.vn.hieuly.core.theme.LocalHlyPalette
+import com.vn.hieuly.core.theme.ThemePalettes
+import com.vn.hieuly.ui.HieulyTopBar
+import com.vn.hieuly.ui.LiquidGlassCard
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(
+    appearance: AppearanceSettings,
+    user: UserProfile,
+    couple: CoupleInfo?,
+    onBack: () -> Unit,
+    onUpdated: (UserProfile, CoupleInfo?) -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val context = LocalContext.current
+    val container = context.appContainer
+    val palette = LocalHlyPalette.current
+    val scope = rememberCoroutineScope()
+
+    var fullName by remember(user) { mutableStateOf(user.fullName) }
+    var nickname by remember(user) { mutableStateOf(user.nickname) }
+    var nick1 by remember(couple) { mutableStateOf(couple?.nicknameForUser1.orEmpty()) }
+    var nick2 by remember(couple) { mutableStateOf(couple?.nicknameForUser2.orEmpty()) }
+    var loveDate by remember(couple) { mutableStateOf(couple?.loveStartDate.orEmpty()) }
+    var serverUrl by remember(appearance.serverUrl) { mutableStateOf(appearance.serverUrl) }
+    var msg by remember { mutableStateOf<String?>(null) }
+
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val path = WallpaperStore.saveWallpaperFromUri(context, uri)
+                if (path != null) {
+                    container.settings.setWallpaperPath(path)
+                    msg = "Đã cập nhật hình nền!"
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        HieulyTopBar(title = "Cài đặt & Kính lỏng", onBack = onBack)
+
+        // Profile & Couple Info
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            cornerRadius = 24.dp,
+            tintAlpha = 0.72f
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Hồ sơ & Biệt danh cặp đôi", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Họ và tên") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nickname, onValueChange = { nickname = it }, label = { Text("Biệt danh cá nhân") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (couple != null) {
+                    OutlinedTextField(value = nick1, onValueChange = { nick1 = it }, label = { Text("Biệt danh người 1 (2 người cùng thấy)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = nick2, onValueChange = { nick2 = it }, label = { Text("Biệt danh người 2 (2 người cùng thấy)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = loveDate, onValueChange = { loveDate = it }, label = { Text("Ngày bắt đầu yêu (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("Mã liên kết riêng: ${couple.inviteCode} (${if (couple.isLocked) "Đã khóa 2 người" else "Đang mở"})", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            var u = user
+                            container.api.updateMe(fullName, nickname).onSuccess {
+                                u = it
+                                container.sessionStore.saveUser(it)
+                            }
+                            var c = couple
+                            if (couple != null) {
+                                container.api.updateCouple(
+                                    loveStartDate = loveDate,
+                                    nicknameForUser1 = nick1,
+                                    nicknameForUser2 = nick2
+                                ).onSuccess { updatedC ->
+                                    c = updatedC
+                                    container.sessionStore.saveCouple(updatedC)
+                                }
+                            }
+                            onUpdated(u, c)
+                            msg = "Đã lưu hồ sơ & biệt danh!"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                ) {
+                    Text("Lưu thông tin", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Liquid Glass & Theme Palettes (inherited from KKOPhim)
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            cornerRadius = 24.dp,
+            tintAlpha = 0.72f
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Giao diện & Hiệu ứng Kính lỏng", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(ThemeMode.LIGHT to "Sáng", ThemeMode.DARK to "Tối", ThemeMode.SYSTEM to "Hệ thống").forEach { (m, label) ->
+                        FilterChip(
+                            selected = appearance.themeMode == m,
+                            onClick = { scope.launch { container.settings.setThemeMode(m) } },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                Text("Bảng màu", fontSize = 13.sp, color = palette.textSecondary)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ThemePalettes.allThemes.forEach { def ->
+                        val active = appearance.themeId == def.id
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.clickable { scope.launch { container.settings.setThemeId(def.id) } }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(def.light.accent, def.light.orbSecondary)))
+                                    .border(if (active) 3.dp else 1.dp, if (active) palette.textPrimary else Color.Transparent, CircleShape)
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(def.nameVi.split(" ").take(2).joinToString(" "), fontSize = 10.sp, color = palette.textSecondary)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Bật kính lỏng (AGSL Shader)", color = palette.textPrimary, fontSize = 14.sp)
+                    Switch(checked = appearance.glassEnabled, onCheckedChange = { scope.launch { container.settings.setGlassEnabled(it) } })
+                }
+
+                SliderRow("Độ mờ kính (${appearance.glassBlurDp.toInt()} dp)", appearance.glassBlurDp, 0f..16f) {
+                    scope.launch { container.settings.setGlassBlurDp(it) }
+                }
+                SliderRow("Khúc xạ quang học (${"%.2f".format(appearance.glassRefraction)})", appearance.glassRefraction, 0.4f..2.0f) {
+                    scope.launch { container.settings.setGlassRefraction(it) }
+                }
+                SliderRow("Tán sắc cầu vồng (${"%.2f".format(appearance.glassDispersion)})", appearance.glassDispersion, 0f..2.4f) {
+                    scope.launch { container.settings.setGlassDispersion(it) }
+                }
+            }
+        }
+
+        // Custom Wallpaper Customization (inherited from KKOPhim)
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            cornerRadius = 24.dp,
+            tintAlpha = 0.72f
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Tinh chỉnh hình nền", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Chọn ảnh nền") }
+                    OutlinedButton(
+                        onClick = {
+                            WallpaperStore.clearWallpaper(context, appearance.wallpaperPath)
+                            scope.launch { container.settings.setWallpaperPath("") }
+                            msg = "Đã đặt lại nền mây tím mặc định"
+                        },
+                        shape = RoundedCornerShape(20.dp)
+                    ) { Text("Mặc định") }
+                }
+                SliderRow("Độ làm dịu nền (${(appearance.wallpaperDimAlpha * 100).toInt()}%)", appearance.wallpaperDimAlpha, 0f..0.70f) {
+                    scope.launch { container.settings.setWallpaperDimAlpha(it) }
+                }
+            }
+        }
+
+        // Lock-screen doodle & Backend settings
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            cornerRadius = 24.dp,
+            tintAlpha = 0.72f
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Lời nhắc màn hình khóa & Máy chủ", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Thông báo nét vẽ trên màn hình khóa", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
+                    Switch(checked = appearance.lockScreenNotifEnabled, onCheckedChange = { scope.launch { container.settings.setLockScreenNotifEnabled(it) } })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tự đặt nét vẽ làm hình nền màn khóa", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
+                    Switch(checked = appearance.autoLockWallpaper, onCheckedChange = { scope.launch { container.settings.setAutoLockWallpaper(it) } })
+                }
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = { Text("Cloudflare Worker URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            container.settings.setServerUrl(serverUrl)
+                            msg = "Đã cập nhật địa chỉ máy chủ!"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Lưu URL máy chủ") }
+            }
+        }
+
+        if (msg != null) {
+            Text(msg!!, color = palette.accent, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+
+        OutlinedButton(
+            onClick = onSignOut,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        ) {
+            Text("Đăng xuất tài khoản", color = palette.danger)
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Column {
+        Text(label, fontSize = 12.sp, color = LocalHlyPalette.current.textSecondary)
+        Slider(value = value, onValueChange = onChange, valueRange = range)
+    }
+}
