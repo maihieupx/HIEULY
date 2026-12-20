@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -127,44 +129,58 @@ fun HomeScreen(
             .padding(top = 12.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header row
-        Row(
+        // Floating Liquid Glass Header
+        LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            cornerRadius = 26.dp
         ) {
-            Column {
-                Text(
-                    text = "HIEULY",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.textPrimary,
-                    letterSpacing = 1.5.sp
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(if (wsConnected) Color(0xFF10B981) else Color(0xFFF59E0B), CircleShape)
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                     Text(
-                        text = if (couple.isLocked) "Đã khóa 2 người • ${couple.inviteCode}" else "Chờ ghép đôi • Mã: ${couple.inviteCode}",
-                        fontSize = 12.sp,
-                        color = palette.textSecondary
+                        text = "HIEULY",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.textPrimary,
+                        letterSpacing = 1.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(if (wsConnected) Color(0xFF10B981) else Color(0xFFF59E0B), CircleShape)
+                        )
+                        Text(
+                            text = if (couple.isLocked) "Đã khóa 2 người • ${couple.inviteCode}" else "Chờ ghép đôi • Mã: ${couple.inviteCode}",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassCircleIconButton(onClick = { onNavigate("screen_note") }) {
-                    Icon(Icons.Default.Brush, contentDescription = "Vẽ màn hình", tint = palette.accent)
-                }
-                GlassCircleIconButton(onClick = { onNavigate("settings") }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Cài đặt", tint = palette.textPrimary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlassCircleIconButton(onClick = { onNavigate("screen_note") }) {
+                        Icon(Icons.Default.Brush, contentDescription = "Vẽ màn hình", tint = palette.accent, modifier = Modifier.size(19.dp))
+                    }
+                    GlassCircleIconButton(onClick = { onNavigate("settings") }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Cài đặt", tint = palette.textPrimary, modifier = Modifier.size(19.dp))
+                    }
                 }
             }
         }
 
-        // Love Counter Hero Liquid Glass Card
+        // Love Counter Hero Liquid Glass Card — perfectly centered & symmetrical
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 28.dp,
@@ -174,17 +190,19 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(22.dp),
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // Row 1: Avatars & Heart (exact vertical + horizontal center alignment)
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        AvatarBadge(name = myNick, size = 56.dp, bgColor = Color(0xFF7B6CCB))
-                        Spacer(Modifier.height(6.dp))
-                        Text(myNick, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.textPrimary)
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AvatarBadge(name = myNick, size = 58.dp, bgColor = Color(0xFF7B6CCB))
                     }
                     Box(
                         modifier = Modifier
@@ -197,41 +215,75 @@ fun HomeScreen(
                     ) {
                         Icon(Icons.Default.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        AvatarBadge(name = partnerNick, size = 56.dp, bgColor = Color(0xFFF472B6))
-                        Spacer(Modifier.height(6.dp))
-                        Text(partnerNick, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.textPrimary)
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AvatarBadge(name = partnerNick, size = 58.dp, bgColor = Color(0xFFF472B6))
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                // Row 2: Nicknames aligned directly underneath each avatar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = myNick,
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = palette.textPrimary
+                    )
+                    Spacer(Modifier.width(44.dp))
+                    Text(
+                        text = partnerNick,
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = palette.textPrimary
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = "Đã bên nhau",
                     fontSize = 13.sp,
                     color = palette.textSecondary,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
                 )
                 Text(
                     text = "$totalDays ngày",
                     fontSize = 42.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = palette.accent
+                    color = palette.accent,
+                    textAlign = TextAlign.Center
                 )
                 Text(
                     text = "${period.years} năm • ${period.months} tháng • ${period.days} ngày",
                     fontSize = 13.sp,
-                    color = palette.textSecondary
+                    color = palette.textSecondary,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
                         .background(palette.accentSoft, RoundedCornerShape(20.dp))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Còn ${nextMilestone - totalDays} ngày đến mốc $nextMilestone ngày yêu",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.accent
+                        color = palette.accent,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
