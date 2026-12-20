@@ -158,7 +158,7 @@ private fun Modifier.antigravityChatBorder(
     effect: String,
     cornerRadius: Dp,
     accentColor: Color,
-    phase: Float,
+    phaseProvider: () -> Float,
     strokeWidth: Dp = 1.7.dp,
 ): Modifier {
     if (effect == "none") return this
@@ -169,7 +169,7 @@ private fun Modifier.antigravityChatBorder(
         if (w <= 1f || h <= 1f) return@drawWithContent
         val r = cornerRadius.toPx().coerceAtMost(minOf(w, h) * 0.5f)
         val sw = strokeWidth.toPx()
-        val angleRad = phase * 2f * PI.toFloat()
+        val angleRad = phaseProvider() * 2f * PI.toFloat()
         val sx = w * 0.5f + cos(angleRad) * w * 0.6f
         val sy = h * 0.5f + sin(angleRad) * h * 0.6f
         val ex = w * 0.5f - cos(angleRad) * w * 0.6f
@@ -242,7 +242,7 @@ private fun Modifier.antigravityChatBorder(
                 val gapLen = 8.dp.toPx()
                 val pathEffect = PathEffect.dashPathEffect(
                     floatArrayOf(dashLen, gapLen),
-                    phase * (dashLen + gapLen) * 2f
+                    phaseProvider() * (dashLen + gapLen) * 2f
                 )
                 drawRoundRect(
                     brush = Brush.linearGradient(
@@ -277,17 +277,18 @@ fun ChatScreen(
     )
     val borderEffect = appearance.chatBorderEffect
 
-    // Single shared infinite animation phase for all Antigravity chat borders (120Hz smooth!)
+    // Single shared infinite animation phase read only in draw phase (ZERO recompositions per frame!)
     val infiniteTransition = rememberInfiniteTransition(label = "chatBorder")
-    val borderPhase by infiniteTransition.animateFloat(
+    val borderPhaseState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            animation = tween(durationMillis = 4800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "borderPhase"
     )
+    val borderPhaseProvider: () -> Float = remember(borderPhaseState) { { borderPhaseState.value } }
 
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     val localStickers = remember { mutableStateMapOf<String, ImageBitmap>() }
@@ -391,7 +392,7 @@ fun ChatScreen(
                     highlightAlpha = 0.88f,
                     invalidationTrigger = glass.staticTrigger
                 )
-                .antigravityChatBorder(borderEffect, 26.dp, accentColor, borderPhase, 1.3.dp)
+                .antigravityChatBorder(borderEffect, 26.dp, accentColor, borderPhaseProvider, 1.3.dp)
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -615,7 +616,7 @@ fun ChatScreen(
                                 )
                                 .then(
                                     if (!msg.isUnsent) {
-                                        Modifier.antigravityChatBorder(borderEffect, bubbleCorner, accentColor, borderPhase, 1.5.dp)
+                                        Modifier.antigravityChatBorder(borderEffect, bubbleCorner, accentColor, borderPhaseProvider, 1.5.dp)
                                     } else Modifier
                                 )
                                 .pointerInput(msg.id) {
@@ -727,7 +728,7 @@ fun ChatScreen(
                     highlightAlpha = 0.88f,
                     invalidationTrigger = glass.staticTrigger
                 )
-                .antigravityChatBorder(borderEffect, 30.dp, accentColor, borderPhase, 1.8.dp)
+                .antigravityChatBorder(borderEffect, 30.dp, accentColor, borderPhaseProvider, 1.8.dp)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -861,7 +862,7 @@ fun ChatScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (isDarkUi) Color(0xFF1F1936) else Color(0xFFF5F0FF))
-                                .antigravityChatBorder(key, 14.dp, accentColor, borderPhase, if (active) 2.2.dp else 1.2.dp)
+                                .antigravityChatBorder(key, 14.dp, accentColor, borderPhaseProvider, if (active) 2.2.dp else 1.2.dp)
                                 .clickable {
                                     scope.launch { container.settings.setChatBorderEffect(key) }
                                     showBorderDialog = false

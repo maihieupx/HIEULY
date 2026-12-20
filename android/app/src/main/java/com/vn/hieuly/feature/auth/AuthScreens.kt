@@ -500,7 +500,18 @@ fun CouplePairingScreen(
                                         container.sessionStore.saveCouple(c)
                                         onPaired(updatedUser, c)
                                     }
-                                }.onFailure { statusMsg = it.message }
+                                }.onFailure { err ->
+                                    // Verify if join actually succeeded on server despite a transient timeout
+                                    val check = container.api.getMe().getOrNull()
+                                    val joinedCouple = check?.couple
+                                    if (joinedCouple != null) {
+                                        container.sessionStore.saveUser(check.user)
+                                        container.sessionStore.saveCouple(joinedCouple)
+                                        onPaired(check.user, joinedCouple)
+                                    } else {
+                                        statusMsg = err.message
+                                    }
+                                }
                                 loading = false
                             }
                         },

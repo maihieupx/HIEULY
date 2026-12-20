@@ -68,6 +68,7 @@ fun Modifier.recordLiquidBackdrop(
     var lastRecordedW by remember { mutableStateOf(-1f) }
     var lastRecordedH by remember { mutableStateOf(-1f) }
     var lastRecordedBlur by remember { mutableStateOf(-1f) }
+    var hasRecordedMain by remember { mutableStateOf(false) }
 
     this
         .onGloballyPositioned { coords ->
@@ -80,16 +81,21 @@ fun Modifier.recordLiquidBackdrop(
         }
         .drawWithContent {
             val tick = invalidationTrigger()
-            state.graphicsLayer.record {
-                this@drawWithContent.drawContent()
+            val bPx = blurRadius.toPx().coerceAtLeast(0f)
+            val sizeChanged = abs(size.width - lastRecordedW) > 0.5f || abs(size.height - lastRecordedH) > 0.5f
+            val blurChanged = abs(bPx - lastRecordedBlur) > 0.25f
+            val tickChanged = tick != lastRecordedTick
+
+            // For static pre-blurred ambient backdrops, skip re-recording when nothing changed!
+            if (blurredCopy == null || !hasRecordedMain || sizeChanged || tickChanged) {
+                state.graphicsLayer.record {
+                    this@drawWithContent.drawContent()
+                }
+                hasRecordedMain = true
             }
             drawLayer(state.graphicsLayer)
 
             if (blurredCopy != null) {
-                val bPx = blurRadius.toPx().coerceAtLeast(0f)
-                val sizeChanged = abs(size.width - lastRecordedW) > 0.5f || abs(size.height - lastRecordedH) > 0.5f
-                val blurChanged = abs(bPx - lastRecordedBlur) > 0.25f
-                val tickChanged = tick != lastRecordedTick
                 if (sizeChanged || blurChanged || tickChanged) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bPx > 0.5f) {
                         if (cachedBlurEffect == null || abs(bPx - lastBlurPx) > 0.25f) {
@@ -112,6 +118,10 @@ fun Modifier.recordLiquidBackdrop(
                     lastRecordedH = size.height
                     lastRecordedBlur = bPx
                 }
+            } else if (sizeChanged || tickChanged) {
+                lastRecordedTick = tick
+                lastRecordedW = size.width
+                lastRecordedH = size.height
             }
         }
 }
@@ -164,6 +174,34 @@ fun Modifier.liquidGlassSurface(
     var cachedBlurEffect by remember { mutableStateOf<RenderEffect?>(null) }
     var lastBlurPx by remember { mutableStateOf(-1f) }
 
+    // Cache lens RenderEffect & recorded layer so static frames draw in 1 fast GPU blit (eliminates GPU Context timeouts!)
+    val lensCache = remember {
+        object {
+            var initialized = false
+            var w = -1f
+            var h = -1f
+            var cornerPx = -1f
+            var blurPx = -1f
+            var refHeightPx = -1f
+            var refAmountPx = -1f
+            var depth = -1f
+            var dispersion = -1f
+            var saturation = -1f
+            var contrast = -1f
+            var tintArgb = 0
+            var lightAngle = -999f
+            var innerShadow = -1f
+            var offsetX = Float.NaN
+            var offsetY = Float.NaN
+            var tick = Float.NaN
+            var hlW = -1f
+            var hlH = -1f
+            var hlCorner = -1f
+            var hlColor = 0
+            var hlAngle = -999f
+        }
+    }
+
     val shape = RoundedCornerShape(cornerRadius)
 
     this
@@ -198,43 +236,88 @@ fun Modifier.liquidGlassSurface(
                     Offset.Zero
                 }
 
-                crystalShader.setFloatUniform("size", w, h)
-                crystalShader.setFloatUniform("cornerRadii", cornerPx, cornerPx, cornerPx, cornerPx)
-                crystalShader.setFloatUniform("refractionHeight", refHeightPx.coerceAtLeast(1f))
-                crystalShader.setFloatUniform("refractionAmount", -refAmountPx)
-                crystalShader.setFloatUniform("depthEffect", depthEffect)
-                crystalShader.setFloatUniform("chromaticAberration", chromaticAberration.coerceAtLeast(0f))
-                crystalShader.setFloatUniform("saturation", vibrancyBoost)
-                crystalShader.setFloatUniform("contrast", contrastBoost)
-                crystalShader.setColorUniform("tint", tintColor.toArgb())
-                crystalShader.setFloatUniform("lightAngle", lightAngleRad)
-                crystalShader.setFloatUniform("innerShadowAlpha", innerShadowAlpha)
+                val tintArgb = tintColor.toArgb()
+                val clampedRefH = refHeightPx.coerceAtLeast(1f)
+                val clampedDisp = chromaticAberration.coerceAtLeast(0f)
+                val shaderDirty = !lensCache.initialized ||
+                    abs(w - lensCache.w) > 0.5f ||
+                    abs(h - lensCache.h) > 0.5f ||
+                    abs(cornerPx - lensCache.cornerPx) > 0.25f ||
+                    abs(blurPx - lensCache.blurPx) > 0.25f ||
+                    abs(clampedRefH - lensCache.refHeightPx) > 0.25f ||
+                    abs(refAmountPx - lensCache.refAmountPx) > 0.25f ||
+                    abs(depthEffect - lensCache.depth) > 0.005f ||
+                    abs(clampedDisp - lensCache.dispersion) > 0.005f ||
+                    abs(vibrancyBoost - lensCache.saturation) > 0.005f ||
+                    abs(contrastBoost - lensCache.contrast) > 0.005f ||
+                    tintArgb != lensCache.tintArgb ||
+                    abs(lightAngleRad - lensCache.lightAngle) > 0.01f ||
+                    abs(innerShadowAlpha - lensCache.innerShadow) > 0.005f
 
-                val lensEffect = RenderEffect.createRuntimeShaderEffect(crystalShader, "content")
-                val finalEffect = if (blurPx > 0.5f) {
-                    if (cachedBlurEffect == null || abs(blurPx - lastBlurPx) > 0.25f) {
-                        cachedBlurEffect = RenderEffect.createBlurEffect(
-                            blurPx,
-                            blurPx,
-                            Shader.TileMode.CLAMP
-                        )
-                        lastBlurPx = blurPx
+                val layerDirty = shaderDirty ||
+                    abs(offset.x - lensCache.offsetX) > 0.5f ||
+                    abs(offset.y - lensCache.offsetY) > 0.5f ||
+                    tick != lensCache.tick
+
+                if (shaderDirty) {
+                    crystalShader.setFloatUniform("size", w, h)
+                    crystalShader.setFloatUniform("cornerRadii", cornerPx, cornerPx, cornerPx, cornerPx)
+                    crystalShader.setFloatUniform("refractionHeight", clampedRefH)
+                    crystalShader.setFloatUniform("refractionAmount", -refAmountPx)
+                    crystalShader.setFloatUniform("depthEffect", depthEffect)
+                    crystalShader.setFloatUniform("chromaticAberration", clampedDisp)
+                    crystalShader.setFloatUniform("saturation", vibrancyBoost)
+                    crystalShader.setFloatUniform("contrast", contrastBoost)
+                    crystalShader.setColorUniform("tint", tintArgb)
+                    crystalShader.setFloatUniform("lightAngle", lightAngleRad)
+                    crystalShader.setFloatUniform("innerShadowAlpha", innerShadowAlpha)
+
+                    val lensEffect = RenderEffect.createRuntimeShaderEffect(crystalShader, "content")
+                    val finalEffect = if (blurPx > 0.5f) {
+                        if (cachedBlurEffect == null || abs(blurPx - lastBlurPx) > 0.25f) {
+                            cachedBlurEffect = RenderEffect.createBlurEffect(
+                                blurPx,
+                                blurPx,
+                                Shader.TileMode.CLAMP
+                            )
+                            lastBlurPx = blurPx
+                        }
+                        RenderEffect.createChainEffect(lensEffect, cachedBlurEffect!!)
+                    } else {
+                        lensEffect
                     }
-                    RenderEffect.createChainEffect(lensEffect, cachedBlurEffect!!)
-                } else {
-                    lensEffect
+                    lensLayer.renderEffect = finalEffect.asComposeRenderEffect()
+
+                    lensCache.w = w
+                    lensCache.h = h
+                    lensCache.cornerPx = cornerPx
+                    lensCache.blurPx = blurPx
+                    lensCache.refHeightPx = clampedRefH
+                    lensCache.refAmountPx = refAmountPx
+                    lensCache.depth = depthEffect
+                    lensCache.dispersion = clampedDisp
+                    lensCache.saturation = vibrancyBoost
+                    lensCache.contrast = contrastBoost
+                    lensCache.tintArgb = tintArgb
+                    lensCache.lightAngle = lightAngleRad
+                    lensCache.innerShadow = innerShadowAlpha
                 }
-                lensLayer.renderEffect = finalEffect.asComposeRenderEffect()
 
-                lensLayer.record(
-                    size = IntSize(
-                        w.toInt().coerceAtLeast(1),
-                        h.toInt().coerceAtLeast(1)
-                    )
-                ) {
-                    translate(-offset.x, -offset.y) {
-                        drawLayer(backdrop.graphicsLayer)
+                if (layerDirty) {
+                    lensLayer.record(
+                        size = IntSize(
+                            w.toInt().coerceAtLeast(1),
+                            h.toInt().coerceAtLeast(1)
+                        )
+                    ) {
+                        translate(-offset.x, -offset.y) {
+                            drawLayer(backdrop.graphicsLayer)
+                        }
                     }
+                    lensCache.offsetX = offset.x
+                    lensCache.offsetY = offset.y
+                    lensCache.tick = tick
+                    lensCache.initialized = true
                 }
                 drawLayer(lensLayer)
             } else {
@@ -258,11 +341,25 @@ fun Modifier.liquidGlassSurface(
             } else {
                 Color.White.copy(alpha = (highlightAlpha + 0.28f).coerceAtMost(0.98f))
             }
-            highlightShader.setFloatUniform("size", w, h)
-            highlightShader.setFloatUniform("cornerRadii", cornerPx, cornerPx, cornerPx, cornerPx)
-            highlightShader.setColorUniform("color", rimColor.toArgb())
-            highlightShader.setFloatUniform("angle", lightAngleRad)
-            highlightShader.setFloatUniform("falloff", 1.3f)
+            val rimArgb = rimColor.toArgb()
+            if (
+                abs(w - lensCache.hlW) > 0.5f ||
+                abs(h - lensCache.hlH) > 0.5f ||
+                abs(cornerPx - lensCache.hlCorner) > 0.25f ||
+                rimArgb != lensCache.hlColor ||
+                abs(lightAngleRad - lensCache.hlAngle) > 0.01f
+            ) {
+                highlightShader.setFloatUniform("size", w, h)
+                highlightShader.setFloatUniform("cornerRadii", cornerPx, cornerPx, cornerPx, cornerPx)
+                highlightShader.setColorUniform("color", rimArgb)
+                highlightShader.setFloatUniform("angle", lightAngleRad)
+                highlightShader.setFloatUniform("falloff", 1.3f)
+                lensCache.hlW = w
+                lensCache.hlH = h
+                lensCache.hlCorner = cornerPx
+                lensCache.hlColor = rimArgb
+                lensCache.hlAngle = lightAngleRad
+            }
 
             if (w != lastPathW || h != lastPathH || cornerPx != lastPathCorner) {
                 cachedPath.reset()
