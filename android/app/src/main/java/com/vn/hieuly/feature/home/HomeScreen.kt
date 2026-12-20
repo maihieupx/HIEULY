@@ -223,19 +223,26 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                // Row 2: Nicknames aligned directly underneath each avatar
+                // Row 2: Full nicknames aligned directly underneath each avatar (shared uniform size + multi-line wrap, never truncated)
+                val longestNick = maxOf(myNick.length, partnerNick.length)
+                val nickFontSize = when {
+                    longestNick <= 10 -> 13f
+                    longestNick <= 16 -> 12f
+                    else -> 11f
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
                     Text(
                         text = myNick,
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = true,
+                        maxLines = 3,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = nickFontSize.sp,
+                        lineHeight = (nickFontSize + 3f).sp,
                         color = palette.textPrimary
                     )
                     Spacer(Modifier.width(44.dp))
@@ -243,10 +250,11 @@ fun HomeScreen(
                         text = partnerNick,
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = true,
+                        maxLines = 3,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = nickFontSize.sp,
+                        lineHeight = (nickFontSize + 3f).sp,
                         color = palette.textPrimary
                     )
                 }
