@@ -28,7 +28,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,10 +50,13 @@ import com.vn.hieuly.core.data.ThemeMode
 import com.vn.hieuly.core.data.WallpaperStore
 import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.UserProfile
+import com.vn.hieuly.core.theme.LocalGlassConfig
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.core.theme.ThemePalettes
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
+import com.vn.hieuly.ui.ObserveScrollForGlass
+import com.vn.hieuly.ui.glass.LiquidGlassSwitch
 import kotlinx.coroutines.launch
 
 @Composable
@@ -93,10 +95,14 @@ fun SettingsScreen(
         }
     }
 
+    val glass = LocalGlassConfig.current
+    val scrollState = rememberScrollState()
+    ObserveScrollForGlass(scrollState)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -199,7 +205,13 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Bật kính lỏng (AGSL Shader)", color = palette.textPrimary, fontSize = 14.sp)
-                    Switch(checked = appearance.glassEnabled, onCheckedChange = { scope.launch { container.settings.setGlassEnabled(it) } })
+                    LiquidGlassSwitch(
+                        checked = appearance.glassEnabled,
+                        onCheckedChange = { scope.launch { container.settings.setGlassEnabled(it) } },
+                        palette = palette,
+                        glassEnabled = appearance.glassEnabled,
+                        backdrop = glass.cardBackdrop ?: glass.ambientBackdrop
+                    )
                 }
 
                 SliderRow("Độ mờ kính (${appearance.glassBlurDp.toInt()} dp)", appearance.glassBlurDp, 0f..16f) {
@@ -254,11 +266,23 @@ fun SettingsScreen(
                 Text("Lời nhắc màn hình khóa & Máy chủ", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Thông báo nét vẽ trên màn hình khóa", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
-                    Switch(checked = appearance.lockScreenNotifEnabled, onCheckedChange = { scope.launch { container.settings.setLockScreenNotifEnabled(it) } })
+                    LiquidGlassSwitch(
+                        checked = appearance.lockScreenNotifEnabled,
+                        onCheckedChange = { scope.launch { container.settings.setLockScreenNotifEnabled(it) } },
+                        palette = palette,
+                        glassEnabled = appearance.glassEnabled,
+                        backdrop = glass.cardBackdrop ?: glass.ambientBackdrop
+                    )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Tự đặt nét vẽ làm hình nền màn khóa", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
-                    Switch(checked = appearance.autoLockWallpaper, onCheckedChange = { scope.launch { container.settings.setAutoLockWallpaper(it) } })
+                    LiquidGlassSwitch(
+                        checked = appearance.autoLockWallpaper,
+                        onCheckedChange = { scope.launch { container.settings.setAutoLockWallpaper(it) } },
+                        palette = palette,
+                        glassEnabled = appearance.glassEnabled,
+                        backdrop = glass.cardBackdrop ?: glass.ambientBackdrop
+                    )
                 }
                 OutlinedTextField(
                     value = serverUrl,

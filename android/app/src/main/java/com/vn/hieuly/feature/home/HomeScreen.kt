@@ -60,6 +60,7 @@ import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.AvatarBadge
 import com.vn.hieuly.ui.GlassCircleIconButton
 import com.vn.hieuly.ui.LiquidGlassCard
+import com.vn.hieuly.ui.ObserveScrollForGlass
 import java.io.File
 import java.time.LocalDate
 import java.time.Period
@@ -114,11 +115,14 @@ fun HomeScreen(
     val myNick = couple.myCoupleNickname(user.id)
     val partnerNick = couple.partnerCoupleNickname(user.id)
 
+    val scrollState = rememberScrollState()
+    ObserveScrollForGlass(scrollState)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 16.dp)
             .padding(top = 12.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)

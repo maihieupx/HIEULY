@@ -63,6 +63,7 @@ import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.GlassCircleIconButton
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
+import com.vn.hieuly.ui.ObserveScrollForGlass
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -110,10 +111,13 @@ fun CycleScreen(
     val prediction = remember(profile) { CycleCalculator.predict(profile) }
     val phaseColor = Color(prediction.phase.colorHex)
 
+    val scrollState = rememberScrollState()
+    ObserveScrollForGlass(scrollState)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(bottom = 110.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

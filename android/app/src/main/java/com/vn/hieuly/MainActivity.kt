@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val ambientBackdrop = rememberLiquidBackdropState()
+            val cardGlassBackdrop = rememberLiquidBackdropState()
             val contentBackdrop = rememberLiquidBackdropState()
             val scrollTick = remember { mutableFloatStateOf(0f) }
 
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
                 refraction = appearance.glassRefraction,
                 dispersion = appearance.glassDispersion,
                 ambientBackdrop = ambientBackdrop,
+                cardBackdrop = cardGlassBackdrop,
                 backdrop = contentBackdrop,
                 scrollTrigger = appearanceTrigger,
                 notifyScrollDelta = { scrollTick.floatValue = it },
@@ -106,6 +108,7 @@ class MainActivity : ComponentActivity() {
                         appearance = appearance,
                         wallpaperBitmap = wallpaperBitmap,
                         ambientBackdrop = ambientBackdrop,
+                        cardGlassBackdrop = cardGlassBackdrop,
                         contentBackdrop = contentBackdrop,
                         scrollTrigger = appearanceTrigger,
                         initialRoute = initialRoute,
