@@ -73,6 +73,7 @@ fun AppNavHost(
     appearance: AppearanceSettings,
     wallpaperBitmap: ImageBitmap?,
     ambientBackdrop: LiquidBackdropState,
+    contentBackdrop: LiquidBackdropState,
     scrollTrigger: () -> Float,
     initialRoute: String = "home",
 ) {
@@ -105,19 +106,27 @@ fun AppNavHost(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Recorded backdrop layer for true AGSL Liquid Glass refraction
+        // Outer content layer recorded for the floating bottom nav bar ONLY (sibling outside this box).
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .recordLiquidBackdrop(ambientBackdrop, invalidationTrigger = scrollTrigger)
+                .recordLiquidBackdrop(contentBackdrop, invalidationTrigger = scrollTrigger)
         ) {
-            LiquidGlassBackdropCanvas(
-                palette = palette,
-                scrollOffsetProvider = scrollTrigger,
-                glassEnabled = appearance.glassEnabled,
-                wallpaperBitmap = wallpaperBitmap,
-                wallpaperDimAlpha = appearance.wallpaperDimAlpha,
-            )
+            // Background-ONLY layer recorded into ambientBackdrop so cards/buttons inside screens
+            // can refract it as siblings WITHOUT creating a RenderNode cycle.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .recordLiquidBackdrop(ambientBackdrop, invalidationTrigger = scrollTrigger)
+            ) {
+                LiquidGlassBackdropCanvas(
+                    palette = palette,
+                    scrollOffsetProvider = scrollTrigger,
+                    glassEnabled = appearance.glassEnabled,
+                    wallpaperBitmap = wallpaperBitmap,
+                    wallpaperDimAlpha = appearance.wallpaperDimAlpha,
+                )
+            }
 
             when {
                 user == null || session.token.isBlank() -> {
@@ -185,12 +194,12 @@ fun AppNavHost(
             }
         }
 
-        // Floating Liquid Glass bottom navigation dock (only when authenticated & paired)
+        // Floating Liquid Glass bottom navigation dock (sibling OUTSIDE contentBackdrop — zero cycle)
         if (user != null && session.token.isNotBlank() && couple != null) {
             FloatingLiquidNavBar(
                 currentRoute = currentRoute,
                 onSelect = { currentRoute = it },
-                backdrop = ambientBackdrop,
+                backdrop = contentBackdrop,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }

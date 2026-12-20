@@ -175,7 +175,7 @@ fun LiquidGlassCard(
 
     val surfaceModifier = if (useShader && glass.enabled) {
         Modifier.liquidGlassSurface(
-            backdrop = glass.ambientBackdrop ?: glass.backdrop,
+            backdrop = glass.ambientBackdrop,
             enabled = true,
             cornerRadius = cornerRadius,
             tintColor = tint.copy(alpha = 0.42f),
@@ -237,7 +237,7 @@ fun GlassCircleIconButton(
             .size(size)
             .liquidInteractivePress(highlight, pressedScale = 1.08f, maxPullDp = 8.dp)
             .liquidGlassSurface(
-                backdrop = glass.ambientBackdrop ?: glass.backdrop,
+                backdrop = glass.ambientBackdrop,
                 enabled = glass.enabled,
                 cornerRadius = size / 2,
                 tintColor = tint,
