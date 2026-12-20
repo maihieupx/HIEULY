@@ -27,7 +27,7 @@ android {
         vectorDrawables { useSupportLibrary = true }
 
         buildConfigField("String", "API_BASE_URL", "\"https://hieuly-api.hieuly-api.workers.dev\"")
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com\"")
     }
 
     signingConfigs {
