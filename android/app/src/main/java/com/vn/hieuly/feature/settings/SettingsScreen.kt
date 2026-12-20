@@ -75,10 +75,12 @@ import com.vn.hieuly.ui.AvatarCropDialog
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
+import com.vn.hieuly.ui.WallpaperCropDialog
 import com.vn.hieuly.ui.bitmapToJpegBase64
 import com.vn.hieuly.ui.decodeBitmapFromUri
 import com.vn.hieuly.ui.glass.LiquidGlassSwitch
 import com.vn.hieuly.ui.renderCroppedAvatarBitmap
+import com.vn.hieuly.ui.renderCroppedWallpaperBitmap
 import kotlinx.coroutines.launch
 
 @Composable
@@ -103,6 +105,7 @@ fun SettingsScreen(
     var avatarStatus by remember { mutableStateOf<String?>(null) }
     var uploadingAvatar by remember { mutableStateOf(false) }
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingWallpaperBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isEditingProfile by remember { mutableStateOf(false) }
     var savingProfile by remember { mutableStateOf(false) }
     var profileBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -134,10 +137,11 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val path = WallpaperStore.saveWallpaperFromUri(context, uri)
-                if (path != null) {
-                    container.settings.setWallpaperPath(path)
-                    msg = "Đã cập nhật hình nền!"
+                val bmp = decodeBitmapFromUri(context, uri, 2200)
+                if (bmp != null) {
+                    pendingWallpaperBitmap = bmp
+                } else {
+                    msg = "Không đọc được ảnh nền đã chọn"
                 }
             }
         }
@@ -609,6 +613,37 @@ fun SettingsScreen(
         AppUpdateDialog(
             update = info,
             onDismiss = { updateInfo = null }
+        )
+    }
+
+    pendingWallpaperBitmap?.let { wpSrc ->
+        WallpaperCropDialog(
+            sourceBitmap = wpSrc,
+            palette = palette,
+            onDismiss = { pendingWallpaperBitmap = null },
+            onConfirm = { croppedSource, zoom, panX, panY, boxW, boxH, targetAspect ->
+                pendingWallpaperBitmap = null
+                scope.launch {
+                    msg = "Đang cắt & lưu hình nền..."
+                    val cropped = renderCroppedWallpaperBitmap(
+                        source = croppedSource,
+                        zoom = zoom,
+                        panX = panX,
+                        panY = panY,
+                        boxW = boxW,
+                        boxH = boxH,
+                        targetAspect = targetAspect
+                    )
+                    val path = WallpaperStore.saveWallpaperBitmap(context, cropped)
+                    cropped.recycle()
+                    if (path != null) {
+                        container.settings.setWallpaperPath(path)
+                        msg = "Đã cập nhật hình nền!"
+                    } else {
+                        msg = "Không lưu được hình nền đã cắt"
+                    }
+                }
+            }
         )
     }
 

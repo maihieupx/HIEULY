@@ -16,6 +16,21 @@ object WallpaperStore {
     private const val MAX_SHORT_EDGE = 1440f
     private const val MAX_LONG_EDGE = 2400f
 
+    suspend fun saveWallpaperBitmap(context: Context, bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val outFile = File(context.filesDir, "${FILE_PREFIX}${System.currentTimeMillis()}.jpg")
+            FileOutputStream(outFile).use { fos ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+            }
+            context.filesDir.listFiles()?.forEach { file ->
+                if (file.name.startsWith(FILE_PREFIX) && file.name != outFile.name) {
+                    file.delete()
+                }
+            }
+            outFile.absolutePath
+        }.getOrNull()
+    }
+
     suspend fun saveWallpaperFromUri(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
             val bitmap = decodeDownscaled(context, uri) ?: return@runCatching null

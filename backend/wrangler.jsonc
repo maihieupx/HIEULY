@@ -13,9 +13,9 @@
     "ALLOW_DEMO_AUTH": "true",
     "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com",
     "GITHUB_REPO": "maihieupx/HIEULY",
-    "LATEST_VERSION": "1.0.4",
-    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.4/HIEULY-v1.0.4-release.apk",
-    "LATEST_RELEASE_NOTES": "Bổ sung thông báo nổi (heads-up) cho toàn bộ tính năng: tin nhắn chat, ảnh/nét vẽ, cảm xúc, ghim, hũ tâm trạng, wishlist, cập nhật kỳ kinh/nhật ký chu kỳ và hồ sơ cặp đôi; chạm vào thông báo để mở thẳng đúng mục."
+    "LATEST_VERSION": "1.0.5",
+    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.5/HIEULY-v1.0.5-release.apk",
+    "LATEST_RELEASE_NOTES": "Thêm tính năng cắt, xoay 90°, phóng to & căn chỉnh hình nền theo đúng tỷ lệ màn hình điện thoại trước khi đặt làm nền."
   },
   "d1_databases": [
     {
