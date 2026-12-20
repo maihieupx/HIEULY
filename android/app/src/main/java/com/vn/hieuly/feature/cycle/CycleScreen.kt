@@ -453,7 +453,7 @@ fun CycleScreen(
 
         AlertDialog(
             onDismissRequest = { showConfigDialog = false },
-            title = { Text("Cài đặt chu kỳ (chuẩn Flo)") },
+            title = { Text("Cài đặt chu kỳ") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = lastStart, onValueChange = { lastStart = it }, label = { Text("Ngày đầu kỳ gần nhất (YYYY-MM-DD)") }, singleLine = true)

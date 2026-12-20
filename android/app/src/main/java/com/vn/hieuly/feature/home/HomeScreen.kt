@@ -386,7 +386,7 @@ fun HomeScreen(
                         text = if (cyclePred != null) {
                             "${cyclePred.phase.titleVi} • Còn ${cyclePred.daysUntilNextPeriod} ngày tới kỳ"
                         } else {
-                            "Thiết lập lịch chu kỳ (kiểu Flo)"
+                            "Thiết lập lịch chu kỳ"
                         },
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
