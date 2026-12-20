@@ -213,10 +213,15 @@ fun LiquidGlassCard(
     val palette = LocalHlyPalette.current
     val glass = LocalGlassConfig.current
     val highlight = rememberLiquidInteractiveHighlight()
-    val tint = if (palette.isDark) {
-        Color(0xFF0E1420).copy(alpha = if (glass.enabled) 0.18f else 0.94f)
+    val tintAlphaResolved = if (palette.isDark) {
+        glass.opacity.coerceIn(0f, 0.45f)
     } else {
-        Color.White.copy(alpha = if (glass.enabled) 0.22f else 0.96f)
+        (glass.opacity * 1.15f).coerceIn(0f, 0.55f)
+    }
+    val tint = if (palette.isDark) {
+        Color(0xFF0E1420).copy(alpha = if (glass.enabled) tintAlphaResolved else 0.94f)
+    } else {
+        Color.White.copy(alpha = if (glass.enabled) tintAlphaResolved else 0.96f)
     }
 
     val shape = RoundedCornerShape(cornerRadius)
@@ -246,7 +251,7 @@ fun LiquidGlassCard(
                 vibrancyBoost = 1.52f,
                 contrastBoost = 1.12f,
                 isDark = palette.isDark,
-                highlightAlpha = 0.86f,
+                highlightAlpha = 0.90f,
                 lightAngleRad = highlight.dynamicLightAngle,
                 interactiveHighlight = highlight,
                 invalidationTrigger = { glass.scrollTrigger() + highlight.invalidationTick }
@@ -269,10 +274,15 @@ fun GlassCircleIconButton(
     val palette = LocalHlyPalette.current
     val glass = LocalGlassConfig.current
     val highlight = rememberLiquidInteractiveHighlight()
-    val tint = if (palette.isDark) {
-        Color(0xFF141C2B).copy(alpha = if (glass.enabled) 0.22f else 0.92f)
+    val tintAlphaResolved = if (palette.isDark) {
+        glass.opacity.coerceIn(0f, 0.45f)
     } else {
-        Color.White.copy(alpha = if (glass.enabled) 0.26f else 0.95f)
+        (glass.opacity * 1.15f).coerceIn(0f, 0.55f)
+    }
+    val tint = if (palette.isDark) {
+        Color(0xFF141C2B).copy(alpha = if (glass.enabled) tintAlphaResolved else 0.92f)
+    } else {
+        Color.White.copy(alpha = if (glass.enabled) tintAlphaResolved else 0.95f)
     }
 
     Box(
@@ -318,10 +328,15 @@ fun HieulyTopBar(
     val palette = LocalHlyPalette.current
     val glass = LocalGlassConfig.current
     val highlight = rememberLiquidInteractiveHighlight()
-    val headerTint = if (palette.isDark) {
-        Color(0xFF0E1420).copy(alpha = if (glass.enabled) 0.18f else 0.94f)
+    val tintAlphaResolved = if (palette.isDark) {
+        glass.opacity.coerceIn(0f, 0.45f)
     } else {
-        Color.White.copy(alpha = if (glass.enabled) 0.22f else 0.96f)
+        (glass.opacity * 1.15f).coerceIn(0f, 0.55f)
+    }
+    val headerTint = if (palette.isDark) {
+        Color(0xFF0E1420).copy(alpha = if (glass.enabled) tintAlphaResolved else 0.94f)
+    } else {
+        Color.White.copy(alpha = if (glass.enabled) tintAlphaResolved else 0.96f)
     }
     val shape = RoundedCornerShape(26.dp)
 
@@ -352,7 +367,7 @@ fun HieulyTopBar(
                 vibrancyBoost = 1.50f,
                 contrastBoost = 1.10f,
                 isDark = palette.isDark,
-                highlightAlpha = 0.84f,
+                highlightAlpha = 0.90f,
                 lightAngleRad = highlight.dynamicLightAngle,
                 interactiveHighlight = highlight,
                 invalidationTrigger = { glass.scrollTrigger() + highlight.invalidationTick }

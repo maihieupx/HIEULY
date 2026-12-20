@@ -230,13 +230,16 @@ fun SettingsScreen(
                     )
                 }
 
+                SliderRow("Độ phủ màu kính (${(appearance.glassOpacity * 100).toInt()}% • 0% = trong suốt hoàn toàn)", appearance.glassOpacity, 0f..0.45f) {
+                    scope.launch { container.settings.setGlassOpacity(it) }
+                }
                 SliderRow("Độ mờ kính (${appearance.glassBlurDp.toInt()} dp)", appearance.glassBlurDp, 0f..16f) {
                     scope.launch { container.settings.setGlassBlurDp(it) }
                 }
-                SliderRow("Khúc xạ quang học (${"%.2f".format(appearance.glassRefraction)})", appearance.glassRefraction, 0.4f..2.0f) {
+                SliderRow("Khúc xạ quang học (${"%.2f".format(appearance.glassRefraction)})", appearance.glassRefraction, 0.4f..2.2f) {
                     scope.launch { container.settings.setGlassRefraction(it) }
                 }
-                SliderRow("Tán sắc cầu vồng (${"%.2f".format(appearance.glassDispersion)})", appearance.glassDispersion, 0f..2.4f) {
+                SliderRow("Tán sắc cầu vồng (${"%.2f".format(appearance.glassDispersion)})", appearance.glassDispersion, 0f..2.6f) {
                     scope.launch { container.settings.setGlassDispersion(it) }
                 }
             }

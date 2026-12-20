@@ -114,7 +114,7 @@ fun AppNavHost(
                         state = ambientBackdrop,
                         invalidationTrigger = scrollTrigger,
                         blurredCopy = cardGlassBackdrop,
-                        blurRadius = (appearance.glassBlurDp * 0.60f).coerceAtLeast(1.5f).dp,
+                        blurRadius = (appearance.glassBlurDp * 0.50f).coerceAtLeast(0f).dp,
                     )
             ) {
                 LiquidGlassBackdropCanvas(

@@ -24,7 +24,8 @@ data class AppearanceSettings(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val themeId: String = "lavender_cloud",
     val glassEnabled: Boolean = true,
-    val glassBlurDp: Float = 6f,
+    val glassBlurDp: Float = 3f,
+    val glassOpacity: Float = 0.07f,
     val glassRefraction: Float = 1.30f,
     val glassDispersion: Float = 1.45f,
     val wallpaperPath: String = "",
@@ -41,6 +42,7 @@ class SettingsRepository(private val context: Context) {
         val THEME_ID = stringPreferencesKey("theme_id")
         val GLASS_ENABLED = booleanPreferencesKey("glass_enabled")
         val GLASS_BLUR = floatPreferencesKey("glass_blur_dp")
+        val GLASS_OPACITY = floatPreferencesKey("glass_opacity")
         val GLASS_REFRACTION = floatPreferencesKey("glass_refraction")
         val GLASS_DISPERSION = floatPreferencesKey("glass_dispersion")
         val WALLPAPER_PATH = stringPreferencesKey("wallpaper_path")
@@ -58,7 +60,8 @@ class SettingsRepository(private val context: Context) {
             themeMode = p[Keys.THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.LIGHT,
             themeId = p[Keys.THEME_ID]?.takeIf { it.isNotBlank() } ?: "lavender_cloud",
             glassEnabled = p[Keys.GLASS_ENABLED] ?: true,
-            glassBlurDp = (p[Keys.GLASS_BLUR] ?: 6f).coerceIn(0f, 16f),
+            glassBlurDp = (p[Keys.GLASS_BLUR] ?: 3f).coerceIn(0f, 16f),
+            glassOpacity = (p[Keys.GLASS_OPACITY] ?: 0.07f).coerceIn(0f, 0.45f),
             glassRefraction = (p[Keys.GLASS_REFRACTION] ?: 1.30f).coerceIn(0.4f, 2.2f),
             glassDispersion = (p[Keys.GLASS_DISPERSION] ?: 1.45f).coerceIn(0f, 2.6f),
             wallpaperPath = p[Keys.WALLPAPER_PATH].orEmpty(),
@@ -83,6 +86,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setGlassBlurDp(blur: Float) {
         context.settingsStore.edit { it[Keys.GLASS_BLUR] = blur.coerceIn(0f, 16f) }
+    }
+
+    suspend fun setGlassOpacity(opacity: Float) {
+        context.settingsStore.edit { it[Keys.GLASS_OPACITY] = opacity.coerceIn(0f, 0.45f) }
     }
 
     suspend fun setGlassRefraction(refraction: Float) {

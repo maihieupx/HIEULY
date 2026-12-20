@@ -86,6 +86,8 @@ class MainActivity : ComponentActivity() {
                 scrollTick.floatValue +
                     (appearance.wallpaperPath.hashCode() and 0xFFFF) * 0.01f +
                     appearance.wallpaperDimAlpha * 10f +
+                    appearance.glassOpacity * 50f +
+                    appearance.glassBlurDp * 3f +
                     (appearance.themeId.hashCode() and 0xFF) * 0.001f +
                     (if (dark) 0.5f else 0.25f)
             }
@@ -93,6 +95,7 @@ class MainActivity : ComponentActivity() {
             val glassConfig = GlassConfig(
                 enabled = appearance.glassEnabled,
                 blurDp = appearance.glassBlurDp,
+                opacity = appearance.glassOpacity,
                 refraction = appearance.glassRefraction,
                 dispersion = appearance.glassDispersion,
                 ambientBackdrop = ambientBackdrop,
