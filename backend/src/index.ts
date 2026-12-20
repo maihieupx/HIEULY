@@ -569,12 +569,15 @@ app.post("/api/couple/join", async (c) => {
   const dto = updated ? await buildCoupleDto(c.env, updated) : null;
 
   if (dto) {
-    await emitToCouple(c.env, couple.id, {
-      type: "couple_updated",
-      senderId: user.id,
-      timestamp: Date.now(),
-      payload: dto,
-    });
+    // Non-blocking broadcast so a cold Durable Object never delays or times out /api/couple/join
+    c.executionCtx.waitUntil(
+      emitToCouple(c.env, couple.id, {
+        type: "couple_updated",
+        senderId: user.id,
+        timestamp: Date.now(),
+        payload: dto,
+      }),
+    );
   }
   return c.json({ couple: dto });
 });
