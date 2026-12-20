@@ -264,7 +264,10 @@ app.get("/api/app-version", async (c) => {
   }
 
   try {
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers });
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers,
+      signal: AbortSignal.timeout(4000),
+    });
     if (res.ok) {
       const rel = (await res.json()) as {
         tag_name?: string;

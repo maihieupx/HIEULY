@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.ImageBitmap
@@ -53,7 +54,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (appContainer.cachedToken.isNotBlank() && !appContainer.realtime.connected.value) {
+        if (appContainer.cachedToken.isNotBlank()) {
             appContainer.realtime.connect()
         }
     }
@@ -89,11 +90,19 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
 
+            var cachedWallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
             val wallpaperBitmap by produceState<ImageBitmap?>(
-                initialValue = null,
+                initialValue = cachedWallpaper,
                 key1 = appearance.wallpaperPath,
             ) {
-                value = WallpaperStore.loadWallpaperBitmap(appearance.wallpaperPath)?.asImageBitmap()
+                val loaded = WallpaperStore.loadWallpaperBitmap(appearance.wallpaperPath, this@MainActivity)?.asImageBitmap()
+                if (appearance.wallpaperPath.isBlank()) {
+                    cachedWallpaper = null
+                    value = null
+                } else if (loaded != null) {
+                    cachedWallpaper = loaded
+                    value = loaded
+                }
             }
 
             val ambientBackdrop = rememberLiquidBackdropState()
@@ -101,8 +110,10 @@ class MainActivity : ComponentActivity() {
             val contentBackdrop = rememberLiquidBackdropState()
             val scrollTick = remember { mutableFloatStateOf(0f) }
 
+            val wallpaperStamp = System.identityHashCode(wallpaperBitmap)
             val staticBase = remember(
                 appearance.wallpaperPath,
+                wallpaperStamp,
                 appearance.wallpaperDimAlpha,
                 appearance.glassOpacity,
                 appearance.glassBlurDp,
@@ -110,6 +121,7 @@ class MainActivity : ComponentActivity() {
                 dark
             ) {
                 (appearance.wallpaperPath.hashCode() and 0xFFFF) * 0.01f +
+                    (wallpaperStamp and 0xFFFF) * 0.0001f +
                     appearance.wallpaperDimAlpha * 10f +
                     appearance.glassOpacity * 50f +
                     appearance.glassBlurDp * 3f +

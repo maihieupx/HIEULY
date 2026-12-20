@@ -13,9 +13,9 @@
     "ALLOW_DEMO_AUTH": "true",
     "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com",
     "GITHUB_REPO": "maihieupx/HIEULY",
-    "LATEST_VERSION": "1.0.5",
-    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.5/HIEULY-v1.0.5-release.apk",
-    "LATEST_RELEASE_NOTES": "Thêm tính năng cắt, xoay 90°, phóng to & căn chỉnh hình nền theo đúng tỷ lệ màn hình điện thoại trước khi đặt làm nền."
+    "LATEST_VERSION": "1.0.6",
+    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.6/HIEULY-v1.0.6-release.apk",
+    "LATEST_RELEASE_NOTES": "Sửa triệt để lỗi mất hình nền (cập nhật backdrop khi ảnh giải mã xong + fallback file), sửa thông báo chat (bỏ group ẩn banner, chống ngắt WebSocket, thêm heartbeat 25s), tối ưu GPU & thêm retry tải ảnh."
   },
   "d1_databases": [
     {

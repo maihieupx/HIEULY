@@ -24,7 +24,6 @@ object HieulyNotificationManager {
     private const val CHANNEL_CHAT = "hieuly_chat_v2"
     private const val CHANNEL_UPDATES = "hieuly_updates_v2"
 
-    private const val GROUP_CHAT = "com.vn.hieuly.CHAT"
     private val nextId = AtomicInteger(2000)
 
     fun ensureChannels(context: Context) {
@@ -127,11 +126,11 @@ object HieulyNotificationManager {
                 .setContentTitle(senderName)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setGroup(GROUP_CHAT)
+                .setOnlyAlertOnce(false)
                 .setAutoCancel(true)
                 .setContentIntent(openAppIntent(context, "chat"))
                 .build()

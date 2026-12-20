@@ -49,11 +49,29 @@ object WallpaperStore {
         }.getOrNull()
     }
 
-    suspend fun loadWallpaperBitmap(path: String): Bitmap? = withContext(Dispatchers.IO) {
-        if (path.isBlank()) return@withContext null
-        val file = File(path)
-        if (!file.exists() || !file.isFile) return@withContext null
-        runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+    suspend fun loadWallpaperBitmap(path: String, context: Context? = null): Bitmap? = withContext(Dispatchers.IO) {
+        if (path.isNotBlank()) {
+            val direct = File(path)
+            if (direct.exists() && direct.isFile) {
+                runCatching { BitmapFactory.decodeFile(direct.absolutePath) }.getOrNull()?.let { return@withContext it }
+            }
+            if (context != null) {
+                val byName = File(context.filesDir, direct.name)
+                if (byName.exists() && byName.isFile) {
+                    runCatching { BitmapFactory.decodeFile(byName.absolutePath) }.getOrNull()?.let { return@withContext it }
+                }
+            }
+        }
+        // Fallback: load the most recent custom_wallpaper_*.jpg in app filesDir if path changed after restore
+        if (context != null) {
+            val latest = context.filesDir.listFiles()
+                ?.filter { it.isFile && it.name.startsWith(FILE_PREFIX) && it.name.endsWith(".jpg") }
+                ?.maxByOrNull { it.lastModified() }
+            if (latest != null) {
+                return@withContext runCatching { BitmapFactory.decodeFile(latest.absolutePath) }.getOrNull()
+            }
+        }
+        null
     }
 
     fun clearWallpaper(context: Context, currentPath: String) {

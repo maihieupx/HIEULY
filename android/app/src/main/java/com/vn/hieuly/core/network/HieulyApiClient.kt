@@ -331,13 +331,30 @@ class HieulyApiClient(
         ).mapCatching { json.decodeFromString<MediaUploadResponse>(it) }
 
     suspend fun downloadBytes(url: String): Result<ByteArray> = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder().url(url).get().build()
-            okHttp.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) throw IOException("Tải ảnh lỗi (${res.code})")
-                res.body?.bytes() ?: throw IOException("Dữ liệu ảnh trống")
+        val maxAttempts = 2
+        var lastError: Throwable? = null
+        for (attempt in 1..maxAttempts) {
+            try {
+                val req = Request.Builder().url(url).get().build()
+                okHttp.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) throw ApiHttpException(res.code, "Tải ảnh lỗi (${res.code})")
+                    val bytes = res.body?.bytes() ?: throw IOException("Dữ liệu ảnh trống")
+                    return@withContext Result.success(bytes)
+                }
+            } catch (e: ApiHttpException) {
+                if (attempt < maxAttempts && e.code in listOf(502, 503, 504)) {
+                    lastError = e
+                    delay(400)
+                } else {
+                    return@withContext Result.failure(e)
+                }
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt < maxAttempts) delay(400)
+                else return@withContext Result.failure(IOException(friendlyNetworkMessage(e), e))
             }
         }
+        Result.failure(lastError ?: IOException("Tải ảnh lỗi"))
     }
 
     // Cycle

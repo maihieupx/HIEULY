@@ -80,9 +80,13 @@ fun Modifier.recordLiquidBackdrop(
             }
         }
         .drawWithContent {
+            if (size.width <= 1f || size.height <= 1f) {
+                drawContent()
+                return@drawWithContent
+            }
             val tick = invalidationTrigger()
             val bPx = blurRadius.toPx().coerceAtLeast(0f)
-            val sizeChanged = abs(size.width - lastRecordedW) > 0.5f || abs(size.height - lastRecordedH) > 0.5f
+            val sizeChanged = abs(size.width - lastRecordedW) > 1.5f || abs(size.height - lastRecordedH) > 1.5f
             val blurChanged = abs(bPx - lastRecordedBlur) > 0.25f
             val tickChanged = tick != lastRecordedTick
 
@@ -148,7 +152,16 @@ fun Modifier.liquidGlassSurface(
     invalidationTrigger: () -> Float = { 0f }
 ): Modifier = composed {
     if (!enabled || backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        val shape = RoundedCornerShape(cornerRadius)
+        val cachedOverlayBrush = remember(isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.08f else 0.24f),
+                Color.Transparent,
+                Color.Black.copy(alpha = if (isDark) 0.06f else 0.01f)
+            )
+        )
+    }
+    val shape = RoundedCornerShape(cornerRadius)
         return@composed this
             .clip(shape)
             .background(matteColor)
@@ -202,6 +215,15 @@ fun Modifier.liquidGlassSurface(
         }
     }
 
+    val cachedOverlayBrush = remember(isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.08f else 0.24f),
+                Color.Transparent,
+                Color.Black.copy(alpha = if (isDark) 0.06f else 0.01f)
+            )
+        )
+    }
     val shape = RoundedCornerShape(cornerRadius)
 
     this
@@ -324,15 +346,7 @@ fun Modifier.liquidGlassSurface(
                 drawRect(tintColor)
             }
 
-            drawRect(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.08f else 0.24f),
-                        Color.Transparent,
-                        Color.Black.copy(alpha = if (isDark) 0.06f else 0.01f)
-                    )
-                )
-            )
+            drawRect(cachedOverlayBrush)
 
             interactiveHighlight?.drawOverlay(this)
 
@@ -397,6 +411,15 @@ fun Modifier.frostedGlassSurface(
     highlightAlpha: Float = 0.58f,
     interactiveHighlight: LiquidInteractiveHighlight? = null
 ): Modifier = composed {
+    val cachedOverlayBrush = remember(isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.08f else 0.24f),
+                Color.Transparent,
+                Color.Black.copy(alpha = if (isDark) 0.06f else 0.01f)
+            )
+        )
+    }
     val shape = RoundedCornerShape(cornerRadius)
     if (!enabled) {
         return@composed this

@@ -44,7 +44,7 @@ class AppContainer(val context: Context) {
     )
 
     val realtime = RealtimeClient(
-        okHttp = api.okHttp,
+        baseOkHttp = api.okHttp,
         baseUrlProvider = { cachedBaseUrl },
         tokenProvider = { cachedToken },
     )
