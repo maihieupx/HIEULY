@@ -173,12 +173,18 @@ class HieulyApiClient(
         execute("GET", "/api/moods?month=$monthKey")
             .mapCatching { json.decodeFromString<MoodListResponse>(it).items }
 
-    suspend fun dropMood(moodType: String, note: String, entryDate: String): Result<MoodEntry> =
+    suspend fun dropMood(
+        moodType: String,
+        note: String,
+        entryDate: String,
+        slot: String = "morning",
+    ): Result<MoodEntry> =
         execute(
             "POST",
             "/api/moods",
             buildJsonObject {
                 put("moodType", moodType)
+                put("slot", slot)
                 put("note", note)
                 put("entryDate", entryDate)
             }

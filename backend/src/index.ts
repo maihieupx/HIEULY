@@ -507,6 +507,7 @@ app.get("/api/moods", async (c) => {
     coupleId: String(r.couple_id),
     userId: String(r.user_id),
     moodType: String(r.mood_type),
+    slot: String(r.slot || "morning"),
     note: String(r.note || ""),
     entryDate: String(r.entry_date),
     monthKey: String(r.month_key),
@@ -524,6 +525,7 @@ app.post("/api/moods", async (c) => {
 
   const body = (await c.req.json().catch(() => ({}))) as {
     moodType?: string;
+    slot?: string;
     note?: string;
     entryDate?: string;
   };
@@ -533,19 +535,43 @@ app.post("/api/moods", async (c) => {
     return c.json({ error: "Tâm trạng không hợp lệ" }, 400);
   }
 
+  const slot = (body.slot || "morning").trim().toLowerCase();
+  const slotLabels: Record<string, string> = {
+    morning: "Sáng",
+    noon: "Trưa",
+    evening: "Tối",
+  };
+  if (!slotLabels[slot]) {
+    return c.json({ error: "Buổi thả không hợp lệ (morning / noon / evening)" }, 400);
+  }
+
   const entryDate = (body.entryDate || todayIso()).slice(0, 10);
+  const { results: todayRows } = await c.env.DB.prepare(
+    `SELECT id, slot FROM mood_entries WHERE couple_id = ? AND user_id = ? AND entry_date = ?`,
+  )
+    .bind(user.couple_id, user.id, entryDate)
+    .all();
+
+  const existing = (todayRows || []) as Array<{ id: string; slot?: string }>;
+  if (existing.length >= 3) {
+    return c.json({ error: "Hôm nay bạn đã thả đủ 3 lần (Sáng, Trưa, Tối) rồi!" }, 429);
+  }
+  if (existing.some((r) => (r.slot || "morning") === slot)) {
+    return c.json({ error: `Bạn đã thả tâm trạng buổi ${slotLabels[slot]} hôm nay rồi!` }, 409);
+  }
+
   const monthKey = entryDate.slice(0, 7);
   const id = generateId();
-  const posX = 0.22 + Math.random() * 0.56;
+  const posX = 0.26 + Math.random() * 0.48;
   const rotation = -24 + Math.random() * 48;
   const now = Date.now();
   const note = (body.note || "").trim().slice(0, 200);
 
   await c.env.DB.prepare(
-    `INSERT INTO mood_entries (id, couple_id, user_id, mood_type, note, entry_date, month_key, pos_x, rotation, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO mood_entries (id, couple_id, user_id, mood_type, slot, note, entry_date, month_key, pos_x, rotation, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(id, user.couple_id, user.id, moodType, note, entryDate, monthKey, posX, rotation, now)
+    .bind(id, user.couple_id, user.id, moodType, slot, note, entryDate, monthKey, posX, rotation, now)
     .run();
 
   const item = {
@@ -553,6 +579,7 @@ app.post("/api/moods", async (c) => {
     coupleId: user.couple_id,
     userId: user.id,
     moodType,
+    slot,
     note,
     entryDate,
     monthKey,
