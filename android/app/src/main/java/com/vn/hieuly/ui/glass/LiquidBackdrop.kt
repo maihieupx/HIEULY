@@ -64,6 +64,10 @@ fun Modifier.recordLiquidBackdrop(
 ): Modifier = composed {
     var cachedBlurEffect by remember { mutableStateOf<RenderEffect?>(null) }
     var lastBlurPx by remember { mutableStateOf(-1f) }
+    var lastRecordedTick by remember { mutableStateOf(Float.NaN) }
+    var lastRecordedW by remember { mutableStateOf(-1f) }
+    var lastRecordedH by remember { mutableStateOf(-1f) }
+    var lastRecordedBlur by remember { mutableStateOf(-1f) }
 
     this
         .onGloballyPositioned { coords ->
@@ -75,7 +79,6 @@ fun Modifier.recordLiquidBackdrop(
             }
         }
         .drawWithContent {
-            @Suppress("UNUSED_VARIABLE")
             val tick = invalidationTrigger()
             state.graphicsLayer.record {
                 this@drawWithContent.drawContent()
@@ -84,21 +87,30 @@ fun Modifier.recordLiquidBackdrop(
 
             if (blurredCopy != null) {
                 val bPx = blurRadius.toPx().coerceAtLeast(0f)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bPx > 0.5f) {
-                    if (cachedBlurEffect == null || abs(bPx - lastBlurPx) > 0.25f) {
-                        cachedBlurEffect = RenderEffect.createBlurEffect(
-                            bPx,
-                            bPx,
-                            Shader.TileMode.CLAMP
-                        )
-                        lastBlurPx = bPx
+                val sizeChanged = abs(size.width - lastRecordedW) > 0.5f || abs(size.height - lastRecordedH) > 0.5f
+                val blurChanged = abs(bPx - lastRecordedBlur) > 0.25f
+                val tickChanged = tick != lastRecordedTick
+                if (sizeChanged || blurChanged || tickChanged) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bPx > 0.5f) {
+                        if (cachedBlurEffect == null || abs(bPx - lastBlurPx) > 0.25f) {
+                            cachedBlurEffect = RenderEffect.createBlurEffect(
+                                bPx,
+                                bPx,
+                                Shader.TileMode.CLAMP
+                            )
+                            lastBlurPx = bPx
+                        }
+                        blurredCopy.graphicsLayer.renderEffect = cachedBlurEffect!!.asComposeRenderEffect()
+                    } else {
+                        blurredCopy.graphicsLayer.renderEffect = null
                     }
-                    blurredCopy.graphicsLayer.renderEffect = cachedBlurEffect!!.asComposeRenderEffect()
-                } else {
-                    blurredCopy.graphicsLayer.renderEffect = null
-                }
-                blurredCopy.graphicsLayer.record {
-                    drawLayer(state.graphicsLayer)
+                    blurredCopy.graphicsLayer.record {
+                        drawLayer(state.graphicsLayer)
+                    }
+                    lastRecordedTick = tick
+                    lastRecordedW = size.width
+                    lastRecordedH = size.height
+                    lastRecordedBlur = bPx
                 }
             }
         }
@@ -139,6 +151,9 @@ fun Modifier.liquidGlassSurface(
     }
     val highlightShader = remember {
         RuntimeShader(LiquidGlassShaders.SPECULAR_HIGHLIGHT_SHADER)
+    }
+    val highlightBrush = remember(highlightShader) {
+        ShaderBrush(highlightShader)
     }
     var selfCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
 
@@ -266,7 +281,7 @@ fun Modifier.liquidGlassSurface(
             }
             drawPath(
                 path = cachedPath,
-                brush = ShaderBrush(highlightShader),
+                brush = highlightBrush,
                 style = Stroke(width = 1.45.dp.toPx()),
                 blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver
             )

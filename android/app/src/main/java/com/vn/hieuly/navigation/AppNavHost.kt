@@ -62,6 +62,7 @@ fun AppNavHost(
     ambientBackdrop: LiquidBackdropState,
     cardGlassBackdrop: LiquidBackdropState,
     contentBackdrop: LiquidBackdropState,
+    staticBackdropTrigger: () -> Float,
     scrollTrigger: () -> Float,
     initialRoute: String = "home",
 ) {
@@ -112,14 +113,14 @@ fun AppNavHost(
                     .fillMaxSize()
                     .recordLiquidBackdrop(
                         state = ambientBackdrop,
-                        invalidationTrigger = scrollTrigger,
+                        invalidationTrigger = staticBackdropTrigger,
                         blurredCopy = cardGlassBackdrop,
                         blurRadius = (appearance.glassBlurDp * 0.50f).coerceAtLeast(0f).dp,
                     )
             ) {
                 LiquidGlassBackdropCanvas(
                     palette = palette,
-                    scrollOffsetProvider = scrollTrigger,
+                    scrollOffsetProvider = staticBackdropTrigger,
                     glassEnabled = appearance.glassEnabled,
                     wallpaperBitmap = wallpaperBitmap,
                     wallpaperDimAlpha = appearance.wallpaperDimAlpha,

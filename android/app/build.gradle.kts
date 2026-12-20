@@ -1,4 +1,11 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+}
 
 plugins {
     alias(libs.plugins.android.application)
@@ -21,17 +28,31 @@ android {
 
         buildConfigField("String", "API_BASE_URL", "\"https://hieuly-api.hieuly-api.workers.dev\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"\"")
-        buildConfigField("boolean", "ALLOW_DEMO_AUTH", "true")
+    }
+
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
+            buildConfigField("boolean", "ALLOW_DEMO_AUTH", "true")
         }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "ALLOW_DEMO_AUTH", "false")
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

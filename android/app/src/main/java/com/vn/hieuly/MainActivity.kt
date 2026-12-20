@@ -82,28 +82,58 @@ class MainActivity : ComponentActivity() {
             val contentBackdrop = rememberLiquidBackdropState()
             val scrollTick = remember { mutableFloatStateOf(0f) }
 
-            val appearanceTrigger: () -> Float = {
-                scrollTick.floatValue +
-                    (appearance.wallpaperPath.hashCode() and 0xFFFF) * 0.01f +
+            val staticBase = remember(
+                appearance.wallpaperPath,
+                appearance.wallpaperDimAlpha,
+                appearance.glassOpacity,
+                appearance.glassBlurDp,
+                appearance.themeId,
+                dark
+            ) {
+                (appearance.wallpaperPath.hashCode() and 0xFFFF) * 0.01f +
                     appearance.wallpaperDimAlpha * 10f +
                     appearance.glassOpacity * 50f +
                     appearance.glassBlurDp * 3f +
                     (appearance.themeId.hashCode() and 0xFF) * 0.001f +
                     (if (dark) 0.5f else 0.25f)
             }
+            val staticBackdropTrigger: () -> Float = remember(staticBase) {
+                { staticBase }
+            }
+            val appearanceTrigger: () -> Float = remember(staticBase) {
+                { scrollTick.floatValue + staticBase }
+            }
 
-            val glassConfig = GlassConfig(
-                enabled = appearance.glassEnabled,
-                blurDp = appearance.glassBlurDp,
-                opacity = appearance.glassOpacity,
-                refraction = appearance.glassRefraction,
-                dispersion = appearance.glassDispersion,
-                ambientBackdrop = ambientBackdrop,
-                cardBackdrop = cardGlassBackdrop,
-                backdrop = contentBackdrop,
-                scrollTrigger = appearanceTrigger,
-                notifyScrollDelta = { scrollTick.floatValue = it },
-            )
+            val glassConfig = remember(
+                appearance.glassEnabled,
+                appearance.glassBlurDp,
+                appearance.glassOpacity,
+                appearance.glassRefraction,
+                appearance.glassDispersion,
+                ambientBackdrop,
+                cardGlassBackdrop,
+                contentBackdrop,
+                staticBackdropTrigger,
+                appearanceTrigger,
+            ) {
+                GlassConfig(
+                    enabled = appearance.glassEnabled,
+                    blurDp = appearance.glassBlurDp,
+                    opacity = appearance.glassOpacity,
+                    refraction = appearance.glassRefraction,
+                    dispersion = appearance.glassDispersion,
+                    ambientBackdrop = ambientBackdrop,
+                    cardBackdrop = cardGlassBackdrop,
+                    backdrop = contentBackdrop,
+                    scrollTrigger = appearanceTrigger,
+                    staticTrigger = staticBackdropTrigger,
+                    notifyScrollDelta = { delta ->
+                        if (kotlin.math.abs(delta - scrollTick.floatValue) >= 4f) {
+                            scrollTick.floatValue = delta
+                        }
+                    },
+                )
+            }
 
             HieulyTheme(palette = palette, glassConfig = glassConfig) {
                 Surface(Modifier.fillMaxSize(), color = ComposeColor.Transparent) {
@@ -113,6 +143,7 @@ class MainActivity : ComponentActivity() {
                         ambientBackdrop = ambientBackdrop,
                         cardGlassBackdrop = cardGlassBackdrop,
                         contentBackdrop = contentBackdrop,
+                        staticBackdropTrigger = staticBackdropTrigger,
                         scrollTrigger = appearanceTrigger,
                         initialRoute = initialRoute,
                     )

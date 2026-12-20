@@ -145,6 +145,97 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// ---------- Public Compliance Pages (Google Play Store) ----------
+app.get("/privacy", (c) =>
+  c.html(`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chính sách bảo mật — HIEULY</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.65; color: #1f1635; background: linear-gradient(160deg, #f3eeff 0%, #fff0f7 100%); margin: 0; padding: 24px 16px; }
+    .card { max-width: 760px; margin: 0 auto; background: rgba(255,255,255,0.88); backdrop-filter: blur(16px); border: 1px solid rgba(123,108,203,0.22); border-radius: 24px; padding: 28px; box-shadow: 0 12px 36px rgba(76,58,122,0.12); }
+    h1 { margin-top: 0; color: #5b4bb7; font-size: 26px; }
+    h2 { color: #5b4bb7; font-size: 18px; margin-top: 22px; }
+    .en { border-top: 1px solid rgba(123,108,203,0.2); margin-top: 28px; padding-top: 16px; color: #433c59; }
+    a { color: #c02678; }
+    .meta { color: #665e7d; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Chính sách bảo mật — HIEULY</h1>
+    <p class="meta">Ứng dụng: <strong>HIEULY</strong> (<code>com.vn.hieuly</code>) • Cập nhật lần cuối: 21/12/2026</p>
+
+    <h2>1. Dữ liệu chúng tôi thu thập</h2>
+    <ul>
+      <li><strong>Thông tin tài khoản Google:</strong> Khi bạn đăng nhập bằng Google Sign-In, chúng tôi chỉ thu thập địa chỉ email, họ tên, mã định danh Google (sub) và ảnh đại diện để tạo duy nhất một tài khoản cho mỗi người dùng.</li>
+      <li><strong>Dữ liệu cặp đôi riêng tư:</strong> Phòng cặp đôi được khóa cứng cho tối đa 2 người bằng mã liên kết 6 ký tự. Dữ liệu gồm ngày bắt đầu yêu, biệt danh, hũ tâm trạng, wishlist (chủ đề, ảnh, ghi chú), tin nhắn &amp; sticker vẽ, lịch theo dõi chu kỳ (chỉ tài khoản nữ chỉnh sửa) và lời nhắc vẽ màn hình.</li>
+    </ul>
+
+    <h2>2. Mục đích sử dụng &amp; chia sẻ</h2>
+    <p>Dữ liệu chỉ được dùng để đồng bộ hóa tính năng thời gian thực giữa bạn và người yêu đã ghép đôi. Chúng tôi <strong>không bán</strong>, <strong>không cho thuê</strong> và <strong>không chia sẻ</strong> dữ liệu cá nhân của bạn cho bên thứ ba hoặc mục đích quảng cáo.</p>
+
+    <h2>3. Lưu trữ &amp; bảo mật</h2>
+    <ul>
+      <li>Toàn bộ giao tiếp giữa ứng dụng Android và máy chủ Cloudflare Workers đều được mã hóa qua <strong>HTTPS/TLS</strong> và <strong>WSS</strong>.</li>
+      <li>Phiên đăng nhập được bảo vệ bằng mã <strong>JWT</strong> ký số; mỗi phòng cặp đôi chỉ cho phép đúng 2 thành viên đã liên kết truy cập.</li>
+      <li>Dữ liệu và hình ảnh được lưu trữ an toàn trên cơ sở hạ tầng <strong>Cloudflare D1 / Durable Objects</strong>.</li>
+    </ul>
+
+    <h2>4. Quyền xóa tài khoản &amp; dữ liệu</h2>
+    <p>Bạn có thể yêu cầu xóa toàn bộ tài khoản và dữ liệu cá nhân bất cứ lúc nào tại <a href="/delete-account">trang hướng dẫn xóa tài khoản</a> hoặc gửi email tới <a href="mailto:hieupx53648321@gmail.com">hieupx53648321@gmail.com</a>.</p>
+
+    <div class="en">
+      <h1>Privacy Policy — HIEULY</h1>
+      <p class="meta">Package: <code>com.vn.hieuly</code> • Last updated: December 21, 2026</p>
+      <p><strong>HIEULY</strong> is a private couple app strictly limited to two linked users via a 6-character invite code. When you sign in with Google, we collect only your Google account ID (sub), email, display name, and avatar URL to prevent duplicate accounts and identify your profile.</p>
+      <p>Couple data (love start date, nicknames, mood entries, wishlist items, chat messages &amp; drawings, cycle tracking data, and screen notes) is synced solely between you and your linked partner over encrypted HTTPS/WSS connections using JWT authentication on Cloudflare Workers &amp; D1. We never sell or share your personal data with third parties or advertisers.</p>
+      <p>You may permanently delete your account and personal data at any time via <a href="/delete-account">Account Deletion</a> or by contacting <a href="mailto:hieupx53648321@gmail.com">hieupx53648321@gmail.com</a>.</p>
+    </div>
+  </div>
+</body>
+</html>`),
+);
+
+app.get("/delete-account", (c) =>
+  c.html(`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Xóa tài khoản — HIEULY</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.65; color: #1f1635; background: linear-gradient(160deg, #f3eeff 0%, #fff0f7 100%); margin: 0; padding: 24px 16px; }
+    .card { max-width: 720px; margin: 0 auto; background: rgba(255,255,255,0.9); border: 1px solid rgba(123,108,203,0.22); border-radius: 24px; padding: 28px; box-shadow: 0 12px 36px rgba(76,58,122,0.12); }
+    h1 { margin-top: 0; color: #5b4bb7; }
+    h2 { color: #5b4bb7; font-size: 18px; }
+    code { background: #f3eeff; padding: 2px 6px; border-radius: 6px; }
+    a { color: #c02678; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Yêu cầu xóa tài khoản &amp; dữ liệu — HIEULY</h1>
+    <p>Người dùng ứng dụng <strong>HIEULY</strong> (<code>com.vn.hieuly</code>) có quyền xóa vĩnh viễn tài khoản và toàn bộ dữ liệu cá nhân bất cứ lúc nào.</p>
+    <h2>Cách 1: Xóa qua API đã xác thực</h2>
+    <p>Gửi yêu cầu <code>DELETE https://hieuly-api.hieuly-api.workers.dev/api/me</code> kèm header <code>Authorization: Bearer &lt;JWT&gt;</code>. Hệ thống sẽ xóa ngay lập tức tài khoản và toàn bộ dữ liệu cá nhân liên quan.</p>
+    <h2>Cách 2: Gửi yêu cầu qua email</h2>
+    <p>Gửi email từ địa chỉ Google đã đăng ký tới <a href="mailto:hieupx53648321@gmail.com?subject=Yeu%20cau%20xoa%20tai%20khoan%20HIEULY">hieupx53648321@gmail.com</a> với tiêu đề <em>"Yêu cầu xóa tài khoản HIEULY"</em>. Chúng tôi sẽ xác minh và xóa vĩnh viễn toàn bộ dữ liệu trong vòng 48 giờ.</p>
+    <h2>Dữ liệu bị xóa</h2>
+    <ul>
+      <li>Thông tin hồ sơ người dùng (email, họ tên, biệt danh, ảnh đại diện).</li>
+      <li>Hũ tâm trạng, mục wishlist, tin nhắn, sticker vẽ và lời nhắc vẽ màn hình do bạn tạo.</li>
+      <li>Hồ sơ &amp; nhật ký chu kỳ nếu bạn là người theo dõi chu kỳ.</li>
+      <li>Liên kết phòng cặp đôi (phòng sẽ tự động bị xóa nếu cả hai thành viên đều rời/xóa tài khoản).</li>
+    </ul>
+    <p><a href="/privacy">← Xem Chính sách bảo mật</a></p>
+  </div>
+</body>
+</html>`),
+);
+
 // ---------- Public Health ----------
 app.get("/api/health", (c) =>
   c.json({
@@ -307,6 +398,57 @@ app.get("/api/me", async (c) => {
     user: formatUser(user),
     couple: couple ? await buildCoupleDto(c.env, couple) : null,
   });
+});
+
+app.delete("/api/me", async (c) => {
+  const user = c.get("user");
+  const coupleId = user.couple_id;
+
+  // Delete personal records owned by the user
+  await c.env.DB.prepare("DELETE FROM mood_entries WHERE user_id = ?").bind(user.id).run();
+  await c.env.DB.prepare("DELETE FROM wishlist_items WHERE owner_id = ?").bind(user.id).run();
+  await c.env.DB.prepare("DELETE FROM chat_messages WHERE sender_id = ?").bind(user.id).run();
+  await c.env.DB.prepare("DELETE FROM screen_notes WHERE author_id = ?").bind(user.id).run();
+
+  if (coupleId) {
+    const cycleProfile = await c.env.DB.prepare(
+      "SELECT tracker_user_id FROM cycle_profiles WHERE couple_id = ?",
+    )
+      .bind(coupleId)
+      .first<{ tracker_user_id: string }>();
+    if (cycleProfile && cycleProfile.tracker_user_id === user.id) {
+      await c.env.DB.prepare("DELETE FROM cycle_logs WHERE couple_id = ?").bind(coupleId).run();
+      await c.env.DB.prepare("DELETE FROM cycle_profiles WHERE couple_id = ?").bind(coupleId).run();
+    }
+
+    const couple = await c.env.DB.prepare("SELECT * FROM couples WHERE id = ?")
+      .bind(coupleId)
+      .first<CoupleRow>();
+    if (couple) {
+      const remainingUser1 = couple.user1_id === user.id ? null : couple.user1_id;
+      const remainingUser2 = couple.user2_id === user.id ? null : couple.user2_id;
+      if (!remainingUser1 && !remainingUser2) {
+        await c.env.DB.prepare("DELETE FROM mood_entries WHERE couple_id = ?").bind(coupleId).run();
+        await c.env.DB.prepare("DELETE FROM wishlist_items WHERE couple_id = ?").bind(coupleId).run();
+        await c.env.DB.prepare("DELETE FROM chat_messages WHERE couple_id = ?").bind(coupleId).run();
+        await c.env.DB.prepare("DELETE FROM cycle_logs WHERE couple_id = ?").bind(coupleId).run();
+        await c.env.DB.prepare("DELETE FROM cycle_profiles WHERE couple_id = ?").bind(coupleId).run();
+        await c.env.DB.prepare("DELETE FROM screen_notes WHERE couple_id = ?").bind(coupleId).run();
+        await c.env.DB.prepare("DELETE FROM couples WHERE id = ?").bind(coupleId).run();
+      } else {
+        const newUser1 = remainingUser1 || remainingUser2!;
+        const newUser2 = remainingUser1 && remainingUser2 ? remainingUser2 : null;
+        await c.env.DB.prepare(
+          "UPDATE couples SET user1_id = ?, user2_id = ?, is_locked = 0 WHERE id = ?",
+        )
+          .bind(newUser1, newUser2, coupleId)
+          .run();
+      }
+    }
+  }
+
+  await c.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id).run();
+  return c.json({ ok: true, deletedUserId: user.id });
 });
 
 app.patch("/api/me", async (c) => {

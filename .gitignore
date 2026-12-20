@@ -2,6 +2,7 @@
 android/.gradle/
 android/.idea/
 android/local.properties
+android/keystore.properties
 android/app/build/
 android/build/
 android/.kotlin/

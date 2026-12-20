@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -580,7 +581,8 @@ fun MoodJarScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = 94.dp),
+            .navigationBarsPadding()
+            .padding(bottom = 100.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         HieulyTopBar(
@@ -603,7 +605,7 @@ fun MoodJarScreen(
 
         // 3 Daily Slot Pills (Liquid Glass container)
         LiquidGlassCard(
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
             cornerRadius = 22.dp
         ) {
             Row(
@@ -650,7 +652,7 @@ fun MoodJarScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             MoodType.entries.forEach { mood ->
@@ -697,7 +699,7 @@ fun MoodJarScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -749,7 +751,7 @@ fun MoodJarScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 16.dp)
                 .onSizeChanged { canvasSize = it }
                 .pointerInput(Unit) {
                     detectTapGestures { tap ->

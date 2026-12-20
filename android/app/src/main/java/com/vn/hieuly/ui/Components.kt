@@ -29,7 +29,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +92,8 @@ fun LiquidGlassBackdropCanvas(
                 )
             }
         } else if (glassEnabled) {
+            val ribbon1 = remember { Path() }
+            val ribbon2 = remember { Path() }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val scrollOffsetPx = scrollOffsetProvider()
                 val w = size.width
@@ -139,14 +143,13 @@ fun LiquidGlassBackdropCanvas(
                     center = Offset(w * 0.22f, h * 0.90f - p1 * 0.35f)
                 )
 
-                val ribbon1 = Path().apply {
-                    moveTo(-w * 0.15f, h * 0.24f - p1 * 0.25f)
-                    cubicTo(
-                        w * 0.32f, h * 0.10f + p2 * 0.32f,
-                        w * 0.68f, h * 0.48f - p2 * 0.22f,
-                        w * 1.15f, h * 0.32f + p1 * 0.25f
-                    )
-                }
+                ribbon1.reset()
+                ribbon1.moveTo(-w * 0.15f, h * 0.24f - p1 * 0.25f)
+                ribbon1.cubicTo(
+                    w * 0.32f, h * 0.10f + p2 * 0.32f,
+                    w * 0.68f, h * 0.48f - p2 * 0.22f,
+                    w * 1.15f, h * 0.32f + p1 * 0.25f
+                )
                 drawPath(
                     path = ribbon1,
                     brush = Brush.horizontalGradient(
@@ -159,14 +162,13 @@ fun LiquidGlassBackdropCanvas(
                     style = Stroke(width = w * 0.08f)
                 )
 
-                val ribbon2 = Path().apply {
-                    moveTo(-w * 0.10f, h * 0.68f + p2 * 0.2f)
-                    cubicTo(
-                        w * 0.38f, h * 0.54f - p1 * 0.25f,
-                        w * 0.65f, h * 0.86f + p1 * 0.2f,
-                        w * 1.15f, h * 0.72f - p2 * 0.2f
-                    )
-                }
+                ribbon2.reset()
+                ribbon2.moveTo(-w * 0.10f, h * 0.68f + p2 * 0.2f)
+                ribbon2.cubicTo(
+                    w * 0.38f, h * 0.54f - p1 * 0.25f,
+                    w * 0.65f, h * 0.86f + p1 * 0.2f,
+                    w * 1.15f, h * 0.72f - p2 * 0.2f
+                )
                 drawPath(
                     path = ribbon2,
                     brush = Brush.horizontalGradient(
@@ -216,7 +218,7 @@ fun LiquidGlassCard(
 ) {
     val palette = LocalHlyPalette.current
     val glass = LocalGlassConfig.current
-    val highlight = rememberLiquidInteractiveHighlight()
+    val highlight = if (onClick != null) rememberLiquidInteractiveHighlight() else null
     val tintAlphaResolved = if (palette.isDark) {
         glass.opacity.coerceIn(0f, 0.45f)
     } else {
@@ -229,11 +231,16 @@ fun LiquidGlassCard(
     }
 
     val shape = RoundedCornerShape(cornerRadius)
+    val pressMod = if (highlight != null) {
+        Modifier.liquidInteractivePress(highlight, pressedScale = 1.024f, maxPullDp = 12.dp)
+    } else {
+        Modifier
+    }
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
 
     Column(
         modifier = modifier
-            .liquidInteractivePress(highlight, pressedScale = 1.024f, maxPullDp = 12.dp)
+            .then(pressMod)
             .shadow(
                 elevation = if (palette.isDark) 12.dp else 8.dp,
                 shape = shape,
@@ -256,9 +263,9 @@ fun LiquidGlassCard(
                 contrastBoost = 1.12f,
                 isDark = palette.isDark,
                 highlightAlpha = 0.90f,
-                lightAngleRad = highlight.dynamicLightAngle,
+                lightAngleRad = highlight?.dynamicLightAngle ?: -0.785398f,
                 interactiveHighlight = highlight,
-                invalidationTrigger = { glass.scrollTrigger() + highlight.invalidationTick }
+                invalidationTrigger = { glass.staticTrigger() + (highlight?.invalidationTick ?: 0f) }
             )
             .then(clickMod),
         content = content
@@ -310,7 +317,7 @@ fun GlassCircleIconButton(
                 highlightAlpha = 0.88f,
                 lightAngleRad = highlight.dynamicLightAngle,
                 interactiveHighlight = highlight,
-                invalidationTrigger = { glass.scrollTrigger() + highlight.invalidationTick }
+                invalidationTrigger = { glass.staticTrigger() + highlight.invalidationTick }
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -348,7 +355,7 @@ fun HieulyTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .liquidInteractivePress(highlight, pressedScale = 1.025f, maxPullDp = 12.dp)
             .shadow(
                 elevation = if (palette.isDark) 16.dp else 10.dp,
@@ -374,7 +381,7 @@ fun HieulyTopBar(
                 highlightAlpha = 0.90f,
                 lightAngleRad = highlight.dynamicLightAngle,
                 interactiveHighlight = highlight,
-                invalidationTrigger = { glass.scrollTrigger() + highlight.invalidationTick }
+                invalidationTrigger = { glass.staticTrigger() + highlight.invalidationTick }
             )
     ) {
         Row(
@@ -385,7 +392,7 @@ fun HieulyTopBar(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onBack != null) {
@@ -432,8 +439,14 @@ fun HieulyTopBar(
 fun ObserveScrollForGlass(scrollState: ScrollState) {
     val glass = LocalGlassConfig.current
     LaunchedEffect(scrollState) {
+        var lastReported = -100f
         snapshotFlow { scrollState.value.toFloat() }
-            .collect { offset -> glass.notifyScrollDelta(offset) }
+            .collect { offset ->
+                if (abs(offset - lastReported) >= 4f) {
+                    lastReported = offset
+                    glass.notifyScrollDelta(offset)
+                }
+            }
     }
 }
 

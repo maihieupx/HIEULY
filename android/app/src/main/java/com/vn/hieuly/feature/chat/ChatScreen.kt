@@ -374,7 +374,7 @@ fun ChatScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
                 .liquidGlassSurface(
                     backdrop = glass.cardBackdrop ?: glass.ambientBackdrop,
                     enabled = glass.enabled,
@@ -389,7 +389,7 @@ fun ChatScreen(
                     vibrancyBoost = 1.48f,
                     isDark = isDarkUi,
                     highlightAlpha = 0.88f,
-                    invalidationTrigger = glass.scrollTrigger
+                    invalidationTrigger = glass.staticTrigger
                 )
                 .antigravityChatBorder(borderEffect, 26.dp, accentColor, borderPhase, 1.3.dp)
                 .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -510,7 +510,7 @@ fun ChatScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(messages, key = { it.id }) { msg ->
@@ -591,7 +591,7 @@ fun ChatScreen(
                                             vibrancyBoost = 1.48f,
                                             isDark = isDarkUi,
                                             highlightAlpha = 0.80f,
-                                            invalidationTrigger = glass.scrollTrigger
+                                            invalidationTrigger = glass.staticTrigger
                                         )
                                     } else {
                                         Modifier
@@ -690,7 +690,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(if (isDarkUi) Color(0xCC1B1630) else Color.White.copy(alpha = 0.78f))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -710,7 +710,7 @@ fun ChatScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
                 .liquidGlassSurface(
                     backdrop = glass.cardBackdrop ?: glass.ambientBackdrop,
                     enabled = glass.enabled,
@@ -725,7 +725,7 @@ fun ChatScreen(
                     vibrancyBoost = 1.48f,
                     isDark = isDarkUi,
                     highlightAlpha = 0.88f,
-                    invalidationTrigger = glass.scrollTrigger
+                    invalidationTrigger = glass.staticTrigger
                 )
                 .antigravityChatBorder(borderEffect, 30.dp, accentColor, borderPhase, 1.8.dp)
                 .padding(horizontal = 8.dp, vertical = 6.dp),

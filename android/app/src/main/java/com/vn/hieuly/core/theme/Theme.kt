@@ -22,6 +22,7 @@ data class GlassConfig(
     val cardBackdrop: LiquidBackdropState? = null,
     val backdrop: LiquidBackdropState? = null,
     val scrollTrigger: () -> Float = { 0f },
+    val staticTrigger: () -> Float = { 0f },
     val notifyScrollDelta: (Float) -> Unit = {},
 )
 
