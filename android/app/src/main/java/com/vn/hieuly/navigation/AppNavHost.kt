@@ -25,10 +25,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vn.hieuly.BuildConfig
 import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.data.AppearanceSettings
 import com.vn.hieuly.core.data.CachedSession
 import com.vn.hieuly.core.theme.LocalHlyPalette
+import com.vn.hieuly.core.update.AppUpdateInfo
+import com.vn.hieuly.core.update.AppUpdater
+import com.vn.hieuly.ui.AppUpdateDialog
 import com.vn.hieuly.feature.auth.AuthScreen
 import com.vn.hieuly.feature.auth.CouplePairingScreen
 import com.vn.hieuly.feature.chat.ChatScreen
@@ -73,6 +77,17 @@ fun AppNavHost(
 
     val session by container.sessionStore.session.collectAsStateWithLifecycle(initialValue = CachedSession())
     var currentRoute by remember(initialRoute) { mutableStateOf(initialRoute) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+
+    LaunchedEffect(Unit) {
+        AppUpdater.checkForUpdate(
+            okHttp = container.api.okHttp,
+            baseUrl = container.cachedBaseUrl,
+            currentVersion = BuildConfig.VERSION_NAME
+        ).onSuccess { info ->
+            if (info != null) availableUpdate = info
+        }
+    }
 
     val user = session.user
     val couple = session.couple
@@ -217,6 +232,13 @@ fun AppNavHost(
                     scrollTrigger = scrollTrigger,
                 )
             }
+        }
+
+        availableUpdate?.let { info ->
+            AppUpdateDialog(
+                update = info,
+                onDismiss = { availableUpdate = null }
+            )
         }
     }
 }

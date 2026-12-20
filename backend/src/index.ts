@@ -246,6 +246,97 @@ app.get("/api/health", (c) =>
   }),
 );
 
+// ---------- Public App Update Check (GitHub Releases proxy + fallback vars) ----------
+app.get("/api/app-version", async (c) => {
+  const repo = (c.env.GITHUB_REPO || "maihieupx/HIEULY").trim();
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "HIEULY-Worker-Updater/1.0",
+  };
+  if (c.env.GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${c.env.GITHUB_TOKEN}`;
+  }
+
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers });
+    if (res.ok) {
+      const rel = (await res.json()) as {
+        tag_name?: string;
+        name?: string;
+        body?: string;
+        html_url?: string;
+        assets?: Array<{ id: number; name: string; size: number; browser_download_url: string }>;
+      };
+      const tag = (rel.tag_name || "").trim();
+      const version = tag.replace(/^v/i, "");
+      const apkAsset = rel.assets?.find((a) => a.name.toLowerCase().endsWith(".apk"));
+      if (version && apkAsset) {
+        const origin = new URL(c.req.url).origin;
+        const downloadUrl = c.env.GITHUB_TOKEN
+          ? `${origin}/api/app-update/download?assetId=${apkAsset.id}`
+          : apkAsset.browser_download_url;
+        return c.json({
+          version,
+          tagName: tag,
+          title: rel.name || `HIEULY ${tag}`,
+          releaseNotes: rel.body || "",
+          assetName: apkAsset.name,
+          sizeBytes: apkAsset.size || 0,
+          downloadUrl,
+          htmlUrl: rel.html_url || `https://github.com/${repo}/releases/tag/${tag}`,
+          source: "github",
+        });
+      }
+    }
+  } catch {
+    // Fall through to env fallback
+  }
+
+  const fallbackVersion = (c.env.LATEST_VERSION || "").trim().replace(/^v/i, "");
+  const fallbackUrl = (c.env.LATEST_APK_URL || "").trim();
+  if (fallbackVersion && fallbackUrl) {
+    return c.json({
+      version: fallbackVersion,
+      tagName: `v${fallbackVersion}`,
+      title: `HIEULY v${fallbackVersion}`,
+      releaseNotes: c.env.LATEST_RELEASE_NOTES || "",
+      assetName: `HIEULY-v${fallbackVersion}-release.apk`,
+      sizeBytes: 0,
+      downloadUrl: fallbackUrl,
+      htmlUrl: `https://github.com/${repo}/releases/tag/v${fallbackVersion}`,
+      source: "config",
+    });
+  }
+
+  return c.json({ error: "Không lấy được thông tin phiên bản mới" }, 404);
+});
+
+app.get("/api/app-update/download", async (c) => {
+  const assetId = (c.req.query("assetId") || "").replace(/[^0-9]/g, "");
+  if (!assetId || !c.env.GITHUB_TOKEN) {
+    return c.json({ error: "Thiếu assetId hoặc cấu hình tải" }, 400);
+  }
+  const repo = (c.env.GITHUB_REPO || "maihieupx/HIEULY").trim();
+  const res = await fetch(`https://api.github.com/repos/${repo}/releases/assets/${assetId}`, {
+    headers: {
+      Accept: "application/octet-stream",
+      Authorization: `Bearer ${c.env.GITHUB_TOKEN}`,
+      "User-Agent": "HIEULY-Worker-Updater/1.0",
+    },
+    redirect: "follow",
+  });
+  if (!res.ok || !res.body) {
+    return c.json({ error: `Không tải được APK (${res.status})` }, 502);
+  }
+  return new Response(res.body, {
+    headers: {
+      "Content-Type": "application/vnd.android.package-archive",
+      "Content-Disposition": `attachment; filename="HIEULY-latest.apk"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
 // ---------- Public Auth ----------
 app.post("/api/auth/google", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { idToken?: string };
@@ -366,6 +457,8 @@ app.use("/api/*", async (c, next) => {
   const path = c.req.path;
   if (
     path === "/api/health" ||
+    path === "/api/app-version" ||
+    path === "/api/app-update/download" ||
     path === "/api/auth/google" ||
     path === "/api/auth/demo" ||
     path === "/api/ws" ||

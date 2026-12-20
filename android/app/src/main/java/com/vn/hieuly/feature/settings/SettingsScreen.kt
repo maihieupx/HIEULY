@@ -57,7 +57,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vn.hieuly.BuildConfig
 import com.vn.hieuly.appContainer
+import com.vn.hieuly.core.update.AppUpdateInfo
+import com.vn.hieuly.core.update.AppUpdater
+import com.vn.hieuly.ui.AppUpdateDialog
 import com.vn.hieuly.core.data.AppearanceSettings
 import com.vn.hieuly.core.data.ThemeMode
 import com.vn.hieuly.core.data.WallpaperStore
@@ -107,6 +111,8 @@ fun SettingsScreen(
     var loveDate by remember(couple) { mutableStateOf(couple?.loveStartDate.orEmpty()) }
     var serverUrl by remember(appearance.serverUrl) { mutableStateOf(appearance.serverUrl) }
     var msg by remember { mutableStateOf<String?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -515,6 +521,54 @@ fun SettingsScreen(
             }
         }
 
+        // App Version & In-App Self-Update
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            cornerRadius = 24.dp,
+            tintAlpha = 0.72f
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Phiên bản & Cập nhật", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Text(
+                        "Đang dùng: v${BuildConfig.VERSION_NAME}",
+                        fontSize = 12.sp,
+                        color = palette.textSecondary
+                    )
+                }
+                OutlinedButton(
+                    enabled = !checkingUpdate,
+                    shape = RoundedCornerShape(18.dp),
+                    onClick = {
+                        scope.launch {
+                            checkingUpdate = true
+                            msg = null
+                            AppUpdater.checkForUpdate(
+                                okHttp = container.api.okHttp,
+                                baseUrl = container.cachedBaseUrl,
+                                currentVersion = BuildConfig.VERSION_NAME
+                            ).onSuccess { info ->
+                                if (info != null) {
+                                    updateInfo = info
+                                } else {
+                                    msg = "Bạn đang dùng phiên bản mới nhất (v${BuildConfig.VERSION_NAME})!"
+                                }
+                            }.onFailure {
+                                msg = "Không kiểm tra được cập nhật lúc này."
+                            }
+                            checkingUpdate = false
+                        }
+                    }
+                ) {
+                    Text(if (checkingUpdate) "Đang kiểm tra..." else "Kiểm tra cập nhật", fontSize = 12.5.sp)
+                }
+            }
+        }
+
         if (msg != null) {
             Text(msg!!, color = palette.accent, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
@@ -525,6 +579,13 @@ fun SettingsScreen(
         ) {
             Text("Đăng xuất tài khoản", color = palette.danger)
         }
+    }
+
+    updateInfo?.let { info ->
+        AppUpdateDialog(
+            update = info,
+            onDismiss = { updateInfo = null }
+        )
     }
 
     pendingCropBitmap?.let { cropSrc ->

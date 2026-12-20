@@ -11,7 +11,11 @@
   },
   "vars": {
     "ALLOW_DEMO_AUTH": "true",
-    "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com",
+    "GITHUB_REPO": "maihieupx/HIEULY",
+    "LATEST_VERSION": "1.0.2",
+    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.2/HIEULY-v1.0.2-release.apk",
+    "LATEST_RELEASE_NOTES": "Thêm tính năng tự kiểm tra, tải và cài đặt bản cập nhật ngay trong ứng dụng (giữ nguyên dữ liệu & đăng nhập)."
   },
   "d1_databases": [
     {

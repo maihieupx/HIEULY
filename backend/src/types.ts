@@ -7,6 +7,11 @@ export interface Env {
   JWT_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   ALLOW_DEMO_AUTH?: string;
+  GITHUB_TOKEN?: string;
+  GITHUB_REPO?: string;
+  LATEST_VERSION?: string;
+  LATEST_RELEASE_NOTES?: string;
+  LATEST_APK_URL?: string;
 }
 
 export interface UserRow {
