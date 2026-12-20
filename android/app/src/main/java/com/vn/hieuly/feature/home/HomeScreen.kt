@@ -59,6 +59,7 @@ import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
 import java.time.LocalDate
 import java.time.Period
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 @Composable
@@ -305,7 +306,61 @@ fun HomeScreen(
             }
         }
 
-        // 2. Các Wishlist mới (Recent Wishlist Items)
+        // 2. Tóm tắt chu kỳ (xếp trên Wishlist)
+        val shortDateFmt = remember { DateTimeFormatter.ofPattern("dd/MM") }
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 24.dp,
+            onClick = { onNavigate("cycle") }
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .background(
+                            Color(cyclePred?.phase?.colorHex ?: 0xFFF43F5E).copy(alpha = 0.16f),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        tint = Color(cyclePred?.phase?.colorHex ?: 0xFFF43F5E)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (cyclePred != null) {
+                            "Ngày ${cyclePred.currentDayOfCycle} • ${cyclePred.phase.titleVi}"
+                        } else {
+                            "Chưa thiết lập lịch chu kỳ"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = palette.textPrimary
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (cyclePred != null) {
+                            "Còn ${cyclePred.daysUntilNextPeriod} ngày tới kỳ • Rụng trứng ${cyclePred.ovulationDay.format(shortDateFmt)}"
+                        } else {
+                            "Chạm để xem chi tiết chu kỳ"
+                        },
+                        fontSize = 12.sp,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // 3. Các Wishlist mới (Recent Wishlist Items)
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 24.dp,
@@ -406,54 +461,6 @@ fun HomeScreen(
                             )
                         }
                     }
-                }
-            }
-        }
-
-        // 3. Hiển thị nhanh chu kỳ đến tháng (Cycle Quick Summary Card)
-        LiquidGlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 24.dp,
-            onClick = { onNavigate("cycle") }
-        ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(
-                            Color(cyclePred?.phase?.colorHex ?: 0xFFF43F5E).copy(alpha = 0.16f),
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.CalendarMonth,
-                        contentDescription = null,
-                        tint = Color(cyclePred?.phase?.colorHex ?: 0xFFF43F5E)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (cyclePred != null) {
-                            "${cyclePred.phase.titleVi} • Còn ${cyclePred.daysUntilNextPeriod} ngày tới kỳ"
-                        } else {
-                            "Thiết lập lịch chu kỳ"
-                        },
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = palette.textPrimary
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = cyclePred?.partnerCareTip ?: "Nhận nhắc ngày đến tháng tự động để quan tâm người ấy đúng lúc.",
-                        fontSize = 12.sp,
-                        color = palette.textSecondary,
-                        maxLines = 2
-                    )
                 }
             }
         }
