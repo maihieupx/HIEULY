@@ -1,12 +1,7 @@
 package com.vn.hieuly.feature.settings
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
 import android.net.Uri
-import android.os.Build
-import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,14 +55,14 @@ import com.vn.hieuly.core.theme.LocalGlassConfig
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.core.theme.ThemePalettes
 import com.vn.hieuly.ui.AvatarBadge
+import com.vn.hieuly.ui.AvatarCropDialog
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
+import com.vn.hieuly.ui.decodeBitmapFromUri
 import com.vn.hieuly.ui.glass.LiquidGlassSwitch
-import kotlinx.coroutines.Dispatchers
+import com.vn.hieuly.ui.renderCroppedAvatarBase64
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 
 @Composable
 fun SettingsScreen(
@@ -88,6 +83,7 @@ fun SettingsScreen(
     var gender by remember(user) { mutableStateOf(user.gender) }
     var avatarUrl by remember(user) { mutableStateOf(user.avatarUrl) }
     var uploadingAvatar by remember { mutableStateOf(false) }
+    var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var nick1 by remember(couple) { mutableStateOf(couple?.nicknameForUser1.orEmpty()) }
     var nick2 by remember(couple) { mutableStateOf(couple?.nicknameForUser2.orEmpty()) }
     var loveDate by remember(couple) { mutableStateOf(couple?.loveStartDate.orEmpty()) }
@@ -99,25 +95,12 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                uploadingAvatar = true
-                val b64 = encodeAvatarToJpegBase64(context, uri, 512)
-                if (b64 != null) {
-                    container.api.uploadMediaBase64(b64, "image/jpeg", "avatar")
-                        .onSuccess { res ->
-                            container.api.updateMe(fullName, nickname, gender, res.key)
-                                .onSuccess { updatedUser ->
-                                    avatarUrl = updatedUser.avatarUrl
-                                    container.sessionStore.saveUser(updatedUser)
-                                    onUpdated(updatedUser, couple)
-                                    msg = "Đã cập nhật ảnh đại diện!"
-                                }
-                                .onFailure { msg = it.message }
-                        }
-                        .onFailure { msg = it.message }
+                val bmp = decodeBitmapFromUri(context, uri, 1600)
+                if (bmp != null) {
+                    pendingCropBitmap = bmp
                 } else {
                     msg = "Không đọc được ảnh đã chọn"
                 }
-                uploadingAvatar = false
             }
         }
     }
@@ -389,6 +372,36 @@ fun SettingsScreen(
             Text("Đăng xuất tài khoản", color = palette.danger)
         }
     }
+
+    pendingCropBitmap?.let { cropSrc ->
+        AvatarCropDialog(
+            sourceBitmap = cropSrc,
+            palette = palette,
+            onDismiss = {
+                pendingCropBitmap = null
+            },
+            onConfirm = { croppedSource, zoom, panX, panY, cropBoxPx ->
+                pendingCropBitmap = null
+                scope.launch {
+                    uploadingAvatar = true
+                    val b64 = renderCroppedAvatarBase64(croppedSource, zoom, panX, panY, cropBoxPx, 512)
+                    container.api.uploadMediaBase64(b64, "image/jpeg", "avatar")
+                        .onSuccess { res ->
+                            container.api.updateMe(fullName, nickname, gender, res.key)
+                                .onSuccess { updatedUser ->
+                                    avatarUrl = updatedUser.avatarUrl
+                                    container.sessionStore.saveUser(updatedUser)
+                                    onUpdated(updatedUser, couple)
+                                    msg = "Đã cập nhật ảnh đại diện!"
+                                }
+                                .onFailure { msg = it.message }
+                        }
+                        .onFailure { msg = it.message }
+                    uploadingAvatar = false
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -398,32 +411,3 @@ private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRan
         Slider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
-
-private suspend fun encodeAvatarToJpegBase64(context: Context, uri: Uri, maxEdge: Int): String? =
-    withContext(Dispatchers.IO) {
-        runCatching {
-            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val src = ImageDecoder.createSource(context.contentResolver, uri)
-                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
-                    val w = info.size.width
-                    val h = info.size.height
-                    val longest = maxOf(w, h)
-                    if (longest > maxEdge) {
-                        val ratio = maxEdge.toFloat() / longest
-                        decoder.setTargetSize(
-                            (w * ratio).toInt().coerceAtLeast(1),
-                            (h * ratio).toInt().coerceAtLeast(1)
-                        )
-                    }
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                }
-            } else {
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-            } ?: return@runCatching null
-
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 84, out)
-            bitmap.recycle()
-            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        }.getOrNull()
-    }
