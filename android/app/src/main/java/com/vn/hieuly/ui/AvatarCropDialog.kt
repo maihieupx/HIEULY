@@ -12,8 +12,8 @@ import android.os.Build
 import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -53,15 +54,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -71,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun AvatarCropDialog(
@@ -80,7 +84,7 @@ fun AvatarCropDialog(
     onConfirm: (croppedBitmap: Bitmap, zoom: Float, panX: Float, panY: Float, cropBoxPx: Float) -> Unit,
 ) {
     var workingBitmap by remember(sourceBitmap) { mutableStateOf(sourceBitmap) }
-    val workingImageBitmap = remember(workingBitmap) { workingBitmap.asImageBitmap() }
+    val workingImageBitmap: ImageBitmap = remember(workingBitmap) { workingBitmap.asImageBitmap() }
 
     var zoom by remember(sourceBitmap) { mutableFloatStateOf(1f) }
     var panX by remember(sourceBitmap) { mutableFloatStateOf(0f) }
@@ -97,11 +101,12 @@ fun AvatarCropDialog(
         if (boxPx <= 1f || bmp.width <= 0 || bmp.height <= 0) return 0f to 0f
         val srcW = bmp.width.toFloat()
         val srcH = bmp.height.toFloat()
-        val baseScale = maxOf(boxPx / srcW, boxPx / srcH)
+        // Fit FULL photo inside the square at zoom = 1.0x
+        val baseScale = minOf(boxPx / srcW, boxPx / srcH)
         val dispW = srcW * baseScale * z
         val dispH = srcH * baseScale * z
-        val maxX = ((dispW - boxPx) * 0.5f).coerceAtLeast(0f)
-        val maxY = ((dispH - boxPx) * 0.5f).coerceAtLeast(0f)
+        val maxX = maxOf(boxPx * 0.45f, (dispW - boxPx) * 0.5f)
+        val maxY = maxOf(boxPx * 0.45f, (dispH - boxPx) * 0.5f)
         return px.coerceIn(-maxX, maxX) to py.coerceIn(-maxY, maxY)
     }
 
@@ -111,7 +116,7 @@ fun AvatarCropDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = palette.surface.copy(alpha = 0.96f),
+            color = palette.surface.copy(alpha = 0.97f),
             border = BorderStroke(1.dp, palette.stroke),
             modifier = Modifier
                 .fillMaxWidth()
@@ -127,7 +132,7 @@ fun AvatarCropDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                         Text(
                             text = "Cắt ảnh đại diện",
                             color = palette.textPrimary,
@@ -136,34 +141,49 @@ fun AvatarCropDialog(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Kéo để di chuyển • Chụm/trượt để phóng to thu nhỏ",
+                            text = "Hiển thị toàn bộ ảnh • Kéo/phóng to để căn vùng tròn",
                             color = palette.textSecondary,
                             fontSize = 11.5.sp
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = palette.accentSoft
+
+                    // Live circular preview matching exact crop math
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black)
+                            .border(2.dp, palette.accent, CircleShape)
                     ) {
-                        Text(
-                            text = "1:1",
-                            color = palette.accent,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val pSize = size.minDimension
+                            val box = if (cropBoxPx > 1f) cropBoxPx else pSize
+                            val ratio = pSize / box
+                            val srcW = workingImageBitmap.width.toFloat().coerceAtLeast(1f)
+                            val srcH = workingImageBitmap.height.toFloat().coerceAtLeast(1f)
+                            val baseScale = minOf(box / srcW, box / srcH)
+                            val drawW = srcW * baseScale * zoom * ratio
+                            val drawH = srcH * baseScale * zoom * ratio
+                            val left = (pSize - drawW) * 0.5f + panX * ratio
+                            val top = (pSize - drawH) * 0.5f + panY * ratio
+                            drawImage(
+                                image = workingImageBitmap,
+                                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                                dstSize = IntSize(drawW.roundToInt().coerceAtLeast(1), drawH.roundToInt().coerceAtLeast(1))
+                            )
+                        }
                     }
                 }
 
                 Spacer(Modifier.height(14.dp))
 
-                // Interactive crop square with circular mask overlay
+                // Interactive full-photo crop canvas (minOf scale ensures 100% of photo is visible!)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color.Black)
+                        .background(Color(0xFF121018))
                         .onSizeChanged { size ->
                             cropBoxPx = size.width.toFloat()
                             val (cx, cy) = clampPan(zoom, panX, panY, workingBitmap, cropBoxPx)
@@ -172,42 +192,43 @@ fun AvatarCropDialog(
                         }
                         .pointerInput(workingBitmap, cropBoxPx) {
                             detectTransformGestures { _, pan, gestureZoom, _ ->
-                                val newZoom = (zoom * gestureZoom).coerceIn(1f, 4.5f)
+                                val newZoom = (zoom * gestureZoom).coerceIn(1f, 5f)
                                 val (cx, cy) = clampPan(newZoom, panX + pan.x, panY + pan.y)
                                 zoom = newZoom
                                 panX = cx
                                 panY = cy
                             }
-                        },
-                    contentAlignment = Alignment.Center
+                        }
                 ) {
-                    Image(
-                        bitmap = workingImageBitmap,
-                        contentDescription = "Cắt ảnh đại diện",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = zoom
-                                scaleY = zoom
-                                translationX = panX
-                                translationY = panY
-                            }
-                    )
-
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
+                        val srcW = workingImageBitmap.width.toFloat().coerceAtLeast(1f)
+                        val srcH = workingImageBitmap.height.toFloat().coerceAtLeast(1f)
+                        val baseScale = minOf(w / srcW, h / srcH)
+                        val drawW = srcW * baseScale * zoom
+                        val drawH = srcH * baseScale * zoom
+                        val left = (w - drawW) * 0.5f + panX
+                        val top = (h - drawH) * 0.5f + panY
+
+                        withTransform({}) {
+                            drawImage(
+                                image = workingImageBitmap,
+                                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                                dstSize = IntSize(drawW.roundToInt().coerceAtLeast(1), drawH.roundToInt().coerceAtLeast(1))
+                            )
+                        }
+
                         val circlePath = Path().apply {
                             addOval(Rect(0f, 0f, w, h))
                         }
 
-                        // Dim corners outside circular avatar frame
+                        // Dim corners outside circular frame
                         clipPath(circlePath, clipOp = ClipOp.Difference) {
                             drawRect(Color.Black.copy(alpha = 0.56f))
                         }
 
-                        // Subtle rule-of-thirds grid inside circle
+                        // Subtle 3x3 grid inside circle
                         clipPath(circlePath) {
                             val gridColor = Color.White.copy(alpha = 0.35f)
                             val thin = 1.dp.toPx()
@@ -220,7 +241,7 @@ fun AvatarCropDialog(
 
                         // Crisp white circle rim
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.90f),
+                            color = Color.White.copy(alpha = 0.92f),
                             radius = (w / 2f) - 1.dp.toPx(),
                             center = Offset(w / 2f, h / 2f),
                             style = Stroke(width = 2.dp.toPx())
@@ -251,13 +272,13 @@ fun AvatarCropDialog(
                 Slider(
                     value = zoom,
                     onValueChange = { z ->
-                        val newZ = z.coerceIn(1f, 4.5f)
+                        val newZ = z.coerceIn(1f, 5f)
                         val (cx, cy) = clampPan(newZ, panX, panY)
                         zoom = newZ
                         panX = cx
                         panY = cy
                     },
-                    valueRange = 1f..4.5f,
+                    valueRange = 1f..5f,
                     colors = SliderDefaults.colors(
                         thumbColor = palette.accent,
                         activeTrackColor = palette.accent,
@@ -363,26 +384,26 @@ suspend fun decodeBitmapFromUri(context: Context, uri: Uri, maxEdge: Int = 1600)
         }.getOrNull()
     }
 
-suspend fun renderCroppedAvatarBase64(
+suspend fun renderCroppedAvatarBitmap(
     source: Bitmap,
     zoom: Float,
     panX: Float,
     panY: Float,
     cropBoxPx: Float,
-    outSize: Int = 512,
-): String = withContext(Dispatchers.IO) {
+    outSize: Int = 480,
+): Bitmap = withContext(Dispatchers.IO) {
     val srcW = source.width.toFloat().coerceAtLeast(1f)
     val srcH = source.height.toFloat().coerceAtLeast(1f)
     val box = if (cropBoxPx > 1f) cropBoxPx else outSize.toFloat()
 
-    // Match ContentScale.Crop + graphicsLayer(scale = zoom, translation = panX/panY) exactly
-    val baseScale = maxOf(box / srcW, box / srcH)
+    // Exact match with the Canvas preview above (minOf full-fit baseScale)
+    val baseScale = minOf(box / srcW, box / srcH)
     val totalScale = baseScale * zoom
     val scaleOut = outSize.toFloat() / box
 
     val outBitmap = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(outBitmap)
-    canvas.drawColor(android.graphics.Color.WHITE)
+    canvas.drawColor(android.graphics.Color.rgb(18, 16, 24))
 
     val matrix = Matrix().apply {
         postTranslate(-srcW * 0.5f, -srcH * 0.5f)
@@ -390,9 +411,11 @@ suspend fun renderCroppedAvatarBase64(
         postTranslate(outSize * 0.5f + panX * scaleOut, outSize * 0.5f + panY * scaleOut)
     }
     canvas.drawBitmap(source, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+    outBitmap
+}
 
+suspend fun bitmapToJpegBase64(bitmap: Bitmap, quality: Int = 82): String = withContext(Dispatchers.IO) {
     val out = ByteArrayOutputStream()
-    outBitmap.compress(Bitmap.CompressFormat.JPEG, 86, out)
-    outBitmap.recycle()
+    bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
     Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }

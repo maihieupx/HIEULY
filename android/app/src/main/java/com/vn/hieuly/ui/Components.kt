@@ -443,10 +443,21 @@ fun AvatarBadge(
     size: Dp = 44.dp,
     bgColor: Color = Color(0xFF7B6CCB),
     avatarUrl: String = "",
+    localBitmap: ImageBitmap? = null,
 ) {
     val context = LocalContext.current
     val resolvedUrl = if (avatarUrl.isNotBlank()) context.appContainer.api.mediaUrl(avatarUrl) else ""
-    if (resolvedUrl.isNotBlank()) {
+    if (localBitmap != null) {
+        Image(
+            bitmap = localBitmap,
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+        )
+    } else if (resolvedUrl.isNotBlank()) {
         AsyncImage(
             model = resolvedUrl,
             contentDescription = name,

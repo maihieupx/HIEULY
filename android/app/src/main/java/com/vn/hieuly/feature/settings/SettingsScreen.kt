@@ -41,6 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,9 +61,10 @@ import com.vn.hieuly.ui.AvatarCropDialog
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
+import com.vn.hieuly.ui.bitmapToJpegBase64
 import com.vn.hieuly.ui.decodeBitmapFromUri
 import com.vn.hieuly.ui.glass.LiquidGlassSwitch
-import com.vn.hieuly.ui.renderCroppedAvatarBase64
+import com.vn.hieuly.ui.renderCroppedAvatarBitmap
 import kotlinx.coroutines.launch
 
 @Composable
@@ -82,6 +85,8 @@ fun SettingsScreen(
     var nickname by remember(user) { mutableStateOf(user.nickname) }
     var gender by remember(user) { mutableStateOf(user.gender) }
     var avatarUrl by remember(user) { mutableStateOf(user.avatarUrl) }
+    var croppedPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    var avatarStatus by remember { mutableStateOf<String?>(null) }
     var uploadingAvatar by remember { mutableStateOf(false) }
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var nick1 by remember(couple) { mutableStateOf(couple?.nicknameForUser1.orEmpty()) }
@@ -145,15 +150,26 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    AvatarBadge(name = nickname.ifBlank { fullName }, size = 72.dp, bgColor = palette.accent, avatarUrl = avatarUrl)
-                    OutlinedButton(
-                        enabled = !uploadingAvatar,
-                        shape = RoundedCornerShape(20.dp),
-                        onClick = {
-                            avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    AvatarBadge(
+                        name = nickname.ifBlank { fullName },
+                        size = 76.dp,
+                        bgColor = palette.accent,
+                        avatarUrl = avatarUrl,
+                        localBitmap = croppedPreview
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            enabled = !uploadingAvatar,
+                            shape = RoundedCornerShape(20.dp),
+                            onClick = {
+                                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        ) {
+                            Text(if (uploadingAvatar) "Đang tải ảnh..." else "Đổi ảnh đại diện")
                         }
-                    ) {
-                        Text(if (uploadingAvatar) "Đang tải ảnh..." else "Đổi ảnh đại diện")
+                        if (avatarStatus != null) {
+                            Text(avatarStatus!!, fontSize = 11.5.sp, color = palette.accent)
+                        }
                     }
                 }
                 OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Họ và tên") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -384,7 +400,11 @@ fun SettingsScreen(
                 pendingCropBitmap = null
                 scope.launch {
                     uploadingAvatar = true
-                    val b64 = renderCroppedAvatarBase64(croppedSource, zoom, panX, panY, cropBoxPx, 512)
+                    avatarStatus = "Đang cắt & lưu ảnh..."
+                    val croppedBmp = renderCroppedAvatarBitmap(croppedSource, zoom, panX, panY, cropBoxPx, 480)
+                    // Immediately show the cropped avatar in the circle!
+                    croppedPreview = croppedBmp.asImageBitmap()
+                    val b64 = bitmapToJpegBase64(croppedBmp, 82)
                     container.api.uploadMediaBase64(b64, "image/jpeg", "avatar")
                         .onSuccess { res ->
                             container.api.updateMe(fullName, nickname, gender, res.key)
@@ -392,11 +412,11 @@ fun SettingsScreen(
                                     avatarUrl = updatedUser.avatarUrl
                                     container.sessionStore.saveUser(updatedUser)
                                     onUpdated(updatedUser, couple)
-                                    msg = "Đã cập nhật ảnh đại diện!"
+                                    avatarStatus = "Đã cập nhật ảnh đại diện ✓"
                                 }
-                                .onFailure { msg = it.message }
+                                .onFailure { avatarStatus = "Lỗi lưu hồ sơ: ${it.message}" }
                         }
-                        .onFailure { msg = it.message }
+                        .onFailure { avatarStatus = "Lỗi tải ảnh: ${it.message}" }
                     uploadingAvatar = false
                 }
             }
