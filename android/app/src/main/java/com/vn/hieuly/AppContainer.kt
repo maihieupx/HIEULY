@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import androidx.glance.appwidget.updateAll
 import com.vn.hieuly.core.data.SessionStore
 import com.vn.hieuly.core.data.SettingsRepository
+import com.vn.hieuly.core.model.CoupleInfo
+import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.core.model.ScreenNote
 import com.vn.hieuly.core.network.HieulyApiClient
 import com.vn.hieuly.core.network.RealtimeClient
@@ -16,7 +18,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 class AppContainer(val context: Context) {
@@ -44,6 +52,7 @@ class AppContainer(val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
 
     init {
+        HieulyNotificationManager.ensureChannels(context)
         appScope.launch {
             settings.appearance.collect { app ->
                 cachedBaseUrl = app.serverUrl
@@ -61,32 +70,189 @@ class AppContainer(val context: Context) {
             realtime.events.collect { env ->
                 val sess = sessionStore.current()
                 val myId = sess.user?.id.orEmpty()
+                val isFromPartner = env.senderId != null && env.senderId != myId
                 val partnerName = sess.couple?.partnerCoupleNickname(myId) ?: "Người yêu"
                 val appSettings = settings.appearance.first()
+                val payload = env.payload
 
                 when (env.type) {
                     "screen_note_updated" -> {
-                        val note = env.payload?.let { runCatching { json.decodeFromJsonElement<ScreenNote>(it) }.getOrNull() }
+                        val note = payload?.let { runCatching { json.decodeFromJsonElement<ScreenNote>(it) }.getOrNull() }
                         if (note != null) {
-                            handleIncomingScreenNote(note, myId, partnerName, appSettings.autoLockWallpaper, appSettings.lockScreenNotifEnabled)
+                            handleIncomingScreenNote(
+                                note = note,
+                                myId = myId,
+                                authorName = partnerName,
+                                autoLockWallpaper = appSettings.autoLockWallpaper,
+                                showNotif = appSettings.lockScreenNotifEnabled
+                            )
                         }
                     }
-                    "chat_message" -> {
-                        if (env.senderId != null && env.senderId != myId) {
-                            val text = env.payload?.get("content")?.toString()?.trim('"').orEmpty()
-                            val msgType = env.payload?.get("msgType")?.toString()?.trim('"').orEmpty()
-                            val preview = if (msgType == "drawing") "Đã gửi một nét vẽ 🎨" else text.ifBlank { "Tin nhắn mới" }
-                            HieulyNotificationManager.showChatNotification(context, partnerName, preview)
+
+                    "chat_message" -> if (isFromPartner) {
+                        val text = payload.str("content")
+                        val msgType = payload.str("msgType")
+                        val preview = when (msgType) {
+                            "drawing" -> "Đã gửi một nét vẽ 🎨"
+                            "image" -> "Đã gửi một hình ảnh 📷"
+                            else -> text.ifBlank { "Tin nhắn mới" }
                         }
+                        HieulyNotificationManager.showChatNotification(context, partnerName, preview)
                     }
-                    "wishlist_reminder" -> {
-                        if (env.senderId != null && env.senderId != myId) {
-                            val msg = env.payload?.get("message")?.toString()?.trim('"').orEmpty()
-                            HieulyNotificationManager.showReminderNotification(
+
+                    "chat_reaction" -> if (isFromPartner) {
+                        val reactions = payload?.get("reactions") as? JsonObject
+                        val emoji = env.senderId?.let { reactions?.get(it)?.jsonPrimitive?.contentOrNull }
+                        if (!emoji.isNullOrBlank()) {
+                            HieulyNotificationManager.showChatNotification(
                                 context,
-                                "$partnerName gửi lời nhắc Wishlist",
-                                msg.ifBlank { "Nhớ lưu món đồ bạn thích nhé!" },
-                                "wishlist"
+                                partnerName,
+                                "Đã thả cảm xúc $emoji vào tin nhắn của bạn"
+                            )
+                        }
+                    }
+
+                    "chat_pin" -> if (isFromPartner) {
+                        val isPinned = payload.bool("isPinned") == true
+                        if (isPinned) {
+                            HieulyNotificationManager.showChatNotification(
+                                context,
+                                partnerName,
+                                "Đã ghim một tin nhắn quan trọng 📌"
+                            )
+                        }
+                    }
+
+                    "vanish_mode" -> if (isFromPartner) {
+                        val enabled = payload.bool("enabled") == true
+                        val status = if (enabled) "bật chế độ tin nhắn tự hủy" else "tắt chế độ tin nhắn tự hủy"
+                        HieulyNotificationManager.showChatNotification(context, partnerName, "Đã $status")
+                    }
+
+                    "vanish_cleared" -> if (isFromPartner) {
+                        HieulyNotificationManager.showChatNotification(
+                            context,
+                            partnerName,
+                            "Đã dọn sạch tin nhắn tự hủy"
+                        )
+                    }
+
+                    "mood_dropped" -> if (isFromPartner) {
+                        val moodLabel = when (payload.str("moodType")) {
+                            "great" -> "Tuyệt vời ✨"
+                            "kiss" -> "Hôn gió 😘"
+                            "normal" -> "Bình thường 🙂"
+                            "tired" -> "Mệt mỏi 😔"
+                            "angry" -> "Giận dỗi 😠"
+                            else -> "tâm trạng mới"
+                        }
+                        val slotLabel = when (payload.str("slot")) {
+                            "morning" -> "buổi sáng"
+                            "noon" -> "buổi trưa"
+                            "evening" -> "buổi tối"
+                            else -> ""
+                        }
+                        val note = payload.str("note")
+                        val body = buildString {
+                            append("Đã thả $moodLabel")
+                            if (slotLabel.isNotBlank()) append(" ($slotLabel)")
+                            if (note.isNotBlank()) append("\n\"$note\"")
+                        }
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = "$partnerName vừa cập nhật Hũ tâm trạng",
+                            body = body,
+                            route = "mood"
+                        )
+                    }
+
+                    "wishlist_updated" -> if (isFromPartner) {
+                        val deleted = payload.bool("deleted") == true
+                        if (!deleted) {
+                            val title = payload.str("title")
+                            val note = payload.str("note")
+                            val body = when {
+                                title.isNotBlank() && note.isNotBlank() -> "$title — $note"
+                                title.isNotBlank() -> "Vừa thêm/cập nhật: $title"
+                                else -> "Danh sách Wishlist vừa có thay đổi mới"
+                            }
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "Wishlist của $partnerName vừa cập nhật 🎁",
+                                body = body,
+                                route = "wishlist"
+                            )
+                        }
+                    }
+
+                    "wishlist_reminder" -> if (isFromPartner) {
+                        val msg = payload.str("message")
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = "$partnerName gửi lời nhắc Wishlist",
+                            body = msg.ifBlank { "Nhớ lưu món đồ bạn thích nhé!" },
+                            route = "wishlist"
+                        )
+                    }
+
+                    "cycle_updated" -> if (isFromPartner) {
+                        val hasProfile = payload?.containsKey("lastPeriodStart") == true
+                        if (hasProfile) {
+                            val profile = runCatching { json.decodeFromJsonElement<CycleProfile>(payload!!) }.getOrNull()
+                            if (profile != null) {
+                                sessionStore.saveCycleProfile(profile)
+                            }
+                            val start = payload.str("lastPeriodStart")
+                            val len = payload.int("cycleLength")
+                            val body = buildString {
+                                append("Kỳ gần nhất: $start")
+                                if (len != null && len > 0) append(" • Chu kỳ $len ngày")
+                            }
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "$partnerName vừa cập nhật kỳ kinh 🌸",
+                                body = body,
+                                route = "cycle"
+                            )
+                        } else {
+                            val logDate = payload.str("logDate")
+                            val flowLevel = payload.int("flowLevel") ?: 0
+                            val flowLabel = when (flowLevel) {
+                                1 -> "ra ít"
+                                2 -> "vừa"
+                                3 -> "nhiều"
+                                4 -> "rất nhiều"
+                                else -> ""
+                            }
+                            val symptoms = (payload?.get("symptoms") as? JsonArray)
+                                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                .orEmpty()
+                            val note = payload.str("note")
+                            val parts = mutableListOf<String>()
+                            if (logDate.isNotBlank()) parts += "Ngày $logDate"
+                            if (flowLabel.isNotBlank()) parts += "Lượng kinh: $flowLabel"
+                            if (symptoms.isNotEmpty()) parts += "Triệu chứng: ${symptoms.joinToString(", ")}"
+                            if (note.isNotBlank()) parts += "\"$note\""
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "$partnerName vừa ghi nhật ký chu kỳ 🌸",
+                                body = parts.joinToString(" • ").ifBlank { "Chạm để xem chi tiết chu kỳ" },
+                                route = "cycle"
+                            )
+                        }
+                    }
+
+                    "couple_updated" -> {
+                        val updatedCouple = payload?.let { runCatching { json.decodeFromJsonElement<CoupleInfo>(it) }.getOrNull() }
+                        if (updatedCouple != null) {
+                            sessionStore.saveCouple(updatedCouple)
+                        }
+                        if (isFromPartner) {
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "$partnerName vừa cập nhật hồ sơ cặp đôi",
+                                body = "Chạm để xem biệt danh hoặc thông tin mới nhất ❤️",
+                                route = "settings"
                             )
                         }
                     }
@@ -121,3 +287,12 @@ class AppContainer(val context: Context) {
         }
     }
 }
+
+private fun JsonObject?.str(key: String): String =
+    runCatching { this?.get(key)?.jsonPrimitive?.contentOrNull.orEmpty() }.getOrDefault("")
+
+private fun JsonObject?.int(key: String): Int? =
+    runCatching { this?.get(key)?.jsonPrimitive?.intOrNull }.getOrNull()
+
+private fun JsonObject?.bool(key: String): Boolean? =
+    runCatching { this?.get(key)?.jsonPrimitive?.booleanOrNull }.getOrNull()

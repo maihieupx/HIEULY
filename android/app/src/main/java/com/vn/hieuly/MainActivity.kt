@@ -1,6 +1,7 @@
 package com.vn.hieuly
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -16,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -38,6 +40,23 @@ class MainActivity : ComponentActivity() {
     private val notificationPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+
+    private val pendingRoute = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("open_route")?.takeIf { it.isNotBlank() }?.let {
+            pendingRoute.value = it
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (appContainer.cachedToken.isNotBlank() && !appContainer.realtime.connected.value) {
+            appContainer.realtime.connect()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,6 +165,8 @@ class MainActivity : ComponentActivity() {
                         staticBackdropTrigger = staticBackdropTrigger,
                         scrollTrigger = appearanceTrigger,
                         initialRoute = initialRoute,
+                        pendingRoute = pendingRoute.value,
+                        onRouteConsumed = { pendingRoute.value = null },
                     )
                 }
             }

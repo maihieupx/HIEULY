@@ -69,6 +69,8 @@ fun AppNavHost(
     staticBackdropTrigger: () -> Float,
     scrollTrigger: () -> Float,
     initialRoute: String = "home",
+    pendingRoute: String? = null,
+    onRouteConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val container = context.appContainer
@@ -78,6 +80,13 @@ fun AppNavHost(
     val session by container.sessionStore.session.collectAsStateWithLifecycle(initialValue = CachedSession())
     var currentRoute by remember(initialRoute) { mutableStateOf(initialRoute) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+
+    LaunchedEffect(pendingRoute) {
+        if (!pendingRoute.isNullOrBlank()) {
+            currentRoute = pendingRoute
+            onRouteConsumed()
+        }
+    }
 
     LaunchedEffect(Unit) {
         AppUpdater.checkForUpdate(

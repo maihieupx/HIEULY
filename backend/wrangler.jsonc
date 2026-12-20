@@ -13,9 +13,9 @@
     "ALLOW_DEMO_AUTH": "true",
     "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com",
     "GITHUB_REPO": "maihieupx/HIEULY",
-    "LATEST_VERSION": "1.0.3",
-    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.3/HIEULY-v1.0.3-release.apk",
-    "LATEST_RELEASE_NOTES": "Khắc phục lỗi tải ảnh đại diện (500), lỗi lưu thông tin cá nhân, chỉ cho đổi ảnh khi nhấn Chỉnh sửa, và sửa triệt để lỗi timeout / không đẩy được lên máy chủ."
+    "LATEST_VERSION": "1.0.4",
+    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.4/HIEULY-v1.0.4-release.apk",
+    "LATEST_RELEASE_NOTES": "Bổ sung thông báo nổi (heads-up) cho toàn bộ tính năng: tin nhắn chat, ảnh/nét vẽ, cảm xúc, ghim, hũ tâm trạng, wishlist, cập nhật kỳ kinh/nhật ký chu kỳ và hồ sơ cặp đôi; chạm vào thông báo để mở thẳng đúng mục."
   },
   "d1_databases": [
     {
