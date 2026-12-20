@@ -282,7 +282,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
-                        .background(palette.accentSoft, RoundedCornerShape(20.dp))
+                        .background(Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.36f), RoundedCornerShape(20.dp))
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -340,7 +340,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(92.dp)
-                            .background(palette.accentSoft.copy(alpha = 0.55f), RoundedCornerShape(18.dp)),
+                            .background(Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.32f), RoundedCornerShape(18.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

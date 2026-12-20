@@ -25,8 +25,8 @@ data class AppearanceSettings(
     val themeId: String = "lavender_cloud",
     val glassEnabled: Boolean = true,
     val glassBlurDp: Float = 6f,
-    val glassRefraction: Float = 1.15f,
-    val glassDispersion: Float = 1.25f,
+    val glassRefraction: Float = 1.30f,
+    val glassDispersion: Float = 1.45f,
     val wallpaperPath: String = "",
     val wallpaperDimAlpha: Float = 0.20f,
     val autoLockWallpaper: Boolean = false,
@@ -59,8 +59,8 @@ class SettingsRepository(private val context: Context) {
             themeId = p[Keys.THEME_ID]?.takeIf { it.isNotBlank() } ?: "lavender_cloud",
             glassEnabled = p[Keys.GLASS_ENABLED] ?: true,
             glassBlurDp = (p[Keys.GLASS_BLUR] ?: 6f).coerceIn(0f, 16f),
-            glassRefraction = (p[Keys.GLASS_REFRACTION] ?: 1.15f).coerceIn(0.4f, 2.0f),
-            glassDispersion = (p[Keys.GLASS_DISPERSION] ?: 1.25f).coerceIn(0f, 2.4f),
+            glassRefraction = (p[Keys.GLASS_REFRACTION] ?: 1.30f).coerceIn(0.4f, 2.2f),
+            glassDispersion = (p[Keys.GLASS_DISPERSION] ?: 1.45f).coerceIn(0f, 2.6f),
             wallpaperPath = p[Keys.WALLPAPER_PATH].orEmpty(),
             wallpaperDimAlpha = (p[Keys.WALLPAPER_DIM] ?: 0.20f).coerceIn(0f, 0.70f),
             autoLockWallpaper = p[Keys.AUTO_LOCK_WALLPAPER] ?: false,
@@ -86,11 +86,11 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setGlassRefraction(refraction: Float) {
-        context.settingsStore.edit { it[Keys.GLASS_REFRACTION] = refraction.coerceIn(0.4f, 2.0f) }
+        context.settingsStore.edit { it[Keys.GLASS_REFRACTION] = refraction.coerceIn(0.4f, 2.2f) }
     }
 
     suspend fun setGlassDispersion(dispersion: Float) {
-        context.settingsStore.edit { it[Keys.GLASS_DISPERSION] = dispersion.coerceIn(0f, 2.4f) }
+        context.settingsStore.edit { it[Keys.GLASS_DISPERSION] = dispersion.coerceIn(0f, 2.6f) }
     }
 
     suspend fun setWallpaperPath(path: String) {

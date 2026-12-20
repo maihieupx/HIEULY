@@ -230,7 +230,7 @@ fun WishlistScreen(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .background(Color(0xFFFDF2F6), CircleShape),
+                                    .background(Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.42f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -610,7 +610,7 @@ private fun SegmentTab(
     Box(
         modifier = modifier
             .height(40.dp)
-            .background(if (selected) Color.White else Color.Transparent, RoundedCornerShape(20.dp))
+            .background(if (selected) Color.White.copy(alpha = 0.62f) else Color.Transparent, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

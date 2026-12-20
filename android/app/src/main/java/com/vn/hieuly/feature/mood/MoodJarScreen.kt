@@ -705,14 +705,11 @@ fun MoodJarScreen(
                 MoodTab("Của mình", selected = selectedTab == 0, onClick = { selectedTab = 0 })
                 MoodTab(partnerNick, selected = selectedTab == 1, onClick = { selectedTab = 1 })
             }
-            Row(
-                modifier = Modifier
-                    .background(Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.42f), RoundedCornerShape(16.dp))
-                    .border(1.dp, palette.stroke, RoundedCornerShape(16.dp))
-                    .padding(2.dp)
-            ) {
-                ModeChip("Ngày", selected = viewMode == "day") { viewMode = "day" }
-                ModeChip("Tháng", selected = viewMode == "month") { viewMode = "month" }
+            LiquidGlassCard(cornerRadius = 16.dp) {
+                Row(modifier = Modifier.padding(2.dp)) {
+                    ModeChip("Ngày", selected = viewMode == "day") { viewMode = "day" }
+                    ModeChip("Tháng", selected = viewMode == "month") { viewMode = "month" }
+                }
             }
         }
 

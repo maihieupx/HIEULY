@@ -214,16 +214,23 @@ fun LiquidGlassCard(
     val glass = LocalGlassConfig.current
     val highlight = rememberLiquidInteractiveHighlight()
     val tint = if (palette.isDark) {
-        Color(0xFF101622).copy(alpha = if (glass.enabled) 0.26f else 0.94f)
+        Color(0xFF0E1420).copy(alpha = if (glass.enabled) 0.18f else 0.94f)
     } else {
-        Color.White.copy(alpha = if (glass.enabled) 0.34f else 0.96f)
+        Color.White.copy(alpha = if (glass.enabled) 0.22f else 0.96f)
     }
 
+    val shape = RoundedCornerShape(cornerRadius)
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
 
     Column(
         modifier = modifier
-            .liquidInteractivePress(highlight, pressedScale = 1.022f, maxPullDp = 12.dp)
+            .liquidInteractivePress(highlight, pressedScale = 1.024f, maxPullDp = 12.dp)
+            .shadow(
+                elevation = if (palette.isDark) 12.dp else 8.dp,
+                shape = shape,
+                ambientColor = palette.accent.copy(alpha = 0.24f),
+                spotColor = Color.Black.copy(alpha = 0.18f)
+            )
             .liquidGlassSurface(
                 backdrop = glass.cardBackdrop ?: glass.ambientBackdrop,
                 enabled = glass.enabled,
@@ -232,14 +239,14 @@ fun LiquidGlassCard(
                 matteColor = palette.surface,
                 matteBorderColor = palette.stroke,
                 blurRadius = 0.dp,
-                refractionHeight = (14f * glass.refraction).dp,
-                refractionAmount = (20f * glass.refraction).dp,
-                depthEffect = 0.25f,
-                chromaticAberration = 1.20f * glass.dispersion,
-                vibrancyBoost = 1.42f,
-                contrastBoost = 1.08f,
+                refractionHeight = (18f * glass.refraction).dp,
+                refractionAmount = (28f * glass.refraction).dp,
+                depthEffect = 0.34f,
+                chromaticAberration = 1.65f * glass.dispersion,
+                vibrancyBoost = 1.52f,
+                contrastBoost = 1.12f,
                 isDark = palette.isDark,
-                highlightAlpha = 0.70f,
+                highlightAlpha = 0.86f,
                 lightAngleRad = highlight.dynamicLightAngle,
                 interactiveHighlight = highlight,
                 invalidationTrigger = { glass.scrollTrigger() + highlight.invalidationTick }
@@ -263,9 +270,9 @@ fun GlassCircleIconButton(
     val glass = LocalGlassConfig.current
     val highlight = rememberLiquidInteractiveHighlight()
     val tint = if (palette.isDark) {
-        Color(0xFF1A2232).copy(alpha = if (glass.enabled) 0.34f else 0.92f)
+        Color(0xFF141C2B).copy(alpha = if (glass.enabled) 0.22f else 0.92f)
     } else {
-        Color.White.copy(alpha = if (glass.enabled) 0.42f else 0.95f)
+        Color.White.copy(alpha = if (glass.enabled) 0.26f else 0.95f)
     }
 
     Box(
@@ -280,12 +287,13 @@ fun GlassCircleIconButton(
                 matteColor = palette.surfaceTonal,
                 matteBorderColor = palette.stroke,
                 blurRadius = 0.dp,
-                refractionHeight = (8f * glass.refraction).dp,
-                refractionAmount = (12f * glass.refraction).dp,
-                depthEffect = 0.24f,
-                chromaticAberration = 1.1f * glass.dispersion,
+                refractionHeight = (11f * glass.refraction).dp,
+                refractionAmount = (16f * glass.refraction).dp,
+                depthEffect = 0.32f,
+                chromaticAberration = 1.50f * glass.dispersion,
+                vibrancyBoost = 1.48f,
                 isDark = palette.isDark,
-                highlightAlpha = 0.72f,
+                highlightAlpha = 0.88f,
                 lightAngleRad = highlight.dynamicLightAngle,
                 interactiveHighlight = highlight,
                 invalidationTrigger = { glass.scrollTrigger() + highlight.invalidationTick }
@@ -311,9 +319,9 @@ fun HieulyTopBar(
     val glass = LocalGlassConfig.current
     val highlight = rememberLiquidInteractiveHighlight()
     val headerTint = if (palette.isDark) {
-        Color(0xFF10151E).copy(alpha = if (glass.enabled) 0.26f else 0.94f)
+        Color(0xFF0E1420).copy(alpha = if (glass.enabled) 0.18f else 0.94f)
     } else {
-        Color.White.copy(alpha = if (glass.enabled) 0.32f else 0.96f)
+        Color.White.copy(alpha = if (glass.enabled) 0.22f else 0.96f)
     }
     val shape = RoundedCornerShape(26.dp)
 
@@ -324,9 +332,9 @@ fun HieulyTopBar(
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .liquidInteractivePress(highlight, pressedScale = 1.025f, maxPullDp = 12.dp)
             .shadow(
-                elevation = if (palette.isDark) 14.dp else 10.dp,
+                elevation = if (palette.isDark) 16.dp else 10.dp,
                 shape = shape,
-                ambientColor = palette.accent.copy(alpha = 0.20f),
+                ambientColor = palette.accent.copy(alpha = 0.24f),
                 spotColor = Color.Black.copy(alpha = 0.25f)
             )
             .liquidGlassSurface(
@@ -337,13 +345,14 @@ fun HieulyTopBar(
                 matteColor = palette.surface,
                 matteBorderColor = palette.stroke,
                 blurRadius = 0.dp,
-                refractionHeight = (14f * glass.refraction).dp,
-                refractionAmount = (20f * glass.refraction).dp,
-                depthEffect = 0.24f,
-                chromaticAberration = 1.15f * glass.dispersion,
-                vibrancyBoost = 1.38f,
+                refractionHeight = (18f * glass.refraction).dp,
+                refractionAmount = (26f * glass.refraction).dp,
+                depthEffect = 0.32f,
+                chromaticAberration = 1.55f * glass.dispersion,
+                vibrancyBoost = 1.50f,
+                contrastBoost = 1.10f,
                 isDark = palette.isDark,
-                highlightAlpha = 0.66f,
+                highlightAlpha = 0.84f,
                 lightAngleRad = highlight.dynamicLightAngle,
                 interactiveHighlight = highlight,
                 invalidationTrigger = { glass.scrollTrigger() + highlight.invalidationTick }

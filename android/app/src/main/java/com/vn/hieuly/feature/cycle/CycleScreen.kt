@@ -411,32 +411,34 @@ fun CycleScreen(
                     Text("Chưa có triệu chứng nào được ghi nhận.", fontSize = 13.sp, color = palette.textSecondary)
                 } else {
                     logs.take(10).forEach { log ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(palette.accentSoft.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 16.dp
                         ) {
-                            Text(log.logDate, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.accent)
-                            if (log.symptoms.isNotEmpty()) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    log.symptoms.forEach { sym ->
-                                        Box(
-                                            modifier = Modifier
-                                                .background(Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.72f), RoundedCornerShape(12.dp))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        ) {
-                                            Text(sym, fontSize = 11.sp, color = palette.textPrimary)
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(log.logDate, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.accent)
+                                if (log.symptoms.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        log.symptoms.forEach { sym ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.42f), RoundedCornerShape(12.dp))
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            ) {
+                                                Text(sym, fontSize = 11.sp, color = palette.textPrimary)
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            if (log.note.isNotBlank()) {
-                                Text(log.note, fontSize = 12.sp, color = palette.textSecondary)
+                                if (log.note.isNotBlank()) {
+                                    Text(log.note, fontSize = 12.sp, color = palette.textSecondary)
+                                }
                             }
                         }
                     }

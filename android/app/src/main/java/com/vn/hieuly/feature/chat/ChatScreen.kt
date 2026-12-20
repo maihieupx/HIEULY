@@ -267,13 +267,28 @@ fun ChatScreen(
             }
         }
 
-        // Pinned message banner
+        // Pinned message banner (Liquid Glass)
         if (pinnedMsg != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(accentColor.copy(alpha = 0.14f))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .liquidGlassSurface(
+                        backdrop = glass.cardBackdrop ?: glass.ambientBackdrop,
+                        enabled = glass.enabled,
+                        cornerRadius = 16.dp,
+                        tintColor = accentColor.copy(alpha = 0.16f),
+                        matteColor = palette.surface,
+                        matteBorderColor = palette.stroke,
+                        blurRadius = 0.dp,
+                        refractionHeight = (12f * glass.refraction).dp,
+                        refractionAmount = (16f * glass.refraction).dp,
+                        chromaticAberration = 1.40f * glass.dispersion,
+                        isDark = palette.isDark || vanishMode,
+                        highlightAlpha = 0.80f,
+                        invalidationTrigger = glass.scrollTrigger
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -318,32 +333,45 @@ fun ChatScreen(
                     Box(
                         modifier = Modifier
                             .widthIn(max = 275.dp)
-                            .clip(
-                                RoundedCornerShape(
-                                    topStart = 20.dp,
-                                    topEnd = 20.dp,
-                                    bottomStart = if (isMine) 20.dp else 6.dp,
-                                    bottomEnd = if (isMine) 6.dp else 20.dp
-                                )
-                            )
-                            .background(
-                                when {
-                                    msg.isUnsent -> Color.Gray.copy(alpha = 0.2f)
-                                    isMine -> accentColor.copy(alpha = 0.88f)
-                                    vanishMode -> Color(0xAA282144)
-                                    palette.isDark -> Color(0xFF1A2232).copy(alpha = 0.46f)
-                                    else -> Color.White.copy(alpha = 0.48f)
+                            .then(
+                                if (!isMine && !msg.isUnsent && glass.enabled) {
+                                    Modifier.liquidGlassSurface(
+                                        backdrop = glass.cardBackdrop ?: glass.ambientBackdrop,
+                                        enabled = true,
+                                        cornerRadius = 20.dp,
+                                        tintColor = if (vanishMode) Color(0x55282144) else if (palette.isDark) Color(0xFF141C2B).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.24f),
+                                        matteColor = palette.surface,
+                                        matteBorderColor = palette.stroke,
+                                        blurRadius = 0.dp,
+                                        refractionHeight = (12f * glass.refraction).dp,
+                                        refractionAmount = (16f * glass.refraction).dp,
+                                        depthEffect = 0.30f,
+                                        chromaticAberration = 1.45f * glass.dispersion,
+                                        vibrancyBoost = 1.48f,
+                                        isDark = palette.isDark || vanishMode,
+                                        highlightAlpha = 0.82f,
+                                        invalidationTrigger = glass.scrollTrigger
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(
+                                            RoundedCornerShape(
+                                                topStart = 20.dp,
+                                                topEnd = 20.dp,
+                                                bottomStart = if (isMine) 20.dp else 6.dp,
+                                                bottomEnd = if (isMine) 6.dp else 20.dp
+                                            )
+                                        )
+                                        .background(
+                                            when {
+                                                msg.isUnsent -> Color.Gray.copy(alpha = 0.2f)
+                                                isMine -> accentColor.copy(alpha = 0.84f)
+                                                vanishMode -> Color(0xAA282144)
+                                                palette.isDark -> Color(0xFF1A2232).copy(alpha = 0.34f)
+                                                else -> Color.White.copy(alpha = 0.34f)
+                                            }
+                                        )
                                 }
-                            )
-                            .border(
-                                width = if (isMine || msg.isUnsent) 0.dp else 1.dp,
-                                color = Color.White.copy(alpha = if (palette.isDark || vanishMode) 0.22f else 0.72f),
-                                shape = RoundedCornerShape(
-                                    topStart = 20.dp,
-                                    topEnd = 20.dp,
-                                    bottomStart = if (isMine) 20.dp else 6.dp,
-                                    bottomEnd = if (isMine) 6.dp else 20.dp
-                                )
                             )
                             .pointerInput(msg.id) {
                                 detectTapGestures(
