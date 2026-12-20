@@ -462,7 +462,7 @@ app.use("/api/*", async (c, next) => {
     path === "/api/auth/google" ||
     path === "/api/auth/demo" ||
     path === "/api/ws" ||
-    path.startsWith("/api/media/")
+    (c.req.method === "GET" && path.startsWith("/api/media/"))
   ) {
     return next();
   }
