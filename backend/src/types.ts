@@ -15,6 +15,7 @@ export interface UserRow {
   email: string;
   full_name: string;
   nickname: string;
+  gender?: string;
   avatar_url: string;
   couple_id: string | null;
   created_at: number;

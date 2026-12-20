@@ -9,12 +9,19 @@ data class UserProfile(
     val email: String = "",
     val fullName: String = "",
     val nickname: String = "",
+    val gender: String = "",
     val avatarUrl: String = "",
     val coupleId: String? = null,
     val createdAt: Long = 0L,
 ) {
     val displayName: String
         get() = nickname.ifBlank { fullName.ifBlank { "Bạn" } }
+
+    val isFemale: Boolean
+        get() = gender.equals("female", ignoreCase = true)
+
+    val isMale: Boolean
+        get() = gender.equals("male", ignoreCase = true)
 }
 
 @Serializable

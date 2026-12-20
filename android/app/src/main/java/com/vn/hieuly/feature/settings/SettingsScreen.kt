@@ -75,6 +75,7 @@ fun SettingsScreen(
 
     var fullName by remember(user) { mutableStateOf(user.fullName) }
     var nickname by remember(user) { mutableStateOf(user.nickname) }
+    var gender by remember(user) { mutableStateOf(user.gender) }
     var nick1 by remember(couple) { mutableStateOf(couple?.nicknameForUser1.orEmpty()) }
     var nick2 by remember(couple) { mutableStateOf(couple?.nicknameForUser2.orEmpty()) }
     var loveDate by remember(couple) { mutableStateOf(couple?.loveStartDate.orEmpty()) }
@@ -118,6 +119,21 @@ fun SettingsScreen(
                 Text("Hồ sơ & Biệt danh cặp đôi", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Họ và tên") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = nickname, onValueChange = { nickname = it }, label = { Text("Biệt danh cá nhân") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Giới tính (chỉ bạn nữ nhập ngày đến tháng & triệu chứng)", fontSize = 12.sp, color = palette.textSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilterChip(
+                            selected = gender == "female",
+                            onClick = { gender = "female" },
+                            label = { Text("Nữ") }
+                        )
+                        FilterChip(
+                            selected = gender == "male",
+                            onClick = { gender = "male" },
+                            label = { Text("Nam") }
+                        )
+                    }
+                }
                 if (couple != null) {
                     OutlinedTextField(value = nick1, onValueChange = { nick1 = it }, label = { Text("Biệt danh người 1 (2 người cùng thấy)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = nick2, onValueChange = { nick2 = it }, label = { Text("Biệt danh người 2 (2 người cùng thấy)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -128,7 +144,7 @@ fun SettingsScreen(
                     onClick = {
                         scope.launch {
                             var u = user
-                            container.api.updateMe(fullName, nickname).onSuccess {
+                            container.api.updateMe(fullName, nickname, gender).onSuccess {
                                 u = it
                                 container.sessionStore.saveUser(it)
                             }

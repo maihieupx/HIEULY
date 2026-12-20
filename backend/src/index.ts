@@ -37,6 +37,7 @@ function formatUser(u: UserRow) {
     email: u.email,
     fullName: u.full_name,
     nickname: u.nickname,
+    gender: u.gender || "",
     avatarUrl: u.avatar_url,
     coupleId: u.couple_id,
     createdAt: u.created_at,
@@ -313,17 +314,20 @@ app.patch("/api/me", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
     fullName?: string;
     nickname?: string;
+    gender?: string;
     avatarUrl?: string;
   };
 
   const fullName = body.fullName !== undefined ? body.fullName.trim() : user.full_name;
   const nickname = body.nickname !== undefined ? body.nickname.trim() : user.nickname;
   const avatarUrl = body.avatarUrl !== undefined ? body.avatarUrl.trim() : user.avatar_url;
+  const rawGender = body.gender !== undefined ? body.gender.trim().toLowerCase() : (user.gender || "");
+  const gender = rawGender === "female" || rawGender === "male" ? rawGender : "";
 
   if (!fullName) return c.json({ error: "Họ và tên không được để trống" }, 400);
 
-  await c.env.DB.prepare("UPDATE users SET full_name = ?, nickname = ?, avatar_url = ? WHERE id = ?")
-    .bind(fullName, nickname, avatarUrl, user.id)
+  await c.env.DB.prepare("UPDATE users SET full_name = ?, nickname = ?, avatar_url = ?, gender = ? WHERE id = ?")
+    .bind(fullName, nickname, avatarUrl, gender, user.id)
     .run();
 
   const updated = await c.env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first<UserRow>();
@@ -1030,6 +1034,9 @@ app.get("/api/cycle", async (c) => {
 app.put("/api/cycle", async (c) => {
   const user = c.get("user");
   if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  if ((user.gender || "").toLowerCase() !== "female") {
+    return c.json({ error: "Chỉ bạn nữ mới có thể nhập dữ liệu ngày đến tháng và triệu chứng" }, 403);
+  }
 
   const body = (await c.req.json().catch(() => ({}))) as {
     lastPeriodStart?: string;
@@ -1083,6 +1090,9 @@ app.put("/api/cycle", async (c) => {
 app.post("/api/cycle/logs", async (c) => {
   const user = c.get("user");
   if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  if ((user.gender || "").toLowerCase() !== "female") {
+    return c.json({ error: "Chỉ bạn nữ mới có thể nhập dữ liệu ngày đến tháng và triệu chứng" }, 403);
+  }
 
   const body = (await c.req.json().catch(() => ({}))) as {
     logDate?: string;

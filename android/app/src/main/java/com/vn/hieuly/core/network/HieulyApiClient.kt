@@ -116,13 +116,14 @@ class HieulyApiClient(
     suspend fun getMe(): Result<MeResponse> =
         execute("GET", "/api/me").mapCatching { json.decodeFromString<MeResponse>(it) }
 
-    suspend fun updateMe(fullName: String, nickname: String): Result<UserProfile> =
+    suspend fun updateMe(fullName: String, nickname: String, gender: String? = null): Result<UserProfile> =
         execute(
             "PATCH",
             "/api/me",
             buildJsonObject {
                 put("fullName", fullName)
                 put("nickname", nickname)
+                gender?.let { put("gender", it) }
             }
         ).mapCatching { json.decodeFromString<UserResponse>(it).user }
 

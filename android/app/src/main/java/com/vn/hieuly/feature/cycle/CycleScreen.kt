@@ -57,6 +57,7 @@ import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.cycle.CycleCalculator
 import com.vn.hieuly.core.cycle.CycleDayKind
 import com.vn.hieuly.core.model.CoupleInfo
+import com.vn.hieuly.core.model.CycleLog
 import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.core.model.UserProfile
 import com.vn.hieuly.core.theme.LocalHlyPalette
@@ -94,17 +95,30 @@ fun CycleScreen(
         )
     }
     var month by remember { mutableStateOf(YearMonth.now()) }
+    var logs by remember { mutableStateOf<List<CycleLog>>(emptyList()) }
     var showConfigDialog by remember { mutableStateOf(false) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
     val selectedSymptoms = remember { mutableStateListOf<String>() }
     val symptomOptions = listOf("Đau bụng", "Mệt mỏi", "Đau đầu", "Thèm đồ ngọt", "Nhạy cảm", "Căng ngực", "Khó ngủ")
+    val partnerNick = couple.partnerCoupleNickname(user.id)
+    val canEditCycle = user.isFemale
 
-    LaunchedEffect(Unit) {
-        container.api.getCycle().onSuccess { resp ->
-            resp.profile?.let {
-                profile = it
-                container.sessionStore.saveCycleProfile(it)
+    fun refreshCycle() {
+        scope.launch {
+            container.api.getCycle().onSuccess { resp ->
+                resp.profile?.let {
+                    profile = it
+                    container.sessionStore.saveCycleProfile(it)
+                }
+                logs = resp.logs
             }
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshCycle() }
+    LaunchedEffect(Unit) {
+        container.realtime.events.collect { env ->
+            if (env.type == "cycle_updated") refreshCycle()
         }
     }
 
@@ -125,8 +139,10 @@ fun CycleScreen(
             title = "Chu kỳ & Nhắc chăm sóc",
             onBack = onBack,
             actions = {
-                GlassCircleIconButton(onClick = { showConfigDialog = true }) {
-                    Icon(Icons.Default.Edit, contentDescription = "Chỉnh chu kỳ", tint = palette.accent, modifier = Modifier.size(20.dp))
+                if (canEditCycle) {
+                    GlassCircleIconButton(onClick = { showConfigDialog = true }) {
+                        Icon(Icons.Default.Edit, contentDescription = "Chỉnh chu kỳ", tint = palette.accent, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         )
@@ -311,7 +327,61 @@ fun CycleScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // Symptom logger
+        // Female-only symptom logger OR Male/unset read-only viewer
+        if (canEditCycle) {
+            LiquidGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                cornerRadius = 24.dp,
+                tintAlpha = 0.72f
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Ghi nhận triệu chứng hôm nay", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        symptomOptions.forEach { s ->
+                            val active = s in selectedSymptoms
+                            FilterChip(
+                                selected = active,
+                                onClick = { if (active) selectedSymptoms.remove(s) else selectedSymptoms.add(s) },
+                                label = { Text(s, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                container.api.addCycleLog(LocalDate.now().toString(), 2, selectedSymptoms.toList(), "")
+                                    .onSuccess {
+                                        savedMsg = "Đã lưu triệu chứng hôm nay!"
+                                        selectedSymptoms.clear()
+                                        refreshCycle()
+                                    }
+                                    .onFailure { savedMsg = it.message }
+                            }
+                        },
+                        enabled = selectedSymptoms.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                    ) {
+                        Text("Lưu triệu chứng", fontWeight = FontWeight.Bold)
+                    }
+                    if (savedMsg != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(savedMsg!!, fontSize = 12.sp, color = palette.accent)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // Shared read-only symptom history (visible to both partners)
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -319,46 +389,63 @@ fun CycleScreen(
             cornerRadius = 24.dp,
             tintAlpha = 0.72f
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Ghi nhận triệu chứng hôm nay", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    symptomOptions.forEach { s ->
-                        val active = s in selectedSymptoms
-                        FilterChip(
-                            selected = active,
-                            onClick = { if (active) selectedSymptoms.remove(s) else selectedSymptoms.add(s) },
-                            label = { Text(s, fontSize = 12.sp) }
-                        )
-                    }
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (canEditCycle) "Lịch sử triệu chứng đã ghi" else "Triệu chứng gần đây của $partnerNick",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = palette.textPrimary
+                )
+                if (!canEditCycle) {
+                    Text(
+                        text = if (user.gender.isBlank()) {
+                            "Chế độ chỉ xem — bạn hãy chọn Giới tính trong Cài đặt (chỉ bạn nữ mới nhập ngày đến tháng & triệu chứng)."
+                        } else {
+                            "Chế độ chỉ xem — chỉ bạn nữ mới có thể nhập dữ liệu ngày đến tháng và triệu chứng."
+                        },
+                        fontSize = 12.sp,
+                        color = palette.textSecondary
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        scope.launch {
-                            container.api.addCycleLog(LocalDate.now().toString(), 2, selectedSymptoms.toList(), "")
-                                .onSuccess { savedMsg = "Đã lưu triệu chứng hôm nay!" }
-                                .onFailure { savedMsg = it.message }
+                if (logs.isEmpty()) {
+                    Text("Chưa có triệu chứng nào được ghi nhận.", fontSize = 13.sp, color = palette.textSecondary)
+                } else {
+                    logs.take(10).forEach { log ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.accentSoft.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(log.logDate, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.accent)
+                            if (log.symptoms.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    log.symptoms.forEach { sym ->
+                                        Box(
+                                            modifier = Modifier
+                                                .background(Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.72f), RoundedCornerShape(12.dp))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(sym, fontSize = 11.sp, color = palette.textPrimary)
+                                        }
+                                    }
+                                }
+                            }
+                            if (log.note.isNotBlank()) {
+                                Text(log.note, fontSize = 12.sp, color = palette.textSecondary)
+                            }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
-                ) {
-                    Text("Lưu triệu chứng", fontWeight = FontWeight.Bold)
-                }
-                if (savedMsg != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(savedMsg!!, fontSize = 12.sp, color = palette.accent)
+                    }
                 }
             }
         }
     }
 
-    if (showConfigDialog) {
+    if (canEditCycle && showConfigDialog) {
         var lastStart by remember { mutableStateOf(profile.lastPeriodStart) }
         var cycleLen by remember { mutableStateOf(profile.cycleLength.toString()) }
         var periodLen by remember { mutableStateOf(profile.periodLength.toString()) }

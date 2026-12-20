@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -274,6 +275,7 @@ fun CouplePairingScreen(
 
     var fullName by remember { mutableStateOf(user.fullName) }
     var nickname by remember { mutableStateOf(user.nickname) }
+    var gender by remember { mutableStateOf(user.gender) }
     var myCoupleNick by remember { mutableStateOf(user.nickname.ifBlank { user.fullName }) }
     var loveStartDate by remember { mutableStateOf(existingCouple?.loveStartDate ?: LocalDate.now().toString()) }
     var joinCode by remember { mutableStateOf("") }
@@ -325,6 +327,21 @@ fun CouplePairingScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp)
                 )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Giới tính (chỉ bạn nữ nhập ngày đến tháng & triệu chứng)", fontSize = 12.sp, color = palette.textSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilterChip(
+                            selected = gender == "female",
+                            onClick = { gender = "female" },
+                            label = { Text("Nữ") }
+                        )
+                        FilterChip(
+                            selected = gender == "male",
+                            onClick = { gender = "male" },
+                            label = { Text("Nam") }
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = myCoupleNick,
                     onValueChange = { myCoupleNick = it },
@@ -420,8 +437,8 @@ fun CouplePairingScreen(
                     }
                     TextButton(onClick = {
                         scope.launch {
-                            val updatedUser = user.copy(fullName = fullName, nickname = nickname, coupleId = createdCouple!!.id)
-                            container.api.updateMe(fullName, nickname)
+                            val updatedUser = user.copy(fullName = fullName, nickname = nickname, gender = gender, coupleId = createdCouple!!.id)
+                            container.api.updateMe(fullName, nickname, gender)
                             container.sessionStore.saveUser(updatedUser)
                             onPaired(updatedUser, createdCouple!!)
                         }
@@ -439,7 +456,7 @@ fun CouplePairingScreen(
                             scope.launch {
                                 loading = true
                                 statusMsg = null
-                                container.api.updateMe(fullName, nickname)
+                                container.api.updateMe(fullName, nickname, gender)
                                 val res = container.api.createCouple(loveStartDate, myCoupleNick)
                                 res.onSuccess { c ->
                                     if (c != null) {
@@ -474,11 +491,11 @@ fun CouplePairingScreen(
                             scope.launch {
                                 loading = true
                                 statusMsg = null
-                                container.api.updateMe(fullName, nickname)
+                                container.api.updateMe(fullName, nickname, gender)
                                 val res = container.api.joinCouple(joinCode, myCoupleNick)
                                 res.onSuccess { c ->
                                     if (c != null) {
-                                        val updatedUser = user.copy(fullName = fullName, nickname = nickname, coupleId = c.id)
+                                        val updatedUser = user.copy(fullName = fullName, nickname = nickname, gender = gender, coupleId = c.id)
                                         container.sessionStore.saveUser(updatedUser)
                                         container.sessionStore.saveCouple(c)
                                         onPaired(updatedUser, c)
