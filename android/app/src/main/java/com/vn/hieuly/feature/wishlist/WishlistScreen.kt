@@ -607,10 +607,22 @@ private fun SegmentTab(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = LocalHlyPalette.current
+    val bg = when {
+        selected && palette.isDark -> palette.accent
+        selected -> Color.White.copy(alpha = 0.72f)
+        else -> Color.Transparent
+    }
+    val fg = when {
+        selected && palette.isDark -> Color.White
+        selected -> Color(0xFF1F1635)
+        palette.isDark -> Color(0xFFCBD5E1)
+        else -> Color(0xFF564F6B)
+    }
     Box(
         modifier = modifier
             .height(40.dp)
-            .background(if (selected) Color.White.copy(alpha = 0.62f) else Color.Transparent, RoundedCornerShape(20.dp))
+            .background(bg, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -618,7 +630,7 @@ private fun SegmentTab(
             text = label,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) Color(0xFF1F1635) else Color(0xFF6B6580)
+            color = fg
         )
     }
 }

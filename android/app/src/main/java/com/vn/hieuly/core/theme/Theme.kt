@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import com.vn.hieuly.ui.glass.LiquidBackdropState
 
 @Immutable
@@ -37,21 +38,21 @@ fun HieulyTheme(
     val scheme = if (anim.isDark) {
         darkColorScheme(
             primary = anim.accent,
-            onPrimary = anim.onAccent,
+            onPrimary = Color.White,
             primaryContainer = anim.accentSoft,
-            onPrimaryContainer = anim.textPrimary,
+            onPrimaryContainer = Color(0xFFF8FAFC),
             secondary = anim.orbSecondary,
-            onSecondary = anim.onAccent,
+            onSecondary = Color.White,
             secondaryContainer = anim.surfaceTonal,
-            onSecondaryContainer = anim.textPrimary,
+            onSecondaryContainer = Color(0xFFF8FAFC),
             background = anim.bgBottom,
-            onBackground = anim.textPrimary,
+            onBackground = Color(0xFFF8FAFC),
             surface = anim.surface,
-            onSurface = anim.textPrimary,
+            onSurface = Color(0xFFF8FAFC),
             surfaceVariant = anim.surfaceTonal,
-            onSurfaceVariant = anim.textSecondary,
-            outline = anim.stroke,
-            outlineVariant = anim.stroke,
+            onSurfaceVariant = Color(0xFFCBD5E1),
+            outline = Color.White.copy(alpha = 0.28f),
+            outlineVariant = Color.White.copy(alpha = 0.16f),
             error = anim.danger,
         )
     } else {

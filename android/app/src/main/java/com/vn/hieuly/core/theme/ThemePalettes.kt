@@ -71,8 +71,8 @@ object ThemePalettes {
             lightOrb3 = Color(0xFFDBEAFE),
             darkBgTop = Color(0xFF111827),
             darkBgBottom = Color(0xFF090D16),
-            darkAccent = Color(0xFFF1F5F9),
-            darkAccentSoft = Color(0xFF263042),
+            darkAccent = Color(0xFF60A5FA),
+            darkAccentSoft = Color(0xFF1E3A5F),
             darkOrb1 = Color(0xFF64748B),
             darkOrb2 = Color(0xFF94A3B8),
             darkOrb3 = Color(0xFF475569)
@@ -233,8 +233,8 @@ object ThemePalettes {
             lightOrb3 = Color(0xFF52525B),
             darkBgTop = Color(0xFF000000),
             darkBgBottom = Color(0xFF08090C),
-            darkAccent = Color(0xFFF4F4F5),
-            darkAccentSoft = Color(0xFF27272A),
+            darkAccent = Color(0xFF6366F1),
+            darkAccentSoft = Color(0xFF1E1B4B),
             darkOrb1 = Color(0xFF52525B),
             darkOrb2 = Color(0xFF71717A),
             darkOrb3 = Color(0xFFA1A1AA)

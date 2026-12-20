@@ -32,6 +32,7 @@ data class AppearanceSettings(
     val wallpaperDimAlpha: Float = 0.20f,
     val autoLockWallpaper: Boolean = false,
     val lockScreenNotifEnabled: Boolean = true,
+    val chatBorderEffect: String = "neon_glow",
     val serverUrl: String = BuildConfig.API_BASE_URL,
 )
 
@@ -49,6 +50,7 @@ class SettingsRepository(private val context: Context) {
         val WALLPAPER_DIM = floatPreferencesKey("wallpaper_dim")
         val AUTO_LOCK_WALLPAPER = booleanPreferencesKey("auto_lock_wallpaper")
         val LOCK_NOTIF = booleanPreferencesKey("lock_screen_notif")
+        val CHAT_BORDER_EFFECT = stringPreferencesKey("chat_border_effect")
         val SERVER_URL = stringPreferencesKey("server_url")
     }
 
@@ -68,6 +70,7 @@ class SettingsRepository(private val context: Context) {
             wallpaperDimAlpha = (p[Keys.WALLPAPER_DIM] ?: 0.20f).coerceIn(0f, 0.70f),
             autoLockWallpaper = p[Keys.AUTO_LOCK_WALLPAPER] ?: false,
             lockScreenNotifEnabled = p[Keys.LOCK_NOTIF] ?: true,
+            chatBorderEffect = p[Keys.CHAT_BORDER_EFFECT]?.takeIf { it.isNotBlank() } ?: "neon_glow",
             serverUrl = p[Keys.SERVER_URL]?.takeIf { it.isNotBlank() } ?: BuildConfig.API_BASE_URL,
         )
     }.distinctUntilChanged()
@@ -114,6 +117,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLockScreenNotifEnabled(enabled: Boolean) {
         context.settingsStore.edit { it[Keys.LOCK_NOTIF] = enabled }
+    }
+
+    suspend fun setChatBorderEffect(effect: String) {
+        context.settingsStore.edit { it[Keys.CHAT_BORDER_EFFECT] = effect }
     }
 
     suspend fun setServerUrl(url: String) {
