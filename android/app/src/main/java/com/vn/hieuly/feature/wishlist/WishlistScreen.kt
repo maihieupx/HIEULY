@@ -123,27 +123,30 @@ fun WishlistScreen(
                 }
             )
 
-            // Quick toggle between partner's and own wishlist
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.Center
+            // Quick toggle between partner's and own wishlist inside Liquid Glass pill
+            LiquidGlassCard(
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                cornerRadius = 22.dp
             ) {
-                TextButton(onClick = { viewingPartner = true }) {
-                    Text(
-                        partnerNick,
-                        fontWeight = if (viewingPartner) FontWeight.Bold else FontWeight.Normal,
-                        color = if (viewingPartner) palette.accent else palette.textSecondary
-                    )
-                }
-                Text(" • ", color = palette.textSecondary, modifier = Modifier.align(Alignment.CenterVertically))
-                TextButton(onClick = { viewingPartner = false }) {
-                    Text(
-                        "Của mình",
-                        fontWeight = if (!viewingPartner) FontWeight.Bold else FontWeight.Normal,
-                        color = if (!viewingPartner) palette.accent else palette.textSecondary
-                    )
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { viewingPartner = true }) {
+                        Text(
+                            partnerNick,
+                            fontWeight = if (viewingPartner) FontWeight.Bold else FontWeight.Normal,
+                            color = if (viewingPartner) palette.accent else palette.textSecondary
+                        )
+                    }
+                    Text("•", color = palette.textSecondary)
+                    TextButton(onClick = { viewingPartner = false }) {
+                        Text(
+                            "Của mình",
+                            fontWeight = if (!viewingPartner) FontWeight.Bold else FontWeight.Normal,
+                            color = if (!viewingPartner) palette.accent else palette.textSecondary
+                        )
+                    }
                 }
             }
 
@@ -160,14 +163,13 @@ fun WishlistScreen(
                 )
             }
 
-            // Segmented Pill Tabs matching Screenshot 2 ("Thích 0" | "Chu trình 0")
-            Surface(
+            // Segmented Liquid Glass Pill Tabs ("Thích 0" | "Chu trình 0")
+            LiquidGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .height(46.dp),
-                shape = RoundedCornerShape(23.dp),
-                color = Color(0xFFDFD9F2).copy(alpha = 0.72f)
+                cornerRadius = 23.dp
             ) {
                 Row(modifier = Modifier.fillMaxSize().padding(3.dp)) {
                     SegmentTab(
@@ -188,15 +190,12 @@ fun WishlistScreen(
             Spacer(Modifier.height(10.dp))
 
             if (filtered.isEmpty()) {
-                // Exact empty state card inspired by Screenshot 2
-                Surface(
+                // Liquid Glass empty state card
+                LiquidGlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    shape = RoundedCornerShape(26.dp),
-                    color = Color.White.copy(alpha = 0.88f),
-                    border = BorderStroke(1.2.dp, Color(0xFFF6D5E0)),
-                    shadowElevation = 2.dp
+                    cornerRadius = 26.dp
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(

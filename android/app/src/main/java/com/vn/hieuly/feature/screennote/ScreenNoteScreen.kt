@@ -62,6 +62,7 @@ import com.vn.hieuly.core.model.UserProfile
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.GlassCircleIconButton
 import com.vn.hieuly.ui.HieulyTopBar
+import com.vn.hieuly.ui.LiquidGlassCard
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 
@@ -166,84 +167,91 @@ fun ScreenNoteScreen(
             }
         }
 
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            cornerRadius = 26.dp
         ) {
-            // Color palette + Background presets
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                inkColors.forEach { c ->
-                    Box(
-                        modifier = Modifier
-                            .size(if (activeColor == c) 32.dp else 25.dp)
-                            .background(c, CircleShape)
-                            .border(1.5.dp, if (activeColor == c) palette.accent else Color.Gray.copy(alpha = 0.3f), CircleShape)
-                            .clickable { activeColor = c }
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Nền:", fontSize = 12.sp, color = palette.textSecondary)
-                bgPresets.forEach { (key, col) ->
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .background(col, RoundedCornerShape(8.dp))
-                            .border(2.dp, if (bgStyle == key) palette.accent else Color.Gray.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                            .clickable { bgStyle = key; bgColor = col }
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Text("Nét", fontSize = 12.sp, color = palette.textSecondary)
-                Slider(
-                    value = brushSize,
-                    onValueChange = { brushSize = it },
-                    valueRange = 4f..32f,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            OutlinedTextField(
-                value = caption,
-                onValueChange = { caption = it.take(100) },
-                placeholder = { Text("Lời nhắc ngắn (ví dụ: Nhớ uống nước nha!)") },
-                singleLine = true,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    scope.launch {
-                        sending = true
-                        statusMsg = null
-                        val b64 = renderNoteBitmapBase64(strokes, bgColor, 800, 800)
-                        container.api.sendScreenNote(b64, caption, bgStyle)
-                            .onSuccess { note ->
-                                statusMsg = "Đã gửi realtime lên màn hình khóa $partnerNick! ❤️"
-                                container.handleIncomingScreenNote(note, user.id, partnerNick, autoLockWallpaper = false, showNotif = false)
-                            }
-                            .onFailure { statusMsg = it.message }
-                        sending = false
+                // Color palette + Background presets
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    inkColors.forEach { c ->
+                        Box(
+                            modifier = Modifier
+                                .size(if (activeColor == c) 32.dp else 25.dp)
+                                .background(c, CircleShape)
+                                .border(1.5.dp, if (activeColor == c) palette.accent else Color.Gray.copy(alpha = 0.3f), CircleShape)
+                                .clickable { activeColor = c }
+                        )
                     }
-                },
-                enabled = !sending && (strokes.isNotEmpty() || caption.isNotBlank()),
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(25.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
-            ) {
-                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (sending) "Đang gửi..." else "Gửi lên màn hình $partnerNick", fontWeight = FontWeight.Bold)
-            }
-            if (statusMsg != null) {
-                Text(statusMsg!!, fontSize = 12.sp, color = palette.accent, modifier = Modifier.align(Alignment.CenterHorizontally))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Nền:", fontSize = 12.sp, color = palette.textSecondary)
+                    bgPresets.forEach { (key, col) ->
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(col, RoundedCornerShape(8.dp))
+                                .border(2.dp, if (bgStyle == key) palette.accent else Color.Gray.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                .clickable { bgStyle = key; bgColor = col }
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text("Nét", fontSize = 12.sp, color = palette.textSecondary)
+                    Slider(
+                        value = brushSize,
+                        onValueChange = { brushSize = it },
+                        valueRange = 4f..32f,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(
+                    value = caption,
+                    onValueChange = { caption = it.take(100) },
+                    placeholder = { Text("Lời nhắc ngắn (ví dụ: Nhớ uống nước nha!)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            sending = true
+                            statusMsg = null
+                            val b64 = renderNoteBitmapBase64(strokes, bgColor, 800, 800)
+                            container.api.sendScreenNote(b64, caption, bgStyle)
+                                .onSuccess { note ->
+                                    statusMsg = "Đã gửi realtime lên màn hình khóa $partnerNick! ❤️"
+                                    container.handleIncomingScreenNote(note, user.id, partnerNick, autoLockWallpaper = false, showNotif = false)
+                                }
+                                .onFailure { statusMsg = it.message }
+                            sending = false
+                        }
+                    },
+                    enabled = !sending && (strokes.isNotEmpty() || caption.isNotBlank()),
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(25.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                ) {
+                    Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (sending) "Đang gửi..." else "Gửi lên màn hình $partnerNick", fontWeight = FontWeight.Bold)
+                }
+                if (statusMsg != null) {
+                    Text(statusMsg!!, fontSize = 12.sp, color = palette.accent, modifier = Modifier.align(Alignment.CenterHorizontally))
+                }
             }
         }
     }

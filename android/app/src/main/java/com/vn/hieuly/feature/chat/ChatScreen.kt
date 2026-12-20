@@ -7,6 +7,7 @@ import android.graphics.Path as AndroidPath
 import android.util.Base64
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -86,8 +87,10 @@ import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.model.ChatMessage
 import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.UserProfile
+import com.vn.hieuly.core.theme.LocalGlassConfig
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.AvatarBadge
+import com.vn.hieuly.ui.glass.liquidGlassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -114,6 +117,7 @@ fun ChatScreen(
     val context = LocalContext.current
     val container = context.appContainer
     val palette = LocalHlyPalette.current
+    val glass = LocalGlassConfig.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val json = remember { Json { ignoreUnknownKeys = true } }
@@ -186,17 +190,33 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (vanishMode) Color(0xFF0E0B1A) else softBg.copy(alpha = 0.72f))
+            .then(if (vanishMode) Modifier.background(Color(0xCC0E0B1A)) else Modifier)
             .imePadding()
             .padding(bottom = 86.dp)
     ) {
-        // IG-style Header
+        // Floating Liquid Glass IG Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .background(if (vanishMode) Color(0xFF1A1430) else Color.White.copy(alpha = 0.72f))
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .liquidGlassSurface(
+                    backdrop = glass.cardBackdrop ?: glass.ambientBackdrop,
+                    enabled = glass.enabled,
+                    cornerRadius = 26.dp,
+                    tintColor = if (vanishMode) Color(0x661A1430) else if (palette.isDark) Color(0xFF10151E).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.34f),
+                    matteColor = palette.surface,
+                    matteBorderColor = palette.stroke,
+                    blurRadius = 0.dp,
+                    refractionHeight = (14f * glass.refraction).dp,
+                    refractionAmount = (18f * glass.refraction).dp,
+                    chromaticAberration = 1.15f * glass.dispersion,
+                    vibrancyBoost = 1.38f,
+                    isDark = palette.isDark || vanishMode,
+                    highlightAlpha = 0.68f,
+                    invalidationTrigger = glass.scrollTrigger
+                )
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
@@ -309,10 +329,21 @@ fun ChatScreen(
                             .background(
                                 when {
                                     msg.isUnsent -> Color.Gray.copy(alpha = 0.2f)
-                                    isMine -> accentColor
-                                    vanishMode -> Color(0xFF282144)
-                                    else -> Color.White.copy(alpha = 0.90f)
+                                    isMine -> accentColor.copy(alpha = 0.88f)
+                                    vanishMode -> Color(0xAA282144)
+                                    palette.isDark -> Color(0xFF1A2232).copy(alpha = 0.46f)
+                                    else -> Color.White.copy(alpha = 0.48f)
                                 }
+                            )
+                            .border(
+                                width = if (isMine || msg.isUnsent) 0.dp else 1.dp,
+                                color = Color.White.copy(alpha = if (palette.isDark || vanishMode) 0.22f else 0.72f),
+                                shape = RoundedCornerShape(
+                                    topStart = 20.dp,
+                                    topEnd = 20.dp,
+                                    bottomStart = if (isMine) 20.dp else 6.dp,
+                                    bottomEnd = if (isMine) 6.dp else 20.dp
+                                )
                             )
                             .pointerInput(msg.id) {
                                 detectTapGestures(
@@ -410,11 +441,28 @@ fun ChatScreen(
             }
         }
 
-        // IG Input Composer with Draw button
+        // Liquid Glass IG Input Composer with Draw button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .liquidGlassSurface(
+                    backdrop = glass.cardBackdrop ?: glass.ambientBackdrop,
+                    enabled = glass.enabled,
+                    cornerRadius = 30.dp,
+                    tintColor = if (vanishMode) Color(0x661A1430) else if (palette.isDark) Color(0xFF10151E).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.34f),
+                    matteColor = palette.surface,
+                    matteBorderColor = palette.stroke,
+                    blurRadius = 0.dp,
+                    refractionHeight = (14f * glass.refraction).dp,
+                    refractionAmount = (18f * glass.refraction).dp,
+                    chromaticAberration = 1.15f * glass.dispersion,
+                    vibrancyBoost = 1.38f,
+                    isDark = palette.isDark || vanishMode,
+                    highlightAlpha = 0.68f,
+                    invalidationTrigger = glass.scrollTrigger
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
