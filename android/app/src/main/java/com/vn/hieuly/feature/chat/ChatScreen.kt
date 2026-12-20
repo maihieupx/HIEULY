@@ -9,6 +9,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -101,12 +105,19 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val chatThemes = mapOf(
+private val chatThemes = linkedMapOf(
+    "lotus_pink" to (Color(0xFFF43F8E) to Color(0xFFFFF0F7)),
     "lavender_cloud" to (Color(0xFF7B6CCB) to Color(0xFFF3EEFF)),
     "rose_quartz" to (Color(0xFFEC4899) to Color(0xFFFFF1F6)),
-    "aurora_mint" to (Color(0xFF0E9F6E) to Color(0xFFECFDF5)),
-    "ocean_breeze" to (Color(0xFF2563EB) to Color(0xFFEFF6FF)),
+    "basic_red" to (Color(0xFFEF4444) to Color(0xFFFEF2F2)),
     "sunset_peach" to (Color(0xFFEA580C) to Color(0xFFFFF7ED)),
+    "basic_yellow" to (Color(0xFFCA8A04) to Color(0xFFFEFCE8)),
+    "aurora_mint" to (Color(0xFF0E9F6E) to Color(0xFFECFDF5)),
+    "basic_teal" to (Color(0xFF0D9488) to Color(0xFFF0FDFA)),
+    "ocean_breeze" to (Color(0xFF2563EB) to Color(0xFFEFF6FF)),
+    "basic_purple" to (Color(0xFF9333EA) to Color(0xFFFAF5FF)),
+    "basic_brown" to (Color(0xFF92400E) to Color(0xFFFEF3C7)),
+    "basic_black" to (Color(0xFF1F2937) to Color(0xFFF3F4F6)),
 )
 
 @Composable
@@ -614,22 +625,40 @@ fun ChatScreen(
     if (showThemeDialog) {
         AlertDialog(
             onDismissRequest = { showThemeDialog = false },
-            title = { Text("Chọn chủ đề Box Chat") },
+            title = { Text("Chọn chủ đề Box Chat", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     chatThemes.forEach { (key, colors) ->
                         val label = when (key) {
+                            "lotus_pink" -> "Hồng Cánh Sen"
                             "lavender_cloud" -> "Mây Tím HIEULY"
                             "rose_quartz" -> "Hồng Thạch Anh"
-                            "aurora_mint" -> "Cực Quang Xanh"
-                            "ocean_breeze" -> "Biển Xanh Dịu"
-                            else -> "Hoàng Hôn Đào"
+                            "basic_red" -> "Đỏ Cơ Bản"
+                            "sunset_peach" -> "Cam Hoàng Hôn"
+                            "basic_yellow" -> "Vàng Nắng"
+                            "aurora_mint" -> "Xanh Lá Ngọc"
+                            "basic_teal" -> "Xanh Ngọc Bích"
+                            "ocean_breeze" -> "Xanh Dương"
+                            "basic_purple" -> "Tím Mộng Mơ"
+                            "basic_brown" -> "Nâu Ấm"
+                            else -> "Đen Tối Giản"
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(colors.second)
+                                .border(
+                                    width = if (currentTheme == key) 2.dp else 0.dp,
+                                    color = if (currentTheme == key) colors.first else Color.Transparent,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
                                 .clickable {
                                     currentTheme = key
                                     showThemeDialog = false
@@ -699,7 +728,20 @@ private fun ChatDrawDialog(
     var activeColor by remember { mutableStateOf(Color(0xFF7B6CCB)) }
     var brushWidth by remember { mutableFloatStateOf(10f) }
 
-    val colors = listOf(Color(0xFF7B6CCB), Color(0xFFEC4899), Color(0xFF10B981), Color(0xFF2563EB), Color(0xFFF59E0B), Color(0xFF1F1635))
+    val colors = listOf(
+        Color(0xFFF43F8E), // Hồng cánh sen
+        Color(0xFFEC4899), // Hồng
+        Color(0xFFEF4444), // Đỏ
+        Color(0xFFEA580C), // Cam
+        Color(0xFFEAB308), // Vàng
+        Color(0xFF10B981), // Xanh lá
+        Color(0xFF0D9488), // Xanh ngọc
+        Color(0xFF2563EB), // Xanh dương
+        Color(0xFF7B6CCB), // Tím HIEULY
+        Color(0xFF9333EA), // Tím đậm
+        Color(0xFF92400E), // Nâu
+        Color(0xFF1F1635), // Đen
+    )
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -764,8 +806,10 @@ private fun ChatDrawDialog(
             }
             Spacer(Modifier.height(12.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 colors.forEach { c ->
