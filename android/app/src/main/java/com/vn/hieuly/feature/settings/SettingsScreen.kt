@@ -2,6 +2,7 @@ package com.vn.hieuly.feature.settings
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,17 +20,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +98,9 @@ fun SettingsScreen(
     var avatarStatus by remember { mutableStateOf<String?>(null) }
     var uploadingAvatar by remember { mutableStateOf(false) }
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isEditingProfile by remember { mutableStateOf(false) }
+    var savingProfile by remember { mutableStateOf(false) }
+    var profileBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var nick1 by remember(couple) { mutableStateOf(couple?.nicknameForUser1.orEmpty()) }
     var nick2 by remember(couple) { mutableStateOf(couple?.nicknameForUser2.orEmpty()) }
     var loveDate by remember(couple) { mutableStateOf(couple?.loveStartDate.orEmpty()) }
@@ -143,8 +155,66 @@ fun SettingsScreen(
             cornerRadius = 24.dp,
             tintAlpha = 0.72f
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Hồ sơ & Biệt danh cặp đôi", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Hồ sơ & Biệt danh cặp đôi",
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!isEditingProfile) {
+                        OutlinedButton(
+                            shape = RoundedCornerShape(18.dp),
+                            onClick = {
+                                profileBanner = null
+                                isEditingProfile = true
+                            }
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Chỉnh sửa", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                // Prominent inline save status banner
+                profileBanner?.let { (isOk, text) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (isOk) Color(0xFF10B981).copy(alpha = 0.16f) else palette.danger.copy(alpha = 0.14f),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .border(
+                                1.dp,
+                                if (isOk) Color(0xFF10B981).copy(alpha = 0.48f) else palette.danger.copy(alpha = 0.45f),
+                                RoundedCornerShape(14.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isOk) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+                            contentDescription = null,
+                            tint = if (isOk) Color(0xFF0E9F6E) else palette.danger,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isOk) Color(0xFF0E9F6E) else palette.danger
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -172,57 +242,119 @@ fun SettingsScreen(
                         }
                     }
                 }
-                OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Họ và tên") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = nickname, onValueChange = { nickname = it }, label = { Text("Biệt danh cá nhân") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Giới tính (chỉ bạn nữ nhập ngày đến tháng & triệu chứng)", fontSize = 12.sp, color = palette.textSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FilterChip(
-                            selected = gender == "female",
-                            onClick = { gender = "female" },
-                            label = { Text("Nữ") }
-                        )
-                        FilterChip(
-                            selected = gender == "male",
-                            onClick = { gender = "male" },
-                            label = { Text("Nam") }
+
+                if (!isEditingProfile) {
+                    // Read-only view — tapping cannot accidentally edit fields
+                    val genderLabel = when (gender) {
+                        "female" -> "Nữ"
+                        "male" -> "Nam"
+                        else -> "Chưa chọn"
+                    }
+                    ProfileInfoRow("Họ và tên", fullName.ifBlank { "Chưa nhập" })
+                    ProfileInfoRow("Biệt danh cá nhân", nickname.ifBlank { "Chưa có" })
+                    ProfileInfoRow("Giới tính", genderLabel)
+                    if (couple != null) {
+                        ProfileInfoRow("Biệt danh người 1", nick1.ifBlank { "Chưa đặt" })
+                        ProfileInfoRow("Biệt danh người 2", nick2.ifBlank { "Chưa đặt" })
+                        ProfileInfoRow("Ngày bắt đầu yêu", loveDate.ifBlank { "Chưa đặt" })
+                        ProfileInfoRow(
+                            "Mã liên kết riêng",
+                            "${couple.inviteCode} (${if (couple.isLocked) "Đã khóa 2 người" else "Đang mở"})",
+                            valueColor = palette.accent
                         )
                     }
-                }
-                if (couple != null) {
-                    OutlinedTextField(value = nick1, onValueChange = { nick1 = it }, label = { Text("Biệt danh người 1 (2 người cùng thấy)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = nick2, onValueChange = { nick2 = it }, label = { Text("Biệt danh người 2 (2 người cùng thấy)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = loveDate, onValueChange = { loveDate = it }, label = { Text("Ngày bắt đầu yêu (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("Mã liên kết riêng: ${couple.inviteCode} (${if (couple.isLocked) "Đã khóa 2 người" else "Đang mở"})", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
-                    onClick = {
-                        scope.launch {
-                            var u = user
-                            container.api.updateMe(fullName, nickname, gender, avatarUrl).onSuccess {
-                                u = it
-                                container.sessionStore.saveUser(it)
-                            }
-                            var c = couple
-                            if (couple != null) {
-                                container.api.updateCouple(
-                                    loveStartDate = loveDate,
-                                    nicknameForUser1 = nick1,
-                                    nicknameForUser2 = nick2
-                                ).onSuccess { updatedC ->
-                                    c = updatedC
-                                    container.sessionStore.saveCouple(updatedC)
-                                }
-                            }
-                            onUpdated(u, c)
-                            msg = "Đã lưu hồ sơ & biệt danh!"
+                } else {
+                    // Explicit edit mode
+                    OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Họ và tên") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = nickname, onValueChange = { nickname = it }, label = { Text("Biệt danh cá nhân") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Giới tính (chỉ bạn nữ nhập ngày đến tháng & triệu chứng)", fontSize = 12.sp, color = palette.textSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FilterChip(
+                                selected = gender == "female",
+                                onClick = { gender = "female" },
+                                label = { Text("Nữ") }
+                            )
+                            FilterChip(
+                                selected = gender == "male",
+                                onClick = { gender = "male" },
+                                label = { Text("Nam") }
+                            )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
-                ) {
-                    Text("Lưu thông tin", fontWeight = FontWeight.Bold)
+                    }
+                    if (couple != null) {
+                        OutlinedTextField(value = nick1, onValueChange = { nick1 = it }, label = { Text("Biệt danh người 1 (2 người cùng thấy)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = nick2, onValueChange = { nick2 = it }, label = { Text("Biệt danh người 2 (2 người cùng thấy)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = loveDate, onValueChange = { loveDate = it }, label = { Text("Ngày bắt đầu yêu (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text("Mã liên kết riêng: ${couple.inviteCode} (${if (couple.isLocked) "Đã khóa 2 người" else "Đang mở"})", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            modifier = Modifier.weight(1f),
+                            enabled = !savingProfile,
+                            onClick = {
+                                fullName = user.fullName
+                                nickname = user.nickname
+                                gender = user.gender
+                                nick1 = couple?.nicknameForUser1.orEmpty()
+                                nick2 = couple?.nicknameForUser2.orEmpty()
+                                loveDate = couple?.loveStartDate.orEmpty()
+                                isEditingProfile = false
+                            }
+                        ) {
+                            Text("Hủy", color = palette.textSecondary, fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            modifier = Modifier.weight(2f).height(46.dp),
+                            enabled = !savingProfile && fullName.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    savingProfile = true
+                                    profileBanner = null
+                                    var err: String? = null
+                                    var u = user
+                                    container.api.updateMe(fullName.trim(), nickname.trim(), gender, avatarUrl)
+                                        .onSuccess {
+                                            u = it
+                                            container.sessionStore.saveUser(it)
+                                        }
+                                        .onFailure { err = it.message }
+                                    var c = couple
+                                    if (err == null && couple != null) {
+                                        container.api.updateCouple(
+                                            loveStartDate = loveDate.trim(),
+                                            nicknameForUser1 = nick1.trim(),
+                                            nicknameForUser2 = nick2.trim()
+                                        ).onSuccess { updatedC ->
+                                            c = updatedC
+                                            container.sessionStore.saveCouple(updatedC)
+                                        }.onFailure { err = it.message }
+                                    }
+                                    savingProfile = false
+                                    if (err == null) {
+                                        onUpdated(u, c)
+                                        isEditingProfile = false
+                                        profileBanner = true to "Lưu thông tin thành công!"
+                                        Toast.makeText(context, "Lưu thông tin thành công!", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        profileBanner = false to "Lưu thất bại: $err"
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(23.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                        ) {
+                            if (savingProfile) {
+                                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            } else {
+                                Text("Lưu thông tin", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -421,6 +553,24 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun ProfileInfoRow(
+    label: String,
+    value: String,
+    valueColor: Color = LocalHlyPalette.current.textPrimary,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 12.5.sp, color = LocalHlyPalette.current.textSecondary)
+        Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = valueColor)
     }
 }
 
