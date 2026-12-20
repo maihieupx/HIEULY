@@ -28,6 +28,7 @@ import com.vn.hieuly.core.model.WishlistItem
 import com.vn.hieuly.core.model.WishlistItemResponse
 import com.vn.hieuly.core.model.WishlistListResponse
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -42,7 +43,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+
+private class ApiHttpException(val code: Int, message: String) : IOException(message)
 
 class HieulyApiClient(
     private val baseUrlProvider: () -> String,
@@ -52,9 +59,10 @@ class HieulyApiClient(
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     val okHttp: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(35, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     private fun baseUrl(): String = baseUrlProvider().trim().trimEnd('/')
@@ -64,37 +72,67 @@ class HieulyApiClient(
         return if (key.startsWith("http")) key else "${baseUrl()}/api/media/$key"
     }
 
+    private fun friendlyNetworkMessage(e: Throwable): String = when (e) {
+        is SocketTimeoutException -> "Kết nối máy chủ quá thời gian (timeout). Vui lòng thử lại."
+        is UnknownHostException -> "Không tìm thấy máy chủ. Kiểm tra lại kết nối mạng."
+        is ConnectException -> "Không kết nối được tới máy chủ. Vui lòng thử lại."
+        is SSLException -> "Lỗi kết nối bảo mật (SSL). Vui lòng kiểm tra giờ hệ thống hoặc mạng."
+        else -> e.message ?: "Lỗi kết nối mạng"
+    }
+
     private suspend fun execute(
         method: String,
         path: String,
         body: JsonObject? = null,
         requiresAuth: Boolean = true,
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val builder = Request.Builder().url("${baseUrl()}$path")
-            if (requiresAuth) {
-                val token = tokenProvider()
-                if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
-            }
-            val reqBody = body?.toString()?.toRequestBody(jsonMedia)
-            when (method) {
-                "GET" -> builder.get()
-                "POST" -> builder.post(reqBody ?: "{}".toRequestBody(jsonMedia))
-                "PUT" -> builder.put(reqBody ?: "{}".toRequestBody(jsonMedia))
-                "PATCH" -> builder.patch(reqBody ?: "{}".toRequestBody(jsonMedia))
-                "DELETE" -> builder.delete(reqBody)
-            }
-            okHttp.newCall(builder.build()).execute().use { res ->
-                val text = res.body?.string().orEmpty()
-                if (!res.isSuccessful) {
-                    val msg = runCatching {
-                        json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content
-                    }.getOrNull() ?: "Lỗi máy chủ (${res.code})"
-                    throw IOException(msg)
+        val maxAttempts = 2
+        var lastError: Throwable? = null
+        for (attempt in 1..maxAttempts) {
+            try {
+                val builder = Request.Builder().url("${baseUrl()}$path")
+                if (requiresAuth) {
+                    val token = tokenProvider()
+                    if (token.isNotBlank()) builder.header("Authorization", "Bearer $token")
                 }
-                text
+                val reqBody = body?.toString()?.toRequestBody(jsonMedia)
+                when (method) {
+                    "GET" -> builder.get()
+                    "POST" -> builder.post(reqBody ?: "{}".toRequestBody(jsonMedia))
+                    "PUT" -> builder.put(reqBody ?: "{}".toRequestBody(jsonMedia))
+                    "PATCH" -> builder.patch(reqBody ?: "{}".toRequestBody(jsonMedia))
+                    "DELETE" -> builder.delete(reqBody)
+                }
+                okHttp.newCall(builder.build()).execute().use { res ->
+                    val text = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) {
+                        val msg = runCatching {
+                            json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content
+                        }.getOrNull() ?: "Lỗi máy chủ (${res.code})"
+                        throw ApiHttpException(res.code, msg)
+                    }
+                    return@withContext Result.success(text)
+                }
+            } catch (e: ApiHttpException) {
+                // Retry once only on transient gateway/server errors (502/503/504)
+                if (attempt < maxAttempts && e.code in listOf(502, 503, 504)) {
+                    lastError = e
+                    delay(500)
+                } else {
+                    return@withContext Result.failure(e)
+                }
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt < maxAttempts) {
+                    delay(500)
+                } else {
+                    return@withContext Result.failure(IOException(friendlyNetworkMessage(e), e))
+                }
+            } catch (e: Throwable) {
+                return@withContext Result.failure(e)
             }
         }
+        Result.failure(IOException(friendlyNetworkMessage(lastError ?: IOException("Lỗi kết nối")), lastError))
     }
 
     suspend fun loginWithGoogle(idToken: String): Result<AuthResponse> =

@@ -7,6 +7,12 @@ export { CoupleRoomDO } from "./coupleRoom";
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
+app.onError((err, c) => {
+  console.error("Unhandled Worker error:", err);
+  const msg = err instanceof Error ? err.message : "Lỗi máy chủ nội bộ";
+  return c.json({ error: msg }, 500);
+});
+
 app.use(
   "/api/*",
   cors({
@@ -567,15 +573,21 @@ app.patch("/api/me", async (c) => {
 
   const updated = await c.env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first<UserRow>();
   if (user.couple_id) {
-    const couple = await c.env.DB.prepare("SELECT * FROM couples WHERE id = ?").bind(user.couple_id).first<CoupleRow>();
-    if (couple) {
-      await emitToCouple(c.env, couple.id, {
-        type: "couple_updated",
-        senderId: user.id,
-        timestamp: Date.now(),
-        payload: await buildCoupleDto(c.env, couple),
-      });
-    }
+    const coupleId = user.couple_id;
+    const senderId = user.id;
+    c.executionCtx.waitUntil(
+      (async () => {
+        const couple = await c.env.DB.prepare("SELECT * FROM couples WHERE id = ?").bind(coupleId).first<CoupleRow>();
+        if (couple) {
+          await emitToCouple(c.env, couple.id, {
+            type: "couple_updated",
+            senderId,
+            timestamp: Date.now(),
+            payload: await buildCoupleDto(c.env, couple),
+          });
+        }
+      })(),
+    );
   }
   return c.json({ user: updated ? formatUser(updated) : formatUser(user) });
 });
@@ -715,19 +727,23 @@ app.patch("/api/couple", async (c) => {
 
   if (dto) {
     if (body.vanishMode !== undefined) {
-      await emitToCouple(c.env, couple.id, {
-        type: "vanish_mode",
+      c.executionCtx.waitUntil(
+        emitToCouple(c.env, couple.id, {
+          type: "vanish_mode",
+          senderId: user.id,
+          timestamp: Date.now(),
+          payload: { enabled: body.vanishMode },
+        }),
+      );
+    }
+    c.executionCtx.waitUntil(
+      emitToCouple(c.env, couple.id, {
+        type: "couple_updated",
         senderId: user.id,
         timestamp: Date.now(),
-        payload: { enabled: body.vanishMode },
-      });
-    }
-    await emitToCouple(c.env, couple.id, {
-      type: "couple_updated",
-      senderId: user.id,
-      timestamp: Date.now(),
-      payload: dto,
-    });
+        payload: dto,
+      }),
+    );
   }
   return c.json({ couple: dto });
 });
@@ -830,12 +846,14 @@ app.post("/api/moods", async (c) => {
     createdAt: now,
   };
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "mood_dropped",
-    senderId: user.id,
-    timestamp: now,
-    payload: item,
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "mood_dropped",
+      senderId: user.id,
+      timestamp: now,
+      payload: item,
+    }),
+  );
 
   return c.json({ item }, 201);
 });
@@ -919,12 +937,14 @@ app.post("/api/wishlist", async (c) => {
     createdAt: now,
   };
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "wishlist_updated",
-    senderId: user.id,
-    timestamp: now,
-    payload: item,
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "wishlist_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: item,
+    }),
+  );
   return c.json({ item }, 201);
 });
 
@@ -959,12 +979,14 @@ app.patch("/api/wishlist/:id", async (c) => {
     .bind(title, priceText, productUrl, note, isFulfilled, id, user.couple_id)
     .run();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "wishlist_updated",
-    senderId: user.id,
-    timestamp: Date.now(),
-    payload: { id },
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "wishlist_updated",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id },
+    }),
+  );
   return c.json({ ok: true });
 });
 
@@ -976,12 +998,14 @@ app.delete("/api/wishlist/:id", async (c) => {
     .bind(id, user.couple_id)
     .run();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "wishlist_updated",
-    senderId: user.id,
-    timestamp: Date.now(),
-    payload: { id, deleted: true },
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "wishlist_updated",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id, deleted: true },
+    }),
+  );
   return c.json({ ok: true });
 });
 
@@ -991,12 +1015,14 @@ app.post("/api/wishlist/remind", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { message?: string };
   const message = (body.message || "Nhớ lưu món đồ bạn thích vào Wishlist nha!").trim();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "wishlist_reminder",
-    senderId: user.id,
-    timestamp: Date.now(),
-    payload: { message, fromName: user.nickname || user.full_name },
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "wishlist_reminder",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { message, fromName: user.nickname || user.full_name },
+    }),
+  );
   return c.json({ ok: true });
 });
 
@@ -1063,12 +1089,14 @@ app.post("/api/chat/messages", async (c) => {
     createdAt: now,
   };
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "chat_message",
-    senderId: user.id,
-    timestamp: now,
-    payload: message,
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "chat_message",
+      senderId: user.id,
+      timestamp: now,
+      payload: message,
+    }),
+  );
 
   return c.json({ item: message }, 201);
 });
@@ -1102,12 +1130,14 @@ app.post("/api/chat/messages/:id/react", async (c) => {
     .bind(JSON.stringify(reactions), id)
     .run();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "chat_reaction",
-    senderId: user.id,
-    timestamp: Date.now(),
-    payload: { id, reactions },
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "chat_reaction",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id, reactions },
+    }),
+  );
 
   return c.json({ reactions });
 });
@@ -1129,12 +1159,14 @@ app.patch("/api/chat/messages/:id", async (c) => {
     .bind(content, id)
     .run();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "chat_edit",
-    senderId: user.id,
-    timestamp: Date.now(),
-    payload: { id, content },
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "chat_edit",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id, content },
+    }),
+  );
   return c.json({ ok: true });
 });
 
@@ -1152,12 +1184,14 @@ app.delete("/api/chat/messages/:id", async (c) => {
     .bind(id)
     .run();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "chat_unsend",
-    senderId: user.id,
-    timestamp: Date.now(),
-    payload: { id },
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "chat_unsend",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id },
+    }),
+  );
   return c.json({ ok: true });
 });
 
@@ -1174,12 +1208,14 @@ app.post("/api/chat/messages/:id/pin", async (c) => {
   const nextPin = row.is_pinned === 1 ? 0 : 1;
   await c.env.DB.prepare("UPDATE chat_messages SET is_pinned = ? WHERE id = ?").bind(nextPin, id).run();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "chat_pin",
-    senderId: user.id,
-    timestamp: Date.now(),
-    payload: { id, isPinned: nextPin === 1 },
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "chat_pin",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id, isPinned: nextPin === 1 },
+    }),
+  );
   return c.json({ isPinned: nextPin === 1 });
 });
 
@@ -1194,12 +1230,14 @@ app.post("/api/chat/seen", async (c) => {
     .bind(now, user.couple_id, user.id)
     .run();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "chat_seen",
-    senderId: user.id,
-    timestamp: now,
-    payload: { seenAt: now },
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "chat_seen",
+      senderId: user.id,
+      timestamp: now,
+      payload: { seenAt: now },
+    }),
+  );
   return c.json({ ok: true, seenAt: now });
 });
 
@@ -1211,11 +1249,13 @@ app.post("/api/chat/vanish/clear", async (c) => {
     .bind(user.couple_id)
     .run();
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "vanish_cleared",
-    senderId: user.id,
-    timestamp: Date.now(),
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "vanish_cleared",
+      senderId: user.id,
+      timestamp: Date.now(),
+    }),
+  );
   return c.json({ ok: true });
 });
 
@@ -1315,12 +1355,14 @@ app.put("/api/cycle", async (c) => {
     updatedAt: now,
   };
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "cycle_updated",
-    senderId: user.id,
-    timestamp: now,
-    payload: profile,
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "cycle_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: profile,
+    }),
+  );
 
   return c.json({ profile });
 });
@@ -1354,12 +1396,14 @@ app.post("/api/cycle/logs", async (c) => {
 
   const log = { id, coupleId: user.couple_id, logDate, flowLevel, symptoms, note, createdAt: now };
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "cycle_updated",
-    senderId: user.id,
-    timestamp: now,
-    payload: log,
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "cycle_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: log,
+    }),
+  );
 
   return c.json({ item: log }, 201);
 });
@@ -1452,12 +1496,14 @@ app.post("/api/screen-notes", async (c) => {
     createdAt: now,
   };
 
-  await emitToCouple(c.env, user.couple_id, {
-    type: "screen_note_updated",
-    senderId: user.id,
-    timestamp: now,
-    payload: note,
-  });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "screen_note_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: note,
+    }),
+  );
 
   return c.json({ item: note }, 201);
 });

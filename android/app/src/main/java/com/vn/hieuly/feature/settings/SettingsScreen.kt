@@ -236,17 +236,25 @@ fun SettingsScreen(
                         localBitmap = croppedPreview
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(
-                            enabled = !uploadingAvatar,
-                            shape = RoundedCornerShape(20.dp),
-                            onClick = {
-                                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        if (isEditingProfile) {
+                            OutlinedButton(
+                                enabled = !uploadingAvatar && !savingProfile,
+                                shape = RoundedCornerShape(20.dp),
+                                onClick = {
+                                    avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                            ) {
+                                Text(if (uploadingAvatar) "Đang tải ảnh..." else "Đổi ảnh đại diện")
                             }
-                        ) {
-                            Text(if (uploadingAvatar) "Đang tải ảnh..." else "Đổi ảnh đại diện")
-                        }
-                        if (avatarStatus != null) {
-                            Text(avatarStatus!!, fontSize = 11.5.sp, color = palette.accent)
+                            if (avatarStatus != null) {
+                                Text(avatarStatus!!, fontSize = 11.5.sp, color = palette.accent)
+                            }
+                        } else {
+                            Text(
+                                "Bấm \"Chỉnh sửa\" để đổi ảnh & thông tin",
+                                fontSize = 12.sp,
+                                color = palette.textSecondary
+                            )
                         }
                     }
                 }
@@ -303,14 +311,18 @@ fun SettingsScreen(
                     ) {
                         TextButton(
                             modifier = Modifier.weight(1f),
-                            enabled = !savingProfile,
+                            enabled = !savingProfile && !uploadingAvatar,
                             onClick = {
                                 fullName = user.fullName
                                 nickname = user.nickname
                                 gender = user.gender
+                                avatarUrl = user.avatarUrl
+                                croppedPreview = null
+                                avatarStatus = null
                                 nick1 = couple?.nicknameForUser1.orEmpty()
                                 nick2 = couple?.nicknameForUser2.orEmpty()
                                 loveDate = couple?.loveStartDate.orEmpty()
+                                profileBanner = null
                                 isEditingProfile = false
                             }
                         ) {
@@ -318,32 +330,44 @@ fun SettingsScreen(
                         }
                         Button(
                             modifier = Modifier.weight(2f).height(46.dp),
-                            enabled = !savingProfile && fullName.isNotBlank(),
+                            enabled = !savingProfile && !uploadingAvatar && fullName.isNotBlank(),
                             onClick = {
+                                val trimmedDate = loveDate.trim()
+                                if (couple != null && trimmedDate.isNotEmpty() && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(trimmedDate)) {
+                                    profileBanner = false to "Ngày bắt đầu yêu phải đúng định dạng YYYY-MM-DD"
+                                    return@Button
+                                }
                                 scope.launch {
                                     savingProfile = true
                                     profileBanner = null
                                     var err: String? = null
                                     var u = user
-                                    container.api.updateMe(fullName.trim(), nickname.trim(), gender, avatarUrl)
+                                    container.api.updateMe(
+                                        fullName = fullName.trim(),
+                                        nickname = nickname.trim(),
+                                        gender = gender,
+                                        avatarUrl = avatarUrl.ifBlank { null }
+                                    )
                                         .onSuccess {
                                             u = it
+                                            avatarUrl = it.avatarUrl
                                             container.sessionStore.saveUser(it)
                                         }
-                                        .onFailure { err = it.message }
+                                        .onFailure { err = it.message ?: "Không lưu được hồ sơ cá nhân" }
                                     var c = couple
                                     if (err == null && couple != null) {
                                         container.api.updateCouple(
-                                            loveStartDate = loveDate.trim(),
+                                            loveStartDate = trimmedDate.ifBlank { null },
                                             nicknameForUser1 = nick1.trim(),
                                             nicknameForUser2 = nick2.trim()
                                         ).onSuccess { updatedC ->
                                             c = updatedC
                                             container.sessionStore.saveCouple(updatedC)
-                                        }.onFailure { err = it.message }
+                                        }.onFailure { err = it.message ?: "Không lưu được thông tin cặp đôi" }
                                     }
                                     savingProfile = false
                                     if (err == null) {
+                                        avatarStatus = null
                                         onUpdated(u, c)
                                         isEditingProfile = false
                                         profileBanner = true to "Lưu thông tin thành công!"
@@ -599,23 +623,20 @@ fun SettingsScreen(
                 pendingCropBitmap = null
                 scope.launch {
                     uploadingAvatar = true
-                    avatarStatus = "Đang cắt & lưu ảnh..."
+                    avatarStatus = "Đang cắt & tải ảnh lên..."
                     val croppedBmp = renderCroppedAvatarBitmap(croppedSource, zoom, panX, panY, cropBoxPx, 480)
                     // Immediately show the cropped avatar in the circle!
                     croppedPreview = croppedBmp.asImageBitmap()
                     val b64 = bitmapToJpegBase64(croppedBmp, 82)
                     container.api.uploadMediaBase64(b64, "image/jpeg", "avatar")
                         .onSuccess { res ->
-                            container.api.updateMe(fullName, nickname, gender, res.key)
-                                .onSuccess { updatedUser ->
-                                    avatarUrl = updatedUser.avatarUrl
-                                    container.sessionStore.saveUser(updatedUser)
-                                    onUpdated(updatedUser, couple)
-                                    avatarStatus = "Đã cập nhật ảnh đại diện ✓"
-                                }
-                                .onFailure { avatarStatus = "Lỗi lưu hồ sơ: ${it.message}" }
+                            avatarUrl = res.key
+                            avatarStatus = "Ảnh đã sẵn sàng — bấm \"Lưu thông tin\" để áp dụng ✓"
                         }
-                        .onFailure { avatarStatus = "Lỗi tải ảnh: ${it.message}" }
+                        .onFailure {
+                            croppedPreview = null
+                            avatarStatus = "Lỗi tải ảnh: ${it.message}"
+                        }
                     uploadingAvatar = false
                 }
             }
