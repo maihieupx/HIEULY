@@ -199,9 +199,10 @@ class HieulyApiClient(
     suspend fun addWishlistItem(
         tabType: String,
         title: String,
-        priceText: String,
-        productUrl: String,
-        note: String,
+        priceText: String = "",
+        productUrl: String = "",
+        imageUrl: String = "",
+        note: String = "",
     ): Result<WishlistItem> =
         execute(
             "POST",
@@ -211,6 +212,7 @@ class HieulyApiClient(
                 put("title", title)
                 put("priceText", priceText)
                 put("productUrl", productUrl)
+                put("imageUrl", imageUrl)
                 put("note", note)
             }
         ).mapCatching { json.decodeFromString<WishlistItemResponse>(it).item }

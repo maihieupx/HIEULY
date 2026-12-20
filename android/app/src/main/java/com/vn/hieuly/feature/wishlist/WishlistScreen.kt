@@ -1,11 +1,21 @@
 package com.vn.hieuly.feature.wishlist
 
-import androidx.compose.foundation.BorderStroke
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,18 +30,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,12 +57,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
 import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.UserProfile
@@ -58,7 +76,10 @@ import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.GlassCircleIconButton
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 @Composable
 fun WishlistScreen(
@@ -77,6 +98,7 @@ fun WishlistScreen(
     var searchQuery by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<WishlistItem>>(emptyList()) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
 
     val partnerNick = couple.partnerCoupleNickname(user.id)
@@ -103,7 +125,11 @@ fun WishlistScreen(
     val filtered = remember(ownerItems, selectedTab, searchQuery) {
         val tabKey = if (selectedTab == 0) "like" else "cycle"
         ownerItems.filter {
-            it.tabType == tabKey && (searchQuery.isBlank() || it.title.contains(searchQuery, ignoreCase = true))
+            it.tabType == tabKey && (
+                searchQuery.isBlank() ||
+                    it.title.contains(searchQuery, ignoreCase = true) ||
+                    it.note.contains(searchQuery, ignoreCase = true)
+                )
         }
     }
 
@@ -123,7 +149,7 @@ fun WishlistScreen(
                 }
             )
 
-            // Quick toggle between partner's and own wishlist inside Liquid Glass pill
+            // Partner / Self Liquid Glass switcher pill
             LiquidGlassCard(
                 modifier = Modifier.align(Alignment.CenterHorizontally),
                 cornerRadius = 22.dp
@@ -154,7 +180,7 @@ fun WishlistScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Tìm món đồ trong wishlist...") },
+                    placeholder = { Text("Tìm chủ đề hoặc ghi chú...") },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier
@@ -163,7 +189,7 @@ fun WishlistScreen(
                 )
             }
 
-            // Segmented Liquid Glass Pill Tabs ("Thích 0" | "Chu trình 0")
+            // Segmented Liquid Glass Pill Tabs ("Thích N" | "Chu trình N")
             LiquidGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -187,10 +213,9 @@ fun WishlistScreen(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
 
             if (filtered.isEmpty()) {
-                // Liquid Glass empty state card
                 LiquidGlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -224,7 +249,7 @@ fun WishlistScreen(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = if (viewingPartner) "Nhắc người ấy lưu sản phẩm họ thích" else "Bấm dấu + để thêm món đồ bạn thích nhé",
+                                    text = if (viewingPartner) "Nhắc người ấy lưu chủ đề & ảnh mong muốn" else "Bấm dấu + để thêm chủ đề, ảnh và ghi chú",
                                     fontSize = 13.sp,
                                     color = palette.textSecondary
                                 )
@@ -247,10 +272,10 @@ fun WishlistScreen(
                                 .fillMaxWidth()
                                 .height(48.dp),
                             shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7B6CCB))
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
                         ) {
                             Text(
-                                text = if (viewingPartner) "Gửi lời nhắc" else "Thêm món đồ mới",
+                                text = if (viewingPartner) "Gửi lời nhắc" else "Thêm mong muốn mới",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
                                 color = Color.White
@@ -259,51 +284,115 @@ fun WishlistScreen(
                     }
                 }
             } else {
+                // Clean row-by-row layout: Photo thumbnail | Chủ đề + Ghi chú | Actions
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                 ) {
                     items(filtered, key = { it.id }) { item ->
-                        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, tintAlpha = 0.78f) {
+                        val imageFullUrl = remember(item.imageUrl) { container.api.mediaUrl(item.imageUrl) }
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 20.dp
+                        ) {
                             Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                IconButton(onClick = {
-                                    scope.launch {
-                                        container.api.toggleWishlistFulfilled(item.id, !item.isFulfilled)
-                                        refresh()
-                                    }
-                                }) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = "Đã mua",
-                                        tint = if (item.isFulfilled) Color(0xFF10B981) else palette.textSecondary.copy(alpha = 0.4f)
+                                // 1. Ảnh mong muốn
+                                if (imageFullUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = imageFullUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(76.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable { previewImageUrl = imageFullUrl }
                                     )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(76.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(palette.accentSoft.copy(alpha = 0.65f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.FavoriteBorder,
+                                            contentDescription = null,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
+
+                                // 2. Chủ đề & Ghi chú
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Text(
                                         text = item.title,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
                                         textDecoration = if (item.isFulfilled) TextDecoration.LineThrough else TextDecoration.None,
-                                        color = palette.textPrimary
+                                        color = palette.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (item.priceText.isNotBlank()) {
-                                        Text(item.priceText, color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    }
                                     if (item.note.isNotBlank()) {
-                                        Text(item.note, color = palette.textSecondary, fontSize = 12.sp)
+                                        Text(
+                                            text = item.note,
+                                            fontSize = 12.5.sp,
+                                            color = palette.textSecondary,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
-                                IconButton(onClick = {
-                                    scope.launch {
-                                        container.api.deleteWishlistItem(item.id)
-                                        refresh()
+
+                                // 3. Hành động
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    IconButton(
+                                        modifier = Modifier.size(34.dp),
+                                        onClick = {
+                                            scope.launch {
+                                                container.api.toggleWishlistFulfilled(item.id, !item.isFulfilled)
+                                                refresh()
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            contentDescription = "Đã thực hiện",
+                                            tint = if (item.isFulfilled) Color(0xFF10B981) else palette.textSecondary.copy(alpha = 0.45f),
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                     }
-                                }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = palette.danger.copy(alpha = 0.75f))
+                                    IconButton(
+                                        modifier = Modifier.size(34.dp),
+                                        onClick = {
+                                            scope.launch {
+                                                container.api.deleteWishlistItem(item.id)
+                                                refresh()
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Xóa",
+                                            tint = palette.danger.copy(alpha = 0.78f),
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -335,49 +424,181 @@ fun WishlistScreen(
         }
     }
 
+    // Add dialog: ONLY Chủ đề, Ảnh mong muốn, Ghi chú
     if (showAddDialog) {
         var title by remember { mutableStateOf("") }
-        var price by remember { mutableStateOf("") }
-        var link by remember { mutableStateOf("") }
         var note by remember { mutableStateOf("") }
+        var selectedUri by remember { mutableStateOf<Uri?>(null) }
+        var saving by remember { mutableStateOf(false) }
+        var errMsg by remember { mutableStateOf<String?>(null) }
+
+        val photoPicker = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri -> if (uri != null) selectedUri = uri }
 
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("Thêm vào Wishlist (${if (selectedTab == 0) "Thích" else "Chu trình"})") },
+            onDismissRequest = { if (!saving) showAddDialog = false },
+            title = { Text("Thêm Wishlist (${if (selectedTab == 0) "Thích" else "Chu trình"})", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Tên món đồ *") }, singleLine = true)
-                    OutlinedTextField(value = price, onValueChange = { price = it }, label = { Text("Giá dự kiến") }, singleLine = true)
-                    OutlinedTextField(value = link, onValueChange = { link = it }, label = { Text("Link sản phẩm (tùy chọn)") }, singleLine = true)
-                    OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Ghi chú (màu, size...)") })
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // 1. Chủ đề
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Chủ đề *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // 2. Ảnh mong muốn
+                    if (selectedUri != null) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            AsyncImage(
+                                model = selectedUri,
+                                contentDescription = "Ảnh đã chọn",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                            )
+                            IconButton(
+                                onClick = { selectedUri = null },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(28.dp)
+                                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Bỏ ảnh", tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Chọn ảnh mong muốn")
+                        }
+                    }
+
+                    // 3. Ghi chú
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text("Ghi chú") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (errMsg != null) {
+                        Text(errMsg!!, color = palette.danger, fontSize = 12.sp)
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = title.isNotBlank(),
+                    enabled = title.isNotBlank() && !saving,
                     onClick = {
                         scope.launch {
-                            container.api.addWishlistItem(
-                                tabType = if (selectedTab == 0) "like" else "cycle",
-                                title = title,
-                                priceText = price,
-                                productUrl = link,
-                                note = note
-                            ).onSuccess {
-                                viewingPartner = false
-                                showAddDialog = false
-                                refresh()
+                            saving = true
+                            errMsg = null
+                            var uploadedKey = ""
+                            if (selectedUri != null) {
+                                val b64 = encodeUriToJpegBase64(context, selectedUri!!, 720)
+                                if (b64 != null) {
+                                    container.api.uploadMediaBase64(b64, "image/jpeg", "wishlist")
+                                        .onSuccess { uploadedKey = it.key }
+                                        .onFailure { errMsg = it.message }
+                                }
                             }
+                            if (errMsg == null) {
+                                container.api.addWishlistItem(
+                                    tabType = if (selectedTab == 0) "like" else "cycle",
+                                    title = title.trim(),
+                                    imageUrl = uploadedKey,
+                                    note = note.trim()
+                                ).onSuccess {
+                                    viewingPartner = false
+                                    showAddDialog = false
+                                    refresh()
+                                }.onFailure { errMsg = it.message }
+                            }
+                            saving = false
                         }
                     }
-                ) { Text("Lưu") }
+                ) {
+                    if (saving) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    } else {
+                        Text("Lưu", fontWeight = FontWeight.Bold)
+                    }
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Hủy") }
+                TextButton(enabled = !saving, onClick = { showAddDialog = false }) { Text("Hủy") }
             }
         )
     }
+
+    // Full-screen image preview when tapping a wishlist row thumbnail
+    previewImageUrl?.let { url ->
+        Dialog(onDismissRequest = { previewImageUrl = null }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.Black)
+                    .clickable { previewImageUrl = null }
+            ) {
+                AsyncImage(
+                    model = url,
+                    contentDescription = "Xem ảnh mong muốn",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().padding(8.dp)
+                )
+            }
+        }
+    }
 }
+
+private suspend fun encodeUriToJpegBase64(context: Context, uri: Uri, maxEdge: Int): String? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val src = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > maxEdge) {
+                        val ratio = maxEdge.toFloat() / longest
+                        decoder.setTargetSize(
+                            (w * ratio).toInt().coerceAtLeast(1),
+                            (h * ratio).toInt().coerceAtLeast(1)
+                        )
+                    }
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            } ?: return@runCatching null
+
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            bitmap.recycle()
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull()
+    }
 
 @Composable
 private fun SegmentTab(
