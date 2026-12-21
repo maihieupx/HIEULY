@@ -5,6 +5,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -13,7 +14,10 @@ import android.hardware.SensorManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
@@ -31,6 +35,25 @@ import java.time.ZoneId
 import java.util.Calendar
 import kotlin.coroutines.resume
 
+data class HourlyBucket(
+    val socialMins: Float = 0f,
+    val videoMins: Float = 0f,
+    val utilityMins: Float = 0f,
+    val otherMins: Float = 0f,
+) {
+    val totalMins: Float get() = socialMins + videoMins + utilityMins + otherMins
+}
+
+data class DetailedScreenTime(
+    val totalMinutes: Int = 0,
+    val topApps: List<AppUsageEntry> = emptyList(),
+    val hourlyBuckets: List<HourlyBucket> = List(24) { HourlyBucket() },
+    val socialMinutes: Int = 0,
+    val videoMinutes: Int = 0,
+    val utilityMinutes: Int = 0,
+    val otherMinutes: Int = 0,
+)
+
 data class LocalWellnessSnapshot(
     val screenTimeMinutes: Int,
     val topApps: List<AppUsageEntry>,
@@ -38,6 +61,7 @@ data class LocalWellnessSnapshot(
     val sleepMinutes: Int,
     val healthSource: String,
     val healthPermissionGranted: Boolean,
+    val detailedScreenTime: DetailedScreenTime = DetailedScreenTime(),
 )
 
 object WellnessSyncHelper {
@@ -53,14 +77,74 @@ object WellnessSyncHelper {
         "com.android.launcher3",
         "com.oplus.launcher",
         "com.oppo.launcher",
+        "com.oneplus.launcher",
         "com.sec.android.app.launcher",
         "com.google.android.apps.nexuslauncher",
+        "com.miui.home",
+        "com.huawei.android.launcher",
         "com.coloros.safecenter",
         "com.oplus.safecenter",
         "com.android.settings",
         "com.google.android.permissioncontroller",
         "com.android.permissioncontroller",
+        "com.oplus.gesture",
+        "com.android.incallui",
     )
+
+    private val appIconCache = mutableMapOf<String, ImageBitmap>()
+
+    fun getAppIconBitmap(context: Context, packageName: String): ImageBitmap? {
+        if (packageName.isBlank()) return null
+        appIconCache[packageName]?.let { return it }
+        return runCatching {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            val bmp = drawable.toBitmap(width = 96, height = 96).asImageBitmap()
+            appIconCache[packageName] = bmp
+            bmp
+        }.getOrNull()
+    }
+
+    private fun getHomeLauncherPackages(context: Context): Set<String> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val matches = runCatching {
+            context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }.getOrDefault(emptyList())
+        return matches.mapNotNull { it.activityInfo?.packageName }.toSet()
+    }
+
+    private fun isIgnoredPackage(pkg: String, selfPkg: String, homePkgs: Set<String>, label: String?): Boolean {
+        if (pkg == selfPkg) return true
+        if (pkg in IGNORED_PACKAGES || pkg in homePkgs) return true
+        val lowerPkg = pkg.lowercase()
+        if (lowerPkg.contains("launcher") || lowerPkg.contains("systemui") || lowerPkg.contains(".home")) return true
+        val lowerLbl = (label ?: "").lowercase()
+        if (lowerLbl.contains("màn hình chính") || lowerLbl == "system ui" || lowerLbl == "launcher") return true
+        return false
+    }
+
+    private fun classifyAppCategory(pkg: String, appInfo: ApplicationInfo?): String {
+        val p = pkg.lowercase()
+        return when {
+            p.contains("messenger") || p.contains("facebook") || p.contains("orca") ||
+                p.contains("tiktok") || p.contains("instagram") || p.contains("zalo") ||
+                p.contains("telegram") || p.contains("whatsapp") || p.contains("discord") ||
+                p.contains("threads") || p.contains("twitter") || p.contains("x.android") ||
+                p.contains("snapchat") || p.contains("line") -> "social"
+            p.contains("youtube") || p.contains("netflix") || p.contains("spotify") ||
+                p.contains("music") || p.contains("video") || p.contains("twitch") -> "video"
+            p.contains("chrome") || p.contains("gmail") || p.contains("docs") ||
+                p.contains("office") || p.contains("calendar") || p.contains("notes") ||
+                p.contains("calculator") || p.contains("maps") || p.contains("antigravity") ||
+                p.contains("vscode") || p.contains("drive") -> "utility"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && appInfo != null -> when (appInfo.category) {
+                ApplicationInfo.CATEGORY_SOCIAL -> "social"
+                ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_GAME -> "video"
+                ApplicationInfo.CATEGORY_PRODUCTIVITY, ApplicationInfo.CATEGORY_MAPS -> "utility"
+                else -> "other"
+            }
+            else -> "other"
+        }
+    }
 
     fun hasUsageAccess(context: Context): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
@@ -82,18 +166,14 @@ object WellnessSyncHelper {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun isHealthConnectAvailable(context: Context): Boolean {
-        return runCatching {
-            HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
-        }.getOrDefault(false)
-    }
+    fun isHealthConnectAvailable(context: Context): Boolean =
+        runCatching { HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE }.getOrDefault(false)
 
     suspend fun hasHealthConnectPermissions(context: Context): Boolean {
         if (!isHealthConnectAvailable(context)) return false
         return runCatching {
             val client = HealthConnectClient.getOrCreate(context)
-            val granted = client.permissionController.getGrantedPermissions()
-            granted.containsAll(HEALTH_PERMISSIONS)
+            client.permissionController.getGrantedPermissions().containsAll(HEALTH_PERMISSIONS)
         }.getOrDefault(false)
     }
 
@@ -131,103 +211,132 @@ object WellnessSyncHelper {
     }
 
     /**
-     * Tính chính xác Thời gian sử dụng màn hình hôm nay (00:00 -> hiện tại) bằng UsageEvents
-     * (khớp Digital Wellbeing trên OPPO ColorOS & Samsung One UI thay vì bucket 24h trượt).
+     * Tính chính xác Thời gian sử dụng màn hình hôm nay (00:00 -> hiện tại) bằng UsageEvents,
+     * chia từng giờ (24 cột) & phân loại danh mục, tự động loại bỏ hoàn toàn Màn hình chính / Launcher.
      */
-    fun readTodayScreenTime(context: Context): Pair<Int, List<AppUsageEntry>> {
-        if (!hasUsageAccess(context)) return 0 to emptyList()
-        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return 0 to emptyList()
+    fun readDetailedScreenTimeToday(context: Context): DetailedScreenTime {
+        if (!hasUsageAccess(context)) return DetailedScreenTime()
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return DetailedScreenTime()
+        val pm = context.packageManager
+        val homePkgs = getHomeLauncherPackages(context)
+
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        val start = cal.timeInMillis
-        val end = System.currentTimeMillis()
-        if (end <= start) return 0 to emptyList()
+        val startOfDay = cal.timeInMillis
+        val now = System.currentTimeMillis()
+        if (now <= startOfDay) return DetailedScreenTime()
+
+        val labelCache = mutableMapOf<String, String>()
+        val infoCache = mutableMapOf<String, ApplicationInfo?>()
+        fun resolveInfo(pkg: String): Pair<String, ApplicationInfo?> {
+            val info = infoCache.getOrPut(pkg) {
+                runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
+            }
+            val label = labelCache.getOrPut(pkg) {
+                runCatching { if (info != null) pm.getApplicationLabel(info).toString() else pkg.substringAfterLast('.') }
+                    .getOrDefault(pkg.substringAfterLast('.'))
+            }
+            return label to info
+        }
 
         val perAppMs = mutableMapOf<String, Long>()
+        val hourlySocial = FloatArray(24)
+        val hourlyVideo = FloatArray(24)
+        val hourlyUtility = FloatArray(24)
+        val hourlyOther = FloatArray(24)
         val activeStartMs = mutableMapOf<String, Long>()
 
-        val events = runCatching { usm.queryEvents(start, end) }.getOrNull()
-        if (events != null) {
-            val event = UsageEvents.Event()
-            while (events.hasNextEvent()) {
-                events.getNextEvent(event)
-                val pkg = event.packageName ?: continue
-                if (pkg == context.packageName || pkg in IGNORED_PACKAGES) continue
+        fun addSession(pkg: String, sMs: Long, eMs: Long) {
+            if (eMs <= sMs) return
+            val clampedEnd = minOf(eMs, sMs + 4 * 3600_000L, now)
+            val start = maxOf(sMs, startOfDay)
+            if (clampedEnd <= start) return
+            val (label, info) = resolveInfo(pkg)
+            if (isIgnoredPackage(pkg, context.packageName, homePkgs, label)) return
 
-                when (event.eventType) {
+            perAppMs[pkg] = (perAppMs[pkg] ?: 0L) + (clampedEnd - start)
+            val cat = classifyAppCategory(pkg, info)
+
+            // Split duration cleanly across hourly buckets [0..23]
+            var cursor = start
+            while (cursor < clampedEnd) {
+                val hourIdx = (((cursor - startOfDay) / 3600_000L).toInt()).coerceIn(0, 23)
+                val hourEnd = startOfDay + (hourIdx + 1) * 3600_000L
+                val segEnd = minOf(clampedEnd, hourEnd)
+                val mins = (segEnd - cursor) / 60_000f
+                when (cat) {
+                    "social" -> hourlySocial[hourIdx] += mins
+                    "video" -> hourlyVideo[hourIdx] += mins
+                    "utility" -> hourlyUtility[hourIdx] += mins
+                    else -> hourlyOther[hourIdx] += mins
+                }
+                cursor = segEnd
+            }
+        }
+
+        val events = runCatching { usm.queryEvents(startOfDay, now) }.getOrNull()
+        if (events != null) {
+            val ev = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                val pkg = ev.packageName ?: continue
+                when (ev.eventType) {
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
-                        if (!activeStartMs.containsKey(pkg)) {
-                            activeStartMs[pkg] = event.timeStamp
-                        }
+                        if (!activeStartMs.containsKey(pkg)) activeStartMs[pkg] = ev.timeStamp
                     }
                     UsageEvents.Event.ACTIVITY_PAUSED,
                     UsageEvents.Event.ACTIVITY_STOPPED -> {
-                        val started = activeStartMs.remove(pkg)
-                        if (started != null && event.timeStamp > started) {
-                            val delta = (event.timeStamp - started).coerceAtMost(4 * 3600_000L)
-                            perAppMs[pkg] = (perAppMs[pkg] ?: 0L) + delta
-                        }
+                        val st = activeStartMs.remove(pkg)
+                        if (st != null) addSession(pkg, st, ev.timeStamp)
                     }
                     UsageEvents.Event.SCREEN_NON_INTERACTIVE,
                     UsageEvents.Event.KEYGUARD_SHOWN -> {
-                        // Close any active app session when screen turns off / locks
-                        activeStartMs.forEach { (openPkg, started) ->
-                            if (event.timeStamp > started) {
-                                val delta = (event.timeStamp - started).coerceAtMost(4 * 3600_000L)
-                                perAppMs[openPkg] = (perAppMs[openPkg] ?: 0L) + delta
-                            }
-                        }
+                        activeStartMs.forEach { (openPkg, st) -> addSession(openPkg, st, ev.timeStamp) }
                         activeStartMs.clear()
                     }
                 }
             }
-            // Close apps still open right now
-            activeStartMs.forEach { (openPkg, started) ->
-                if (end > started) {
-                    val delta = (end - started).coerceAtMost(2 * 3600_000L)
-                    perAppMs[openPkg] = (perAppMs[openPkg] ?: 0L) + delta
-                }
-            }
+            activeStartMs.forEach { (openPkg, st) -> addSession(openPkg, st, now) }
         }
 
-        // Only fallback to queryUsageStats if queryEvents gave nothing
-        if (perAppMs.isEmpty()) {
-            val stats = runCatching { usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end) }.getOrNull().orEmpty()
-            stats.forEach { s ->
-                val pkg = s.packageName ?: return@forEach
-                if (pkg != context.packageName && pkg !in IGNORED_PACKAGES && s.totalTimeInForeground >= 60_000L) {
-                    perAppMs[pkg] = maxOf(perAppMs[pkg] ?: 0L, s.totalTimeInForeground)
-                }
-            }
-        }
-
-        val pm = context.packageManager
         val filtered = perAppMs.filter { (_, ms) -> ms >= 30_000L }
         val totalMins = (filtered.values.sum() / 60_000L).toInt().coerceIn(0, 1440)
         val topApps = filtered.entries
             .sortedByDescending { it.value }
-            .take(10)
+            .take(12)
             .map { (pkg, ms) ->
-                val label = runCatching {
-                    val info = pm.getApplicationInfo(pkg, 0)
-                    pm.getApplicationLabel(info).toString()
-                }.getOrDefault(pkg.substringAfterLast('.'))
+                val (label, _) = resolveInfo(pkg)
                 AppUsageEntry(
                     appName = label,
                     packageName = pkg,
                     minutes = (ms / 60_000L).toInt().coerceAtLeast(1)
                 )
             }
-        return totalMins to topApps
+
+        val buckets = (0..23).map { h ->
+            HourlyBucket(
+                socialMins = hourlySocial[h].coerceAtMost(60f),
+                videoMins = hourlyVideo[h].coerceAtMost(60f),
+                utilityMins = hourlyUtility[h].coerceAtMost(60f),
+                otherMins = hourlyOther[h].coerceAtMost(60f),
+            )
+        }
+
+        return DetailedScreenTime(
+            totalMinutes = totalMins,
+            topApps = topApps,
+            hourlyBuckets = buckets,
+            socialMinutes = hourlySocial.sum().toInt(),
+            videoMinutes = hourlyVideo.sum().toInt(),
+            utilityMinutes = hourlyUtility.sum().toInt(),
+            otherMinutes = hourlyOther.sum().toInt(),
+        )
     }
 
-    /**
-     * Đọc thật số bước chân hôm nay và giấc ngủ đêm qua từ Health Connect (gồm cả OPPO Health & Samsung Health).
-     */
     suspend fun readHealthConnectData(context: Context): Pair<Int, Int> {
         if (!hasHealthConnectPermissions(context)) return 0 to 0
         return runCatching {
@@ -237,7 +346,6 @@ object WellnessSyncHelper {
             val startOfDay = today.atStartOfDay(zone).toInstant()
             val now = Instant.now()
 
-            // Today's steps
             val stepsAgg = client.aggregate(
                 AggregateRequest(
                     metrics = setOf(StepsRecord.COUNT_TOTAL),
@@ -246,7 +354,6 @@ object WellnessSyncHelper {
             )
             val steps = (stepsAgg[StepsRecord.COUNT_TOTAL] ?: 0L).toInt().coerceAtLeast(0)
 
-            // Last night's sleep (yesterday 18:00 -> now)
             val sleepStart = today.minusDays(1).atTime(18, 0).atZone(zone).toInstant()
             val sleepResp = client.readRecords(
                 ReadRecordsRequest(
@@ -293,18 +400,19 @@ object WellnessSyncHelper {
     }
 
     suspend fun collectTodaySnapshot(context: Context): LocalWellnessSnapshot {
-        val (mins, apps) = readTodayScreenTime(context)
+        val detailed = readDetailedScreenTimeToday(context)
         val hcGranted = hasHealthConnectPermissions(context)
         val (hcSteps, hcSleep) = if (hcGranted) readHealthConnectData(context) else (0 to 0)
         val steps = if (hcSteps > 0) hcSteps else readHardwareStepsSnapshot(context)
         val source = detectHealthAppLabel(context)
         return LocalWellnessSnapshot(
-            screenTimeMinutes = mins,
-            topApps = apps,
+            screenTimeMinutes = detailed.totalMinutes,
+            topApps = detailed.topApps,
             steps = steps,
             sleepMinutes = hcSleep,
             healthSource = source,
-            healthPermissionGranted = hcGranted
+            healthPermissionGranted = hcGranted,
+            detailedScreenTime = detailed,
         )
     }
 }

@@ -8,7 +8,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,14 +31,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
@@ -53,8 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,14 +86,30 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val CatBlue = Color(0xFF2196F3)
+private val CatPurple = Color(0xFFA855F7)
+private val CatOrange = Color(0xFFF97316)
+private val CatGrey = Color(0xFF94A3B8)
+
 private enum class WellnessTab(val title: String) {
     OVERVIEW("Sức khỏe & Dùng máy"),
-    SCREEN_TIME("Thời gian dùng màn hình"),
+    SCREEN_TIME("Thời gian sử dụng màn hình"),
     STEPS("Số bước chân hôm nay"),
     SLEEP("Giấc ngủ đêm qua"),
 }
 
-private fun fmtMinutes(mins: Int): String {
+private fun fmtMinutesLong(mins: Int): String {
+    if (mins <= 0) return "0 phút"
+    val h = mins / 60
+    val m = mins % 60
+    return when {
+        h > 0 && m > 0 -> "$h giờ $m phút"
+        h > 0 -> "$h giờ"
+        else -> "$m phút"
+    }
+}
+
+private fun fmtMinutesShort(mins: Int): String {
     if (mins <= 0) return "0p"
     val h = mins / 60
     val m = mins % 60
@@ -110,9 +134,11 @@ fun WellnessScreen(
     var activeTab by remember { mutableStateOf(WellnessTab.OVERVIEW) }
     var mine by remember { mutableStateOf(WellnessStats()) }
     var partner by remember { mutableStateOf(WellnessStats()) }
+    var localDetailed by remember { mutableStateOf(DetailedScreenTime()) }
     var syncing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var showManualDialog by remember { mutableStateOf(false) }
+    var showUsagePrompt by remember { mutableStateOf(false) }
 
     var hasUsage by remember { mutableStateOf(WellnessSyncHelper.hasUsageAccess(context)) }
     var hasActivity by remember { mutableStateOf(WellnessSyncHelper.hasActivityPermission(context)) }
@@ -139,6 +165,7 @@ fun WellnessScreen(
         scope.launch {
             syncing = true
             val snap = WellnessSyncHelper.collectTodaySnapshot(context)
+            localDetailed = snap.detailedScreenTime
             hasHealthConnect = snap.healthPermissionGranted
             val stepsToSend = overrideSteps ?: if (snap.steps > 0) snap.steps else mine.steps
             val sleepToSend = overrideSleepMins ?: if (snap.sleepMinutes > 0) snap.sleepMinutes else mine.sleepMinutes
@@ -158,7 +185,6 @@ fun WellnessScreen(
         }
     }
 
-    // REAL Android Health Connect permission launcher (aggregates OPPO Health & Samsung Health!)
     val hcPermissionLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) { granted ->
@@ -196,7 +222,11 @@ fun WellnessScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                val prevUsage = hasUsage
                 refreshPermFlags()
+                if (!prevUsage && WellnessSyncHelper.hasUsageAccess(context)) {
+                    syncNow()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -206,8 +236,10 @@ fun WellnessScreen(
     LaunchedEffect(Unit) {
         refreshPermFlags()
         loadRemote()
-        if (WellnessSyncHelper.hasUsageAccess(context) || WellnessSyncHelper.hasActivityPermission(context)) {
+        if (WellnessSyncHelper.hasUsageAccess(context)) {
             syncNow()
+        } else {
+            showUsagePrompt = true
         }
     }
     LaunchedEffect(Unit) {
@@ -239,6 +271,9 @@ fun WellnessScreen(
                     modifier = Modifier
                         .size(22.dp)
                         .clip(CircleShape)
+                        .clickable {
+                            if (!hasUsage) showUsagePrompt = true else syncNow()
+                        }
                 )
             }
         )
@@ -254,18 +289,20 @@ fun WellnessScreen(
             ) {
                 when (tab) {
                     WellnessTab.OVERVIEW -> {
-                        // 3 BIG tappable Liquid Glass cards!
                         BigWellnessCard(
                             icon = Icons.Rounded.PhoneAndroid,
                             accent = Color(0xFF8B5CF6),
                             title = "Thời gian sử dụng màn hình",
-                            myValue = fmtMinutes(mine.screenTimeMinutes),
-                            myProgress = (mine.screenTimeMinutes / 480f).coerceIn(0f, 1f),
+                            myValue = fmtMinutesShort(if (localDetailed.totalMinutes > 0) localDetailed.totalMinutes else mine.screenTimeMinutes),
+                            myProgress = ((if (localDetailed.totalMinutes > 0) localDetailed.totalMinutes else mine.screenTimeMinutes) / 480f).coerceIn(0f, 1f),
                             partnerName = partnerName,
-                            partnerValue = fmtMinutes(partner.screenTimeMinutes),
+                            partnerValue = fmtMinutesShort(partner.screenTimeMinutes),
                             partnerProgress = (partner.screenTimeMinutes / 480f).coerceIn(0f, 1f),
-                            subtitle = if (hasUsage) "Tính chính xác hôm nay • Chạm xem chi tiết ứng dụng" else "Cần cấp quyền Usage Access để đồng bộ",
-                            onClick = { activeTab = WellnessTab.SCREEN_TIME }
+                            subtitle = if (hasUsage) "Đã bỏ màn hình chính • Chạm xem biểu đồ & ứng dụng" else "Nhấn để liên kết & cấp quyền Usage Access",
+                            onClick = {
+                                if (!hasUsage) showUsagePrompt = true
+                                activeTab = WellnessTab.SCREEN_TIME
+                            }
                         )
 
                         BigWellnessCard(
@@ -285,16 +322,15 @@ fun WellnessScreen(
                             icon = Icons.Rounded.NightlightRound,
                             accent = Color(0xFF6366F1),
                             title = "Giấc ngủ đêm qua",
-                            myValue = fmtMinutes(mine.sleepMinutes),
+                            myValue = fmtMinutesShort(mine.sleepMinutes),
                             myProgress = (mine.sleepMinutes / 480f).coerceIn(0f, 1f),
                             partnerName = partnerName,
-                            partnerValue = fmtMinutes(partner.sleepMinutes),
+                            partnerValue = fmtMinutesShort(partner.sleepMinutes),
                             partnerProgress = (partner.sleepMinutes / 480f).coerceIn(0f, 1f),
                             subtitle = "Khuyến nghị 8 giờ • Liên kết $healthLabel",
                             onClick = { activeTab = WellnessTab.SLEEP }
                         )
 
-                        // Quick Sync & Permission Card
                         LiquidGlassCard(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                             cornerRadius = 22.dp
@@ -304,8 +340,8 @@ fun WellnessScreen(
                                     OutlinedButton(
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(14.dp),
-                                        onClick = { WellnessSyncHelper.openUsageAccessSettings(context) }
-                                    ) { Text(if (hasUsage) "TG dùng ✓" else "Quyền TG dùng", fontSize = 11.5.sp, maxLines = 1, softWrap = false) }
+                                        onClick = { showUsagePrompt = true }
+                                    ) { Text(if (hasUsage) "Usage Access ✓" else "Quyền TG dùng", fontSize = 11.5.sp, maxLines = 1, softWrap = false) }
                                     OutlinedButton(
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(14.dp),
@@ -325,7 +361,7 @@ fun WellnessScreen(
                                     shape = RoundedCornerShape(16.dp),
                                     enabled = !syncing,
                                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                                    onClick = { syncNow() }
+                                    onClick = { if (!hasUsage) showUsagePrompt = true else syncNow() }
                                 ) {
                                     Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -339,29 +375,41 @@ fun WellnessScreen(
                     }
 
                     WellnessTab.SCREEN_TIME -> {
-                        DetailComparisonBanner(
-                            myLabel = "Bạn hôm nay",
-                            myBig = fmtMinutes(mine.screenTimeMinutes),
-                            partnerLabel = partnerName,
-                            partnerBig = fmtMinutes(partner.screenTimeMinutes),
-                            accent = Color(0xFF8B5CF6)
-                        )
-                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp),
-                                onClick = { WellnessSyncHelper.openUsageAccessSettings(context) }
-                            ) { Text(if (hasUsage) "Đã cấp quyền ✓" else "Cấp quyền TG dùng", fontSize = 12.sp, maxLines = 1) }
-                            Button(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp),
-                                enabled = !syncing,
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                                onClick = { syncNow() }
-                            ) { Text(if (syncing) "Đang đọc..." else "Cập nhật ngay", fontSize = 12.sp, maxLines = 1) }
+                        if (!hasUsage) {
+                            LiquidGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Cần liên kết quyền Usage Access", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.textPrimary)
+                                    Text(
+                                        "Để hiển thị chính xác thời gian sử dụng và biểu tượng từng ứng dụng hôm nay (không tính màn hình chính), hãy cho phép HIEULY đọc Dữ liệu sử dụng.",
+                                        fontSize = 12.5.sp,
+                                        color = palette.textSecondary
+                                    )
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                                        onClick = { WellnessSyncHelper.openUsageAccessSettings(context) }
+                                    ) { Text("Cấp quyền Usage Access ngay", fontWeight = FontWeight.Bold) }
+                                }
+                            }
                         }
-                        WellnessAppsCard("Ứng dụng bạn dùng nhiều hôm nay", mine)
-                        WellnessAppsCard("Ứng dụng $partnerName dùng nhiều hôm nay", partner)
+
+                        // ColorOS Digital Wellbeing–style 24-hour Stacked Bar Chart Card!
+                        DigitalWellbeingChartCard(detailed = localDetailed, fallbackTotalMins = mine.screenTimeMinutes)
+
+                        // App Breakdown Card with REAL launcher icons & display names!
+                        val myApps = if (localDetailed.topApps.isNotEmpty()) localDetailed.topApps else mine.topApps
+                        DigitalWellbeingAppListCard(
+                            header = "Chi tiết ứng dụng của bạn",
+                            apps = myApps,
+                            emptyHint = "Chưa có dữ liệu ứng dụng. Hãy cấp quyền Usage Access và nhấn Đồng bộ."
+                        )
+
+                        DigitalWellbeingAppListCard(
+                            header = "Chi tiết ứng dụng của $partnerName (${fmtMinutesLong(partner.screenTimeMinutes)})",
+                            apps = partner.topApps,
+                            emptyHint = "$partnerName chưa đồng bộ thời gian sử dụng hôm nay."
+                        )
                     }
 
                     WellnessTab.STEPS -> {
@@ -410,9 +458,9 @@ fun WellnessScreen(
                         }
                         DetailComparisonBanner(
                             myLabel = "Bạn • $myQuality",
-                            myBig = fmtMinutes(mine.sleepMinutes),
+                            myBig = fmtMinutesShort(mine.sleepMinutes),
                             partnerLabel = partnerName,
-                            partnerBig = fmtMinutes(partner.sleepMinutes),
+                            partnerBig = fmtMinutesShort(partner.sleepMinutes),
                             accent = Color(0xFF6366F1)
                         )
                         LiquidGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
@@ -442,6 +490,29 @@ fun WellnessScreen(
                 }
             }
         }
+    }
+
+    // Friendly Permission Explanation Dialog (Usage Access)
+    if (showUsagePrompt) {
+        AlertDialog(
+            onDismissRequest = { showUsagePrompt = false },
+            title = { Text("Cho phép đọc dữ liệu sử dụng?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "HIEULY cần quyền Truy cập dữ liệu sử dụng (Usage Access) để đọc chính xác thời gian mở từng ứng dụng hôm nay (không tính màn hình chính) và chia sẻ với người yêu của bạn.\n\nBạn chỉ cần bật công tắc cho HIEULY ở màn hình Cài đặt kế tiếp.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showUsagePrompt = false
+                    WellnessSyncHelper.openUsageAccessSettings(context)
+                }) { Text("Mở Cài đặt & cấp quyền") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUsagePrompt = false }) { Text("Để sau") }
+            }
+        )
     }
 
     if (showManualDialog) {
@@ -480,6 +551,184 @@ fun WellnessScreen(
             },
             dismissButton = { TextButton(onClick = { showManualDialog = false }) { Text("Hủy") } }
         )
+    }
+}
+
+@Composable
+private fun DigitalWellbeingChartCard(detailed: DetailedScreenTime, fallbackTotalMins: Int) {
+    val palette = LocalHlyPalette.current
+    val totalMins = if (detailed.totalMinutes > 0) detailed.totalMinutes else fallbackTotalMins
+    val trackBg = if (palette.isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f)
+
+    LiquidGlassCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        cornerRadius = 26.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Hôm nay", fontSize = 13.sp, color = palette.textSecondary, fontWeight = FontWeight.Medium)
+            Text(fmtMinutesLong(totalMins), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
+
+            Row(modifier = Modifier.fillMaxWidth().height(150.dp), verticalAlignment = Alignment.Bottom) {
+                Canvas(modifier = Modifier.weight(1f).height(145.dp)) {
+                    val barCount = 24
+                    val slotW = size.width / barCount
+                    val barW = slotW * 0.62f
+                    val h = size.height
+                    for (i in 0 until barCount) {
+                        val x = i * slotW + (slotW - barW) * 0.5f
+                        drawRoundRect(
+                            color = trackBg,
+                            topLeft = Offset(x, 0f),
+                            size = Size(barW, h),
+                            cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f)
+                        )
+                        val b = detailed.hourlyBuckets.getOrNull(i) ?: continue
+                        if (b.totalMins <= 0.1f) continue
+
+                        var yBottom = h
+                        listOf(
+                            b.utilityMins to CatBlue,
+                            b.socialMins to CatPurple,
+                            b.videoMins to CatOrange,
+                            b.otherMins to CatGrey,
+                        ).forEach { (mins, color) ->
+                            if (mins > 0.1f) {
+                                val segH = ((mins / 60f).coerceIn(0f, 1f) * h).coerceAtLeast(3f)
+                                val top = (yBottom - segH).coerceAtLeast(0f)
+                                drawRoundRect(
+                                    color = color,
+                                    topLeft = Offset(x, top),
+                                    size = Size(barW, yBottom - top),
+                                    cornerRadius = CornerRadius(barW * 0.45f, barW * 0.45f)
+                                )
+                                yBottom = top
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(
+                    modifier = Modifier.height(145.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text("60 phút", fontSize = 10.sp, color = palette.textSecondary)
+                    Text("30 phút", fontSize = 10.sp, color = palette.textSecondary)
+                    Text("0 phút", fontSize = 10.sp, color = palette.textSecondary)
+                }
+            }
+
+            // X-axis labels
+            Row(modifier = Modifier.fillMaxWidth().padding(end = 44.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf("0:00", "6:00", "12:00", "18:00", "24:00").forEach { lbl ->
+                    Text(lbl, fontSize = 10.sp, color = palette.textSecondary)
+                }
+            }
+
+            // 2x2 Category Legend (matches screenshot!)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CategoryStatItem("Tiện ích / Khác", detailed.utilityMinutes, CatBlue)
+                    CategoryStatItem("Giải trí / Video", detailed.videoMinutes, CatOrange)
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CategoryStatItem("Xã hội", detailed.socialMinutes, CatPurple)
+                    CategoryStatItem("Chưa phân loại", detailed.otherMinutes, CatGrey)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryStatItem(label: String, mins: Int, color: Color) {
+    val palette = LocalHlyPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
+        Text(fmtMinutesLong(mins), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun DigitalWellbeingAppListCard(
+    header: String,
+    apps: List<com.vn.hieuly.core.model.AppUsageEntry>,
+    emptyHint: String,
+) {
+    val context = LocalContext.current
+    val palette = LocalHlyPalette.current
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(header, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
+            Text("Ứng dụng", fontSize = 12.sp, color = palette.textSecondary)
+        }
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp) {
+            if (apps.isEmpty()) {
+                Text(emptyHint, fontSize = 12.5.sp, color = palette.textSecondary, modifier = Modifier.padding(16.dp))
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    apps.forEachIndexed { idx, app ->
+                        val iconBmp = remember(app.packageName) {
+                            WellnessSyncHelper.getAppIconBitmap(context, app.packageName)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            if (iconBmp != null) {
+                                Image(
+                                    bitmap = iconBmp,
+                                    contentDescription = app.appName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(palette.accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Apps, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = app.appName.ifBlank { app.packageName },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = fmtMinutesLong(app.minutes),
+                                    fontSize = 12.5.sp,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textSecondary.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+                        }
+                        if (idx < apps.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 74.dp, end = 16.dp),
+                                thickness = 0.6.dp,
+                                color = palette.stroke.copy(alpha = 0.55f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -572,37 +821,6 @@ private fun DetailComparisonBanner(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(partnerLabel, fontSize = 11.sp, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(partnerBig, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFEC4899), maxLines = 1, softWrap = false)
-            }
-        }
-    }
-}
-
-@Composable
-private fun WellnessAppsCard(title: String, stats: WellnessStats) {
-    val palette = LocalHlyPalette.current
-    val maxMins = (stats.topApps.maxOfOrNull { it.minutes } ?: 1).coerceAtLeast(1)
-    LiquidGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = palette.textPrimary)
-            if (stats.topApps.isEmpty()) {
-                Text("Chưa có dữ liệu ứng dụng hôm nay. Hãy cấp quyền Usage Access và nhấn Cập nhật ngay.", fontSize = 12.sp, color = palette.textSecondary)
-            } else {
-                stats.topApps.forEach { app ->
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(app.appName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                            Text(fmtMinutes(app.minutes), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.accent, maxLines = 1, softWrap = false)
-                        }
-                        LinearProgressIndicator(
-                            progress = { (app.minutes.toFloat() / maxMins.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)),
-                            color = palette.accent,
-                            trackColor = palette.accent.copy(alpha = 0.14f),
-                            gapSize = 0.dp,
-                            drawStopIndicator = {}
-                        )
-                    }
-                }
             }
         }
     }
