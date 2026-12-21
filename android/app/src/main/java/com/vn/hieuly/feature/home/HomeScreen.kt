@@ -83,7 +83,10 @@ fun HomeScreen(
         runCatching { LocalDate.parse(couple.loveStartDate.take(10)) }.getOrElse { LocalDate.now() }
     }
     val today = LocalDate.now()
-    val totalDays = remember(startDate, today) { ChronoUnit.DAYS.between(startDate, today).coerceAtLeast(0) }
+    // Count inclusively: the love start date itself is Day 1 (e.g. 2026-08-05 -> 2026-12-21 = 139 days)
+    val totalDays = remember(startDate, today) {
+        if (today.isBefore(startDate)) 0L else ChronoUnit.DAYS.between(startDate, today) + 1L
+    }
     val period = remember(startDate, today) { Period.between(startDate, today) }
     val nextMilestone = remember(totalDays) {
         listOf(100L, 200L, 300L, 365L, 500L, 730L, 1000L, 1095L, 1500L, 2000L).firstOrNull { it > totalDays }

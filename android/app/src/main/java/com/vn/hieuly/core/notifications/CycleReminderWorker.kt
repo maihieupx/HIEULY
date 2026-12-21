@@ -52,7 +52,8 @@ class CycleReminderWorker(
         if (couple != null) {
             val start = runCatching { LocalDate.parse(couple.loveStartDate.take(10)) }.getOrNull()
             if (start != null) {
-                val days = ChronoUnit.DAYS.between(start, LocalDate.now())
+                val today = LocalDate.now()
+                val days = if (today.isBefore(start)) 0L else ChronoUnit.DAYS.between(start, today) + 1L
                 if (days > 0 && (days % 100L == 0L || days % 365L == 0L)) {
                     HieulyNotificationManager.showReminderNotification(
                         applicationContext,

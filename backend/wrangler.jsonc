@@ -13,9 +13,9 @@
     "ALLOW_DEMO_AUTH": "true",
     "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com",
     "GITHUB_REPO": "maihieupx/HIEULY",
-    "LATEST_VERSION": "1.0.6",
-    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.6/HIEULY-v1.0.6-release.apk",
-    "LATEST_RELEASE_NOTES": "Sửa triệt để lỗi mất hình nền (cập nhật backdrop khi ảnh giải mã xong + fallback file), sửa thông báo chat (bỏ group ẩn banner, chống ngắt WebSocket, thêm heartbeat 25s), tối ưu GPU & thêm retry tải ảnh."
+    "LATEST_VERSION": "1.0.7",
+    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.7/HIEULY-v1.0.7-release.apk",
+    "LATEST_RELEASE_NOTES": "Sửa bộ đếm ngày yêu tính cả ngày bắt đầu là Ngày 1 (05/08/2026 → 21/12/2026 = 139 ngày) ở cả Trang chủ và thông báo cột mốc."
   },
   "d1_databases": [
     {
