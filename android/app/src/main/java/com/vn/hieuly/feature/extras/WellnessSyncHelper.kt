@@ -312,6 +312,9 @@ object WellnessSyncHelper {
                 events.getNextEvent(ev)
                 val pkg = ev.packageName ?: continue
                 val cls = ev.className ?: ""
+                // Key strictly by package + className so a short-lived trampoline Activity
+                // (e.g. Messenger SecureIntentHandlerActivity) firing ACTIVITY_STOPPED
+                // can NEVER kill MainActivity's running timer!
                 val key = "$pkg|$cls"
                 when (ev.eventType) {
                     UsageEvents.Event.SCREEN_INTERACTIVE -> {
@@ -335,13 +338,6 @@ object WellnessSyncHelper {
                         val st = activeActivities.remove(key)
                         if (st != null) {
                             recordInterval(pkg, st, ev.timeStamp)
-                        } else {
-                            // Fallback if className was empty on pause
-                            val fallbackKey = activeActivities.keys.firstOrNull { it.startsWith("$pkg|") }
-                            if (fallbackKey != null) {
-                                val fSt = activeActivities.remove(fallbackKey)
-                                if (fSt != null) recordInterval(pkg, fSt, ev.timeStamp)
-                            }
                         }
                     }
                 }
@@ -400,24 +396,8 @@ object WellnessSyncHelper {
             perAppMs[pkg] = pkgTotal
         }
 
-        // Reconcile against Digital Wellbeing aggregate bucket if it reports slightly higher (never drops!)
-        val bucketStats = runCatching {
-            usm.queryAndAggregateUsageStats(startOfDay, endOfDay)
-        }.getOrNull()
-        bucketStats?.forEach { (pkg, stat) ->
-            val (label, _) = resolveInfo(pkg)
-            if (isIgnoredPackage(pkg, context.packageName, homePkgs, launchablePkgs, label)) return@forEach
-            val bucketMs = stat.totalTimeInForeground
-            val evtMs = perAppMs[pkg] ?: 0L
-            // Only use bucket when strictly matching this day's range and within reasonable bounds
-            if (bucketMs > evtMs && bucketMs <= (endOfDay - startOfDay)) {
-                val extraMins = (bucketMs - evtMs) / 60_000L
-                if (extraMins in 1L..240L && daysAgo == 0) {
-                    perAppMs[pkg] = bucketMs
-                }
-            }
-        }
-
+        // ColorOS In-memory daily stats rolls over at arbitrary times (e.g. 16:45), NOT 00:00,
+        // so we intentionally trust merged strict 00:00-24:00 UsageEvents intervals for exact accuracy!
         val filtered = perAppMs.filter { (_, ms) -> ms >= 30_000L }
         val totalMins = (filtered.values.sum() / 60_000L).toInt().coerceIn(0, 1440)
         val topApps = filtered.entries

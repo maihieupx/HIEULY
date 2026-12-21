@@ -400,7 +400,7 @@ fun WellnessScreen(
                         val selLabel = when (selectedDaysAgo) {
                             0 -> "Hôm nay"
                             1 -> "Hôm qua"
-                            else -> SimpleDateFormat("EEEE, dd/MM", Locale("vi", "VN")).format(selCal.time)
+                            else -> SimpleDateFormat("EEEE, dd/MM", Locale.forLanguageTag("vi-VN")).format(selCal.time)
                         }
                         LiquidGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 18.dp) {
                             Row(
