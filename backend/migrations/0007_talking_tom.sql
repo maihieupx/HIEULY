@@ -1,0 +1,10 @@
+ALTER TABLE couple_pet ADD COLUMN hygiene INTEGER NOT NULL DEFAULT 85;
+ALTER TABLE couple_pet ADD COLUMN fur_color TEXT NOT NULL DEFAULT 'tom_grey';
+ALTER TABLE couple_pet ADD COLUMN eye_color TEXT NOT NULL DEFAULT 'tom_green';
+ALTER TABLE couple_pet ADD COLUMN outfit TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE couple_pet ADD COLUMN is_sleeping INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE couple_pet ADD COLUMN sleep_started_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE couple_pet ADD COLUMN birth_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE couple_pet ADD COLUMN last_decay_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE couple_pet ADD COLUMN pantry_json TEXT NOT NULL DEFAULT '{"milk":2,"salmon":1,"strawberry":2}';
+ALTER TABLE couple_pet ADD COLUMN claimed_birthdays_json TEXT NOT NULL DEFAULT '[]';

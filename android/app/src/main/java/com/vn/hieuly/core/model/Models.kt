@@ -339,21 +339,36 @@ data class CoupleEventListResponse(val items: List<CoupleEvent> = emptyList())
 @Serializable
 data class CoupleEventItemResponse(val item: CoupleEvent)
 
-// ---------- Couple Virtual Pet / Plant Studio ----------
+// ---------- Couple Virtual Pet: My Talking Tom Edition ----------
 @Serializable
 data class CouplePet(
     val coupleId: String = "",
-    val petName: String = "Mochi",
-    val petType: String = "mochi_cat",
+    val petName: String = "Tom",
+    val petType: String = "talking_tom",
     val xp: Int = 0,
     val level: Int = 1,
+    val age: Int = 0,
+    val ageStage: String = "Sơ sinh",
+    val ageDays: Int = 1,
+    val xpInAge: Int = 0,
+    val xpForNextAge: Int = 300,
     val happiness: Int = 80,
-    val hunger: Int = 80,
+    val hunger: Int = 72,
+    val hygiene: Int = 85,
     val energy: Int = 85,
-    val coins: Int = 50,
+    val coins: Int = 60,
+    val furColor: String = "tom_grey",
+    val eyeColor: String = "tom_green",
     val accessory: String = "none",
-    val roomTheme: String = "lavender",
-    val unlockedItems: List<String> = listOf("none", "ribbon", "lavender", "sakura"),
+    val outfit: String = "none",
+    val roomTheme: String = "cozy",
+    val isSleeping: Boolean = false,
+    val sleepStartedAt: Long = 0L,
+    val birthAt: Long = 0L,
+    val lastDecayAt: Long = 0L,
+    val pantry: Map<String, Int> = mapOf("milk" to 2, "salmon" to 1, "strawberry" to 2),
+    val claimedBirthdays: List<String> = emptyList(),
+    val unlockedItems: List<String> = listOf("none", "ribbon", "lavender", "cozy", "tom_grey", "tom_green"),
     val lastFedBy: String = "",
     val lastFedAt: Long = 0L,
     val streakDays: Int = 1,

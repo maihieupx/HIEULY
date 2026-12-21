@@ -535,8 +535,13 @@ class HieulyApiClient(
         action: String,
         petName: String? = null,
         petType: String? = null,
+        furColor: String? = null,
+        eyeColor: String? = null,
         accessory: String? = null,
+        outfit: String? = null,
         roomTheme: String? = null,
+        itemKey: String? = null,
+        score: Int? = null,
     ): Result<CouplePetResponse> =
         execute(
             "POST",
@@ -545,8 +550,13 @@ class HieulyApiClient(
                 put("action", action)
                 if (!petName.isNullOrBlank()) put("petName", petName)
                 if (!petType.isNullOrBlank()) put("petType", petType)
+                if (!furColor.isNullOrBlank()) put("furColor", furColor)
+                if (!eyeColor.isNullOrBlank()) put("eyeColor", eyeColor)
                 if (!accessory.isNullOrBlank()) put("accessory", accessory)
+                if (!outfit.isNullOrBlank()) put("outfit", outfit)
                 if (!roomTheme.isNullOrBlank()) put("roomTheme", roomTheme)
+                if (!itemKey.isNullOrBlank()) put("itemKey", itemKey)
+                if (score != null) put("score", score)
             }
         ).mapCatching { json.decodeFromString<CouplePetResponse>(it) }
 

@@ -1986,28 +1986,178 @@ app.delete("/api/events/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-// ---------- Couple Virtual Pet / Plant ----------
+// ---------- Couple Virtual Pet: My Talking Tom Edition ----------
+const TOM_FUR_PRICES: Record<string, number> = {
+  tom_grey: 0,
+  snow_white: 40,
+  ginger: 60,
+  siamese: 80,
+  midnight: 110,
+  pastel_pink: 130,
+  golden: 200,
+  galaxy: 260,
+};
+
+const TOM_EYE_PRICES: Record<string, number> = {
+  tom_green: 0,
+  amber: 30,
+  sky_blue: 45,
+  violet: 75,
+  heart_pink: 120,
+  star_gold: 160,
+};
+
+const TOM_ACCESSORY_PRICES: Record<string, number> = {
+  none: 0,
+  ribbon: 0,
+  flower: 35,
+  birthday_hat: 45,
+  sunglasses: 65,
+  chef_hat: 75,
+  gaming_headset: 95,
+  wizard_hat: 120,
+  astronaut: 170,
+  crown: 220,
+};
+
+const TOM_OUTFIT_PRICES: Record<string, number> = {
+  none: 0,
+  striped_sweater: 55,
+  pink_hoodie: 80,
+  star_pajama: 90,
+  doctor_coat: 120,
+  royal_suit: 165,
+  superhero: 210,
+};
+
+const TOM_ROOM_PRICES: Record<string, number> = {
+  cozy: 0,
+  lavender: 0,
+  sakura: 70,
+  beach: 110,
+  gaming: 150,
+  starry: 190,
+};
+
+const TOM_FOOD_CATALOG: Record<
+  string,
+  { price: number; hunger: number; happiness: number; xp: number; label: string }
+> = {
+  milk: { price: 8, hunger: 16, happiness: 6, xp: 10, label: "Sữa ấm" },
+  strawberry: { price: 10, hunger: 14, happiness: 10, xp: 12, label: "Dâu tây" },
+  cheese: { price: 14, hunger: 22, happiness: 8, xp: 15, label: "Phô mai" },
+  salmon: { price: 22, hunger: 32, happiness: 14, xp: 24, label: "Cá hồi" },
+  boba: { price: 18, hunger: 14, happiness: 22, xp: 20, label: "Trà sữa" },
+  burger: { price: 28, hunger: 42, happiness: 16, xp: 30, label: "Burger" },
+  sushi: { price: 36, hunger: 38, happiness: 24, xp: 40, label: "Sushi" },
+  cake: { price: 50, hunger: 35, happiness: 40, xp: 65, label: "Bánh kem sinh nhật" },
+};
+
+const TOM_BIRTHDAYS: Array<{
+  key: string;
+  label: string;
+  kind: "age" | "streak";
+  target: number;
+  rewardCoins: number;
+}> = [
+  { key: "age_1", label: "Sinh nhật 1 tuổi", kind: "age", target: 1, rewardCoins: 80 },
+  { key: "age_2", label: "Sinh nhật 2 tuổi", kind: "age", target: 2, rewardCoins: 120 },
+  { key: "age_3", label: "Sinh nhật 3 tuổi", kind: "age", target: 3, rewardCoins: 180 },
+  { key: "age_5", label: "Sinh nhật 5 tuổi", kind: "age", target: 5, rewardCoins: 300 },
+  { key: "streak_7", label: "7 ngày chăm Tom", kind: "streak", target: 7, rewardCoins: 100 },
+  { key: "streak_30", label: "30 ngày chăm Tom", kind: "streak", target: 30, rewardCoins: 250 },
+];
+
+function computeTomAge(xp: number): {
+  age: number;
+  ageStage: string;
+  xpInAge: number;
+  xpForNextAge: number;
+} {
+  let remaining = Math.max(0, xp);
+  let age = 0;
+  while (true) {
+    const needed =
+      age === 0 ? 300 : age === 1 ? 500 : age === 2 ? 700 : age === 3 ? 1000 : age <= 6 ? 1400 : 2000;
+    if (remaining < needed) {
+      const ageStage =
+        age === 0
+          ? "Sơ sinh"
+          : age === 1
+            ? "Mèo con"
+            : age <= 3
+              ? "Thiếu niên"
+              : age <= 6
+                ? "Trưởng thành"
+                : "Huyền thoại";
+      return { age, ageStage, xpInAge: remaining, xpForNextAge: needed };
+    }
+    remaining -= needed;
+    age += 1;
+  }
+}
+
+function parseJsonObject<T>(raw: unknown, fallback: T): T {
+  try {
+    const parsed = JSON.parse(String(raw ?? ""));
+    return parsed && typeof parsed === "object" ? (parsed as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function formatPet(r: Record<string, unknown>) {
+  const xp = Number(r.xp || 0);
+  const { age, ageStage, xpInAge, xpForNextAge } = computeTomAge(xp);
+  const birthAt = Number(r.birth_at || 0) || Number(r.updated_at || Date.now());
+  const ageDays = Math.max(1, Math.floor((Date.now() - birthAt) / (24 * 3600 * 1000)) + 1);
+  const pantry = parseJsonObject<Record<string, number>>(r.pantry_json, {
+    milk: 2,
+    salmon: 1,
+    strawberry: 2,
+  });
+  const claimedRaw = parseJsonObject<string[]>(r.claimed_birthdays_json, []);
+  const claimedBirthdays = Array.isArray(claimedRaw) ? claimedRaw.map(String) : [];
+  const unlockedRaw = parseJsonObject<string[]>(r.unlocked_items_json, [
+    "none",
+    "ribbon",
+    "lavender",
+    "cozy",
+    "tom_grey",
+    "tom_green",
+  ]);
+  const unlockedItems = Array.isArray(unlockedRaw)
+    ? Array.from(new Set([...unlockedRaw.map(String), "none", "ribbon", "lavender", "cozy", "tom_grey", "tom_green"]))
+    : ["none", "ribbon", "lavender", "cozy", "tom_grey", "tom_green"];
+
   return {
     coupleId: String(r.couple_id),
-    petName: String(r.pet_name || "Mochi"),
-    petType: String(r.pet_type || "cat"),
-    xp: Number(r.xp || 0),
-    level: Number(r.level || 1),
+    petName: String(r.pet_name || "Tom"),
+    petType: "talking_tom",
+    xp,
+    level: age + 1,
+    age,
+    ageStage,
+    ageDays,
+    xpInAge,
+    xpForNextAge,
     happiness: Number(r.happiness ?? 80),
-    hunger: Number(r.hunger ?? 80),
+    hunger: Number(r.hunger ?? 75),
+    hygiene: Number(r.hygiene ?? 85),
     energy: Number(r.energy ?? 85),
     coins: Number(r.coins ?? 50),
+    furColor: String(r.fur_color || "tom_grey"),
+    eyeColor: String(r.eye_color || "tom_green"),
     accessory: String(r.accessory || "none"),
-    roomTheme: String(r.room_theme || "lavender"),
-    unlockedItems: (() => {
-      try {
-        const parsed = JSON.parse(String(r.unlocked_items_json || '["none","ribbon","lavender","sakura"]'));
-        return Array.isArray(parsed) ? parsed.map(String) : ["none", "ribbon", "lavender", "sakura"];
-      } catch {
-        return ["none", "ribbon", "lavender", "sakura"];
-      }
-    })(),
+    outfit: String(r.outfit || "none"),
+    roomTheme: String(r.room_theme || "cozy"),
+    isSleeping: Number(r.is_sleeping || 0) === 1,
+    sleepStartedAt: Number(r.sleep_started_at || 0),
+    birthAt,
+    lastDecayAt: Number(r.last_decay_at || 0),
+    pantry,
+    claimedBirthdays,
+    unlockedItems,
     lastFedBy: String(r.last_fed_by || ""),
     lastFedAt: Number(r.last_fed_at || 0),
     streakDays: Number(r.streak_days || 1),
@@ -2015,9 +2165,47 @@ function formatPet(r: Record<string, unknown>) {
   };
 }
 
+function applyRealtimeDecay(row: Record<string, unknown>, now: number) {
+  let hunger = Number(row.hunger ?? 75);
+  let hygiene = Number(row.hygiene ?? 85);
+  let energy = Number(row.energy ?? 85);
+  let happiness = Number(row.happiness ?? 80);
+  const isSleeping = Number(row.is_sleeping || 0) === 1;
+  const lastDecayAt = Number(row.last_decay_at || 0) || now;
+  const elapsedHours = Math.max(0, (now - lastDecayAt) / (3600 * 1000));
+
+  let changed = !row.last_decay_at || !row.birth_at;
+  if (elapsedHours >= 0.15) {
+    if (isSleeping) {
+      energy = Math.min(100, Math.round(energy + elapsedHours * 14));
+      hunger = Math.max(0, Math.round(hunger - elapsedHours * 2));
+      hygiene = Math.max(0, Math.round(hygiene - elapsedHours * 1));
+    } else {
+      hunger = Math.max(0, Math.round(hunger - elapsedHours * 4));
+      hygiene = Math.max(0, Math.round(hygiene - elapsedHours * 3));
+      energy = Math.max(0, Math.round(energy - elapsedHours * 3));
+      const wellBeing = (hunger + hygiene + energy) / 3;
+      if (happiness > wellBeing) {
+        happiness = Math.max(0, Math.round(happiness - elapsedHours * 2.5));
+      }
+    }
+    changed = true;
+  }
+
+  return {
+    hunger,
+    hygiene,
+    energy,
+    happiness,
+    changed,
+    birthAt: Number(row.birth_at || 0) || now,
+    lastDecayAt: changed ? now : lastDecayAt,
+  };
+}
+
 async function getPetLogs(env: Env, coupleId: string) {
   const { results } = await env.DB.prepare(
-    `SELECT * FROM pet_logs WHERE couple_id = ? ORDER BY created_at DESC LIMIT 20`,
+    `SELECT * FROM pet_logs WHERE couple_id = ? ORDER BY created_at DESC LIMIT 30`,
   )
     .bind(coupleId)
     .all();
@@ -2032,20 +2220,49 @@ async function getPetLogs(env: Env, coupleId: string) {
 }
 
 async function getOrCreatePet(env: Env, coupleId: string) {
+  const now = Date.now();
   let row = await env.DB.prepare("SELECT * FROM couple_pet WHERE couple_id = ?")
     .bind(coupleId)
     .first<Record<string, unknown>>();
   if (!row) {
-    const now = Date.now();
     await env.DB.prepare(
-      `INSERT OR IGNORE INTO couple_pet (couple_id, pet_name, pet_type, xp, level, happiness, hunger, energy, coins, accessory, room_theme, unlocked_items_json, last_fed_by, last_fed_at, streak_days, updated_at)
-       VALUES (?, 'Mochi', 'mochi_cat', 0, 1, 80, 80, 85, 50, 'none', 'lavender', '["none","ribbon","lavender","sakura"]', '', 0, 1, ?)`,
+      `INSERT OR IGNORE INTO couple_pet (
+        couple_id, pet_name, pet_type, xp, level, happiness, hunger, hygiene, energy, coins,
+        fur_color, eye_color, accessory, outfit, room_theme, is_sleeping, sleep_started_at,
+        birth_at, last_decay_at, pantry_json, claimed_birthdays_json, unlocked_items_json,
+        last_fed_by, last_fed_at, streak_days, updated_at
+      ) VALUES (
+        ?, 'Tom', 'talking_tom', 0, 1, 80, 72, 82, 85, 60,
+        'tom_grey', 'tom_green', 'none', 'none', 'cozy', 0, 0,
+        ?, ?, '{"milk":2,"salmon":1,"strawberry":2}', '[]', '["none","ribbon","lavender","cozy","tom_grey","tom_green"]',
+        '', 0, 1, ?
+      )`,
     )
-      .bind(coupleId, now)
+      .bind(coupleId, now, now, now)
       .run();
     row = await env.DB.prepare("SELECT * FROM couple_pet WHERE couple_id = ?")
       .bind(coupleId)
       .first<Record<string, unknown>>();
+  }
+
+  if (row) {
+    const decayed = applyRealtimeDecay(row, now);
+    if (decayed.changed) {
+      await env.DB.prepare(
+        `UPDATE couple_pet SET hunger = ?, hygiene = ?, energy = ?, happiness = ?, birth_at = ?, last_decay_at = ? WHERE couple_id = ?`,
+      )
+        .bind(decayed.hunger, decayed.hygiene, decayed.energy, decayed.happiness, decayed.birthAt, decayed.lastDecayAt, coupleId)
+        .run();
+      row = {
+        ...row,
+        hunger: decayed.hunger,
+        hygiene: decayed.hygiene,
+        energy: decayed.energy,
+        happiness: decayed.happiness,
+        birth_at: decayed.birthAt,
+        last_decay_at: decayed.lastDecayAt,
+      };
+    }
   }
   return formatPet(row || { couple_id: coupleId });
 }
@@ -2067,8 +2284,13 @@ app.post("/api/pet/interact", async (c) => {
     action?: string;
     petName?: string;
     petType?: string;
+    furColor?: string;
+    eyeColor?: string;
     accessory?: string;
+    outfit?: string;
     roomTheme?: string;
+    itemKey?: string;
+    score?: number;
   };
   const current = await getOrCreatePet(c.env, user.couple_id);
   const action = (body.action || "pet").trim().toLowerCase();
@@ -2078,93 +2300,195 @@ app.post("/api/pet/interact", async (c) => {
   let xp = current.xp;
   let happiness = current.happiness;
   let hunger = current.hunger;
+  let hygiene = current.hygiene;
   let energy = current.energy;
   let coins = current.coins;
+  let furColor = current.furColor;
+  let eyeColor = current.eyeColor;
   let accessory = current.accessory;
+  let outfit = current.outfit;
   let roomTheme = current.roomTheme;
+  let isSleeping = current.isSleeping;
+  let sleepStartedAt = current.sleepStartedAt;
+  const pantry: Record<string, number> = { ...current.pantry };
+  const claimedSet = new Set<string>(current.claimedBirthdays);
   const unlockedSet = new Set<string>(current.unlockedItems);
   let petName = current.petName;
-  let petType = current.petType;
   let streakDays = current.streakDays;
   let lastFedBy = current.lastFedBy;
   let lastFedAt = current.lastFedAt;
   let logDetail = "";
 
-  const validTypes = [
-    "mochi_cat", "shiba_pup", "bunny_cloud", "red_panda",
-    "capybara", "baby_penguin", "duckling", "sakura_plant",
-    "cat", "dog", "chick", "plant",
-  ];
-  const validAccessories = ["none", "ribbon", "crown", "sunglasses", "wizard_hat", "flower", "scarf"];
-  const validRooms = ["lavender", "sakura", "starry", "beach", "cozy"];
-
   if (action === "rename") {
-    if (body.petName && body.petName.trim()) petName = body.petName.trim().slice(0, 24);
-    if (body.petType && validTypes.includes(body.petType)) petType = body.petType;
-    logDetail = `đã cập nhật hồ sơ bé ${petName}`;
+    if (body.petName && body.petName.trim()) petName = body.petName.trim().slice(0, 20);
+    logDetail = `đã đổi tên bé thành ${petName}`;
+  } else if (action === "sleep_toggle") {
+    isSleeping = !isSleeping;
+    if (isSleeping) {
+      sleepStartedAt = now;
+      logDetail = `đã tắt đèn ru ${petName} ngủ 😴`;
+    } else {
+      const sleptMins = sleepStartedAt > 0 ? Math.max(1, Math.floor((now - sleepStartedAt) / 60000)) : 1;
+      const gain = Math.min(25, Math.max(8, Math.round(sleptMins * 0.6)));
+      energy = Math.min(100, energy + gain);
+      sleepStartedAt = 0;
+      logDetail = `đã bật đèn gọi ${petName} dậy (+${gain} năng lượng)`;
+    }
   } else if (action === "equip") {
-    const cost = 30;
-    if (body.accessory && validAccessories.includes(body.accessory)) {
-      if (!unlockedSet.has(body.accessory)) {
-        if (coins < cost) return c.json({ error: `Cần ${cost} xu để mở khóa phụ kiện này!` }, 400);
-        coins -= cost;
+    if (body.furColor && body.furColor in TOM_FUR_PRICES) {
+      const price = TOM_FUR_PRICES[body.furColor];
+      if (price > 0 && !unlockedSet.has(body.furColor)) {
+        if (coins < price) return c.json({ error: `Cần ${price} xu để mở màu lông này!` }, 400);
+        coins -= price;
+        unlockedSet.add(body.furColor);
+      }
+      furColor = body.furColor;
+      logDetail = `đã đổi màu lông mới cho ${petName}`;
+    }
+    if (body.eyeColor && body.eyeColor in TOM_EYE_PRICES) {
+      const price = TOM_EYE_PRICES[body.eyeColor];
+      if (price > 0 && !unlockedSet.has(body.eyeColor)) {
+        if (coins < price) return c.json({ error: `Cần ${price} xu để mở màu mắt này!` }, 400);
+        coins -= price;
+        unlockedSet.add(body.eyeColor);
+      }
+      eyeColor = body.eyeColor;
+      logDetail = `đã đổi đôi mắt mới cho ${petName}`;
+    }
+    if (body.accessory && body.accessory in TOM_ACCESSORY_PRICES) {
+      const price = TOM_ACCESSORY_PRICES[body.accessory];
+      if (price > 0 && !unlockedSet.has(body.accessory)) {
+        if (coins < price) return c.json({ error: `Cần ${price} xu để mua phụ kiện này!` }, 400);
+        coins -= price;
         unlockedSet.add(body.accessory);
       }
       accessory = body.accessory;
-      logDetail = `đã thay phụ kiện mới cho ${petName}`;
+      logDetail = `đã đội phụ kiện mới cho ${petName}`;
     }
-    if (body.roomTheme && validRooms.includes(body.roomTheme)) {
-      if (!unlockedSet.has(body.roomTheme)) {
-        if (coins < cost) return c.json({ error: `Cần ${cost} xu để mở khóa phòng này!` }, 400);
-        coins -= cost;
+    if (body.outfit && body.outfit in TOM_OUTFIT_PRICES) {
+      const price = TOM_OUTFIT_PRICES[body.outfit];
+      if (price > 0 && !unlockedSet.has(body.outfit)) {
+        if (coins < price) return c.json({ error: `Cần ${price} xu để mua trang phục này!` }, 400);
+        coins -= price;
+        unlockedSet.add(body.outfit);
+      }
+      outfit = body.outfit;
+      logDetail = `đã mặc trang phục mới cho ${petName}`;
+    }
+    if (body.roomTheme && body.roomTheme in TOM_ROOM_PRICES) {
+      const price = TOM_ROOM_PRICES[body.roomTheme];
+      if (price > 0 && !unlockedSet.has(body.roomTheme)) {
+        if (coins < price) return c.json({ error: `Cần ${price} xu để mở khóa chủ đề phòng này!` }, 400);
+        coins -= price;
         unlockedSet.add(body.roomTheme);
       }
       roomTheme = body.roomTheme;
       logDetail = `đã trang trí phòng mới cho ${petName}`;
     }
+  } else if (action === "buy_food") {
+    const key = (body.itemKey || "milk").trim();
+    const food = TOM_FOOD_CATALOG[key];
+    if (!food) return c.json({ error: "Món ăn không hợp lệ" }, 400);
+    if (coins < food.price) return c.json({ error: `Cần ${food.price} xu để mua ${food.label}!` }, 400);
+    coins -= food.price;
+    pantry[key] = (pantry[key] || 0) + 1;
+    logDetail = `đã mua ${food.label} vào tủ lạnh cho ${petName}`;
+  } else if (action === "claim_birthday") {
+    const key = (body.itemKey || "").trim();
+    const milestone = TOM_BIRTHDAYS.find((m) => m.key === key);
+    if (!milestone) return c.json({ error: "Mốc sinh nhật không hợp lệ" }, 400);
+    if (claimedSet.has(key)) return c.json({ error: "Bạn đã nhận quà mốc này rồi!" }, 400);
+    const qualified =
+      milestone.kind === "age" ? current.age >= milestone.target : current.streakDays >= milestone.target;
+    if (!qualified) return c.json({ error: "Chưa đủ điều kiện để nhận quà sinh nhật này!" }, 400);
+    claimedSet.add(key);
+    coins += milestone.rewardCoins;
+    happiness = Math.min(100, happiness + 25);
+    logDetail = `đã nhận quà ${milestone.label} (+${milestone.rewardCoins} xu 🎂)`;
   } else {
+    // Wake Tom gently if interacting in other rooms while sleeping
+    if (isSleeping && action !== "sleep") {
+      isSleeping = false;
+      sleepStartedAt = 0;
+    }
+
     if (action === "feed") {
-      hunger = Math.min(100, hunger + 25);
-      happiness = Math.min(100, happiness + 8);
-      xp += 22;
-      coins += 10;
-      logDetail = `đã cho ${petName} ăn (+22 XP, +10 xu)`;
+      if (hunger >= 96) {
+        return c.json({ error: `${petName} đang no căng rồi, lát nữa hãy cho ăn nhé!` }, 400);
+      }
+      const key = (body.itemKey || "milk").trim();
+      const food = TOM_FOOD_CATALOG[key] || TOM_FOOD_CATALOG.milk;
+      const qty = pantry[key] || 0;
+      if (qty <= 0) {
+        if (coins < food.price) {
+          return c.json({ error: `Hết ${food.label} rồi! Cần ${food.price} xu hoặc chơi mini-game kiếm thêm xu nhé.` }, 400);
+        }
+        coins -= food.price;
+      } else {
+        pantry[key] = qty - 1;
+      }
+      hunger = Math.min(100, hunger + food.hunger);
+      happiness = Math.min(100, happiness + food.happiness);
+      hygiene = Math.max(0, hygiene - 3);
+      xp += food.xp;
+      logDetail = `đã cho ${petName} ăn ${food.label} (+${food.xp} XP)`;
     } else if (action === "bath") {
-      happiness = Math.min(100, happiness + 18);
-      xp += 18;
-      coins += 8;
-      logDetail = `đã tắm rửa sạch sẽ cho ${petName} (+18 XP)`;
-    } else if (action === "play") {
-      happiness = Math.min(100, happiness + 24);
-      energy = Math.max(5, energy - 12);
-      hunger = Math.max(5, hunger - 8);
-      xp += 25;
-      coins += 12;
-      logDetail = `đã chơi đùa cùng ${petName} (+25 XP, +12 xu)`;
-    } else if (action === "sleep") {
-      energy = Math.min(100, energy + 30);
+      if (hygiene >= 96) {
+        return c.json({ error: `${petName} đang sạch bóng rồi!` }, 400);
+      }
+      hygiene = Math.min(100, hygiene + 38);
       happiness = Math.min(100, happiness + 10);
-      xp += 12;
-      coins += 5;
-      logDetail = `đã ru ${petName} ngủ ngon (+30 năng lượng)`;
-    } else if (action === "treat") {
-      if (coins < 25) return c.json({ error: "Cần 25 xu để mua kẹo đặc biệt!" }, 400);
-      coins -= 25;
-      xp += 45;
-      happiness = Math.min(100, happiness + 25);
-      hunger = Math.min(100, hunger + 20);
-      logDetail = `đã tặng kẹo đặc biệt cho ${petName} (+45 XP!)`;
-    } else if (action === "water") {
-      hunger = Math.min(100, hunger + 18);
-      happiness = Math.min(100, happiness + 12);
-      xp += 18;
+      xp += 22;
       coins += 8;
-      logDetail = `đã tưới nước cho ${petName} (+18 XP)`;
+      logDetail = `đã tắm bọt sạch sẽ cho ${petName} (+22 XP, +8 xu)`;
+    } else if (action === "rinse") {
+      hygiene = Math.min(100, hygiene + 18);
+      happiness = Math.min(100, happiness + 4);
+      xp += 10;
+      coins += 3;
+      logDetail = `đã rửa mặt nhanh cho ${petName} (+10 XP)`;
+    } else if (action === "play" || action === "minigame_reward") {
+      if (energy < 15) {
+        return c.json({ error: `${petName} đang mệt lử rồi! Sang Phòng ngủ tắt đèn cho bé nghỉ nhé.` }, 400);
+      }
+      if (hunger < 12) {
+        return c.json({ error: `${petName} đói bụng quá không chơi nổi đâu!` }, 400);
+      }
+      const rawScore = Math.max(0, Math.min(100, Number(body.score || 10)));
+      const earnedCoins = action === "minigame_reward" ? Math.min(40, Math.max(6, Math.round(rawScore * 1.8))) : 10;
+      const earnedXp = action === "minigame_reward" ? Math.min(45, Math.max(10, Math.round(rawScore * 2.1))) : 18;
+      happiness = Math.min(100, happiness + 20);
+      energy = Math.max(0, energy - 12);
+      hunger = Math.max(0, hunger - 7);
+      hygiene = Math.max(0, hygiene - 8);
+      xp += earnedXp;
+      coins += earnedCoins;
+      logDetail =
+        action === "minigame_reward"
+          ? `chơi Bắt cá đạt ${rawScore} điểm (+${earnedCoins} xu, +${earnedXp} XP)`
+          : `đã chơi cùng ${petName} (+${earnedCoins} xu, +${earnedXp} XP)`;
+    } else if (action === "tickle") {
+      if (energy < 8) return c.json({ error: `${petName} buồn ngủ quá rồi!` }, 400);
+      happiness = Math.min(100, happiness + 10);
+      energy = Math.max(0, energy - 2);
+      xp += 8;
+      coins += 4;
+      logDetail = `đã cù lét ${petName} cười nắc nẻ (+8 XP, +4 xu)`;
+    } else if (action === "treat") {
+      const food = TOM_FOOD_CATALOG.cake;
+      if (coins < food.price) return c.json({ error: `Cần ${food.price} xu để mua bánh kem!` }, 400);
+      coins -= food.price;
+      xp += food.xp;
+      happiness = Math.min(100, happiness + food.happiness);
+      hunger = Math.min(100, hunger + food.hunger);
+      logDetail = `đã tặng bánh kem sinh nhật cho ${petName} (+${food.xp} XP!)`;
     } else {
-      happiness = Math.min(100, happiness + 15);
-      xp += 12;
-      coins += 6;
-      logDetail = `đã vuốt ve ${petName} (+12 XP, +6 xu)`;
+      // pet
+      if (energy < 8) return c.json({ error: `${petName} buồn ngủ rồi, sang Phòng ngủ tắt đèn nhé!` }, 400);
+      happiness = Math.min(100, happiness + 8);
+      xp += 6;
+      coins += 3;
+      logDetail = `đã vuốt ve ${petName} (+6 XP, +3 xu)`;
     }
 
     if (current.lastFedAt > 0) {
@@ -2176,20 +2500,36 @@ app.post("/api/pet/interact", async (c) => {
     lastFedAt = now;
   }
 
-  const level = 1 + Math.floor(xp / 100);
+  const prevAge = current.age;
+  const { age } = computeTomAge(xp);
+  const level = age + 1;
   const unlockedItems = Array.from(unlockedSet);
+  const claimedBirthdays = Array.from(claimedSet);
 
   await c.env.DB.prepare(
     `UPDATE couple_pet
-     SET pet_name = ?, pet_type = ?, xp = ?, level = ?, happiness = ?, hunger = ?, energy = ?, coins = ?, accessory = ?, room_theme = ?, unlocked_items_json = ?, last_fed_by = ?, last_fed_at = ?, streak_days = ?, updated_at = ?
+     SET pet_name = ?, pet_type = 'talking_tom', xp = ?, level = ?, happiness = ?, hunger = ?, hygiene = ?, energy = ?, coins = ?,
+         fur_color = ?, eye_color = ?, accessory = ?, outfit = ?, room_theme = ?, is_sleeping = ?, sleep_started_at = ?,
+         pantry_json = ?, claimed_birthdays_json = ?, unlocked_items_json = ?, last_fed_by = ?, last_fed_at = ?, streak_days = ?,
+         last_decay_at = ?, updated_at = ?
      WHERE couple_id = ?`,
   )
     .bind(
-      petName, petType, xp, level, happiness, hunger, energy, coins,
-      accessory, roomTheme, JSON.stringify(unlockedItems),
-      lastFedBy, lastFedAt, streakDays, now, user.couple_id,
+      petName, xp, level, happiness, hunger, hygiene, energy, coins,
+      furColor, eyeColor, accessory, outfit, roomTheme, isSleeping ? 1 : 0, sleepStartedAt,
+      JSON.stringify(pantry), JSON.stringify(claimedBirthdays), JSON.stringify(unlockedItems),
+      lastFedBy, lastFedAt, streakDays, now, now, user.couple_id,
     )
     .run();
+
+  if (age > prevAge) {
+    await c.env.DB.prepare(
+      `INSERT INTO pet_logs (id, couple_id, user_id, user_name, action, detail, created_at)
+       VALUES (?, ?, ?, ?, 'birthday', ?, ?)`,
+    )
+      .bind(generateId(), user.couple_id, user.id, "Hệ thống", `🎉 Chúc mừng sinh nhật ${petName} lên ${age} tuổi!`, now)
+      .run();
+  }
 
   if (logDetail) {
     await c.env.DB.prepare(
@@ -2200,24 +2540,34 @@ app.post("/api/pet/interact", async (c) => {
       .run();
   }
 
-  const pet = {
-    coupleId: user.couple_id,
-    petName,
-    petType,
+  const pet = formatPet({
+    couple_id: user.couple_id,
+    pet_name: petName,
+    pet_type: "talking_tom",
     xp,
     level,
     happiness,
     hunger,
+    hygiene,
     energy,
     coins,
+    fur_color: furColor,
+    eye_color: eyeColor,
     accessory,
-    roomTheme,
-    unlockedItems,
-    lastFedBy,
-    lastFedAt,
-    streakDays,
-    updatedAt: now,
-  };
+    outfit,
+    room_theme: roomTheme,
+    is_sleeping: isSleeping ? 1 : 0,
+    sleep_started_at: sleepStartedAt,
+    birth_at: current.birthAt,
+    last_decay_at: now,
+    pantry_json: JSON.stringify(pantry),
+    claimed_birthdays_json: JSON.stringify(claimedBirthdays),
+    unlocked_items_json: JSON.stringify(unlockedItems),
+    last_fed_by: lastFedBy,
+    last_fed_at: lastFedAt,
+    streak_days: streakDays,
+    updated_at: now,
+  });
   const logs = await getPetLogs(c.env, user.couple_id);
 
   c.executionCtx.waitUntil(
@@ -2225,7 +2575,7 @@ app.post("/api/pet/interact", async (c) => {
       type: "pet_updated",
       senderId: user.id,
       timestamp: now,
-      payload: { ...pet, action },
+      payload: { ...pet, action, birthdayUp: age > prevAge },
     }),
   );
   return c.json({ pet, logs });
