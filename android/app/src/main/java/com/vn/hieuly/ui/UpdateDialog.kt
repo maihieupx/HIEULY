@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,10 +71,10 @@ fun AppUpdateDialog(
                 )
                 if (downloading) {
                     Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = palette.accent
+                    HieulyProgressBar(
+                        progress = progress,
+                        color = palette.accent,
+                        height = 6.dp
                     )
                     Text(
                         text = "Đang tải APK: ${(progress * 100).toInt()}%",

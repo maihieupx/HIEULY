@@ -50,7 +50,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -82,6 +81,7 @@ import com.vn.hieuly.core.model.CouplePet
 import com.vn.hieuly.core.model.PetLog
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.GlassCircleIconButton
+import com.vn.hieuly.ui.HieulyProgressBar
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
@@ -331,13 +331,10 @@ fun CouplePetScreen(onBack: () -> Unit) {
                             softWrap = false
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { ageProgress },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)),
+                    HieulyProgressBar(
+                        progress = ageProgress,
                         color = palette.accent,
-                        trackColor = palette.accent.copy(alpha = 0.16f),
-                        gapSize = 0.dp,
-                        drawStopIndicator = {}
+                        height = 6.dp
                     )
                 }
 
@@ -960,13 +957,11 @@ private fun MiniVitalMeter(modifier: Modifier, label: String, value: Int, color:
     val palette = LocalHlyPalette.current
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, fontSize = 10.sp, color = palette.textSecondary, maxLines = 1, softWrap = false)
-        LinearProgressIndicator(
-            progress = { (value / 100f).coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(5.5.dp).clip(RoundedCornerShape(6.dp)),
+        HieulyProgressBar(
+            progress = (value / 100f).coerceIn(0f, 1f),
             color = color,
-            trackColor = color.copy(alpha = 0.18f),
-            gapSize = 0.dp,
-            drawStopIndicator = {}
+            height = 5.5.dp,
+            trackColor = color.copy(alpha = 0.18f)
         )
         Text("$value%", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, softWrap = false)
     }

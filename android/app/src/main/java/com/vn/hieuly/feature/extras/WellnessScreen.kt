@@ -42,7 +42,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -80,6 +79,7 @@ import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.UserProfile
 import com.vn.hieuly.core.model.WellnessStats
 import com.vn.hieuly.core.theme.LocalHlyPalette
+import com.vn.hieuly.ui.HieulyProgressBar
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
@@ -841,25 +841,19 @@ private fun BigWellnessCard(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Bạn", fontSize = 11.5.sp, color = palette.textSecondary)
                     Text(myValue, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary, maxLines = 1, softWrap = false)
-                    LinearProgressIndicator(
-                        progress = { myProgress },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(7.dp)),
+                    HieulyProgressBar(
+                        progress = myProgress,
                         color = accent,
-                        trackColor = accent.copy(alpha = 0.16f),
-                        gapSize = 0.dp,
-                        drawStopIndicator = {}
+                        height = 7.dp
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(partnerName, fontSize = 11.5.sp, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(partnerValue, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary, maxLines = 1, softWrap = false)
-                    LinearProgressIndicator(
-                        progress = { partnerProgress },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(7.dp)),
+                    HieulyProgressBar(
+                        progress = partnerProgress,
                         color = Color(0xFFEC4899),
-                        trackColor = Color(0xFFEC4899).copy(alpha = 0.16f),
-                        gapSize = 0.dp,
-                        drawStopIndicator = {}
+                        height = 7.dp
                     )
                 }
             }

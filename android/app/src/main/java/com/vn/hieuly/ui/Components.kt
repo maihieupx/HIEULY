@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -495,6 +497,37 @@ fun AvatarBadge(
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = (size.value * 0.42f).sp
+            )
+        }
+    }
+}
+
+/**
+ * Thanh tiến trình liền mạch chuẩn HIEULY: khung ngoài bo tròn dạng pill, phần tiến độ bên trái
+ * phủ kín từ cạnh trái sang phải, không bị 2 đầu bo tròn tiếp xúc nhau hay dấu chấm ở cuối.
+ */
+@Composable
+fun HieulyProgressBar(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 6.dp,
+    trackColor: Color = color.copy(alpha = 0.16f),
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(50))
+            .background(trackColor)
+    ) {
+        if (clamped > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped)
+                    .fillMaxHeight()
+                    .background(color)
             )
         }
     }
