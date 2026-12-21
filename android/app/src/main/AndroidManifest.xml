@@ -77,6 +77,42 @@
                 android:resource="@xml/screen_note_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".feature.extras.LoveDaysWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_love_days_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/love_days_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".feature.extras.CycleSummaryWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_cycle_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cycle_summary_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".feature.extras.PetStatusWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_pet_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pet_status_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

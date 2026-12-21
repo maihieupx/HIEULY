@@ -71,15 +71,21 @@ fun WallpaperCropDialog(
     sourceBitmap: Bitmap,
     palette: HlyPalette,
     onDismiss: () -> Unit,
+    overrideAspect: Float? = null,
+    titleText: String = "Cắt & căn chỉnh hình nền",
     onConfirm: (workingBitmap: Bitmap, zoom: Float, panX: Float, panY: Float, boxW: Float, boxH: Float, aspect: Float) -> Unit,
 ) {
     val context = LocalContext.current
-    val targetAspect = remember {
-        val dm = context.resources.displayMetrics
-        if (dm.widthPixels > 0 && dm.heightPixels > 0) {
-            (dm.widthPixels.toFloat() / dm.heightPixels.toFloat()).coerceIn(0.42f, 0.72f)
+    val targetAspect = remember(overrideAspect) {
+        if (overrideAspect != null && overrideAspect > 0f) {
+            overrideAspect
         } else {
-            9f / 19.5f
+            val dm = context.resources.displayMetrics
+            if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+                (dm.widthPixels.toFloat() / dm.heightPixels.toFloat()).coerceIn(0.42f, 0.72f)
+            } else {
+                9f / 19.5f
+            }
         }
     }
 
@@ -132,7 +138,7 @@ fun WallpaperCropDialog(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Cắt & căn chỉnh hình nền",
+                        text = titleText,
                         color = palette.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold

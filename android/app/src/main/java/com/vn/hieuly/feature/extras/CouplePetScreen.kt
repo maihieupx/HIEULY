@@ -181,6 +181,8 @@ fun CouplePetScreen(onBack: () -> Unit) {
             container.api.getPet().onSuccess { resp ->
                 pet = resp.pet
                 logs = resp.logs
+                WidgetStore.savePetSummary(context, resp.pet.petName, resp.pet.age, resp.pet.ageStage, resp.pet.streakDays)
+                WidgetStore.refreshAllWidgets(context)
             }
         }
     }

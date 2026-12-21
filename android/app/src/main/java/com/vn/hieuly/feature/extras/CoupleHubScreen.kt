@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,6 +68,7 @@ fun CoupleHubScreen(
         HubTile("coupons", "Phiếu yêu thương", "Tặng & đổi đặc quyền ngọt ngào", Icons.Rounded.ConfirmationNumber, Color(0xFF7C3AED)),
         HubTile("screen_note", "Vẽ lên màn hình", "Lời nhắc nét vẽ realtime", Icons.Rounded.Brush, Color(0xFF2563EB)),
         HubTile("wellness", "Sức khỏe & Dùng máy", "Thời gian màn hình, bước, ngủ", Icons.Rounded.Favorite, Color(0xFF10B981)),
+        HubTile("widgets", "Widget màn hình chính", "Ngày yêu, avata & nền tùy chỉnh", Icons.Rounded.Widgets, Color(0xFFEC4899)),
     )
 
     Column(
