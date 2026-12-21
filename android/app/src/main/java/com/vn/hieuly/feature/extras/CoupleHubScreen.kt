@@ -19,10 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.MarkEmailRead
-import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -62,7 +62,7 @@ fun CoupleHubScreen(
         HubTile("memories", "Album kỷ niệm", "Dòng thời gian của 2 đứa", Icons.Rounded.PhotoLibrary, Color(0xFF8B5CF6)),
         HubTile("events", "Lịch hẹn & Đếm ngược", "Kỷ niệm, sinh nhật, chuyến đi", Icons.Rounded.Event, Color(0xFF06B6D4)),
         HubTile("wheel", "Vòng quay quyết định", "Ăn gì, đi đâu, thử thách", Icons.Rounded.Casino, Color(0xFF10B981)),
-        HubTile("pet", "Thú cưng / Cây chung", "Chăm sóc cùng lên cấp", Icons.Rounded.Pets, Color(0xFFF43F5E)),
+        HubTile("chat", "Box Chat", "Nhắn tin & gửi sticker vẽ", Icons.Rounded.ChatBubble, Color(0xFFF43F5E)),
         HubTile("coupons", "Phiếu yêu thương", "Tặng & đổi đặc quyền ngọt ngào", Icons.Rounded.ConfirmationNumber, Color(0xFF7C3AED)),
         HubTile("screen_note", "Vẽ lên màn hình", "Lời nhắc nét vẽ realtime", Icons.Rounded.Brush, Color(0xFF2563EB)),
     )

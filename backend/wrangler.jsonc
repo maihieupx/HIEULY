@@ -13,9 +13,9 @@
     "ALLOW_DEMO_AUTH": "true",
     "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com",
     "GITHUB_REPO": "maihieupx/HIEULY",
-    "LATEST_VERSION": "1.1.0",
-    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.1.0/HIEULY-v1.1.0-release.apk",
-    "LATEST_RELEASE_NOTES": "Bản nâng cấp lớn v1.1.0: nâng cấp toàn diện Chu kỳ (cẩm nang, checklist, gửi quan tâm nhanh, chạm từng ngày, thống kê & riêng tư), đổi tên tab Đồ dùng định kỳ, và thêm 7 tính năng cặp đôi mới (Câu hỏi mỗi ngày, Locket ảnh nhanh, Album kỷ niệm, Lịch hẹn & đếm ngược, Vòng quay ăn gì/đi đâu, Nuôi thú cưng/cây chung, Phiếu yêu thương)."
+    "LATEST_VERSION": "1.2.0",
+    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.2.0/HIEULY-v1.2.0-release.apk",
+    "LATEST_RELEASE_NOTES": "Thay tab Chat trên thanh công cụ bằng Thú cưng Studio (Chat chuyển vào Tiện ích ✨). Bổ sung 8 mẫu thú cưng vẽ tay siêu dễ thương, 5 phòng nền, 6 phụ kiện tủ đồ, Xu tình yêu, 4 thanh chỉ số, 6 hoạt động chăm sóc & nhật ký chung."
   },
   "d1_databases": [
     {

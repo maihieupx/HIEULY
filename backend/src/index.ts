@@ -1994,12 +1994,41 @@ function formatPet(r: Record<string, unknown>) {
     petType: String(r.pet_type || "cat"),
     xp: Number(r.xp || 0),
     level: Number(r.level || 1),
-    happiness: Number(r.happiness || 80),
+    happiness: Number(r.happiness ?? 80),
+    hunger: Number(r.hunger ?? 80),
+    energy: Number(r.energy ?? 85),
+    coins: Number(r.coins ?? 50),
+    accessory: String(r.accessory || "none"),
+    roomTheme: String(r.room_theme || "lavender"),
+    unlockedItems: (() => {
+      try {
+        const parsed = JSON.parse(String(r.unlocked_items_json || '["none","ribbon","lavender","sakura"]'));
+        return Array.isArray(parsed) ? parsed.map(String) : ["none", "ribbon", "lavender", "sakura"];
+      } catch {
+        return ["none", "ribbon", "lavender", "sakura"];
+      }
+    })(),
     lastFedBy: String(r.last_fed_by || ""),
     lastFedAt: Number(r.last_fed_at || 0),
     streakDays: Number(r.streak_days || 1),
     updatedAt: Number(r.updated_at || 0),
   };
+}
+
+async function getPetLogs(env: Env, coupleId: string) {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM pet_logs WHERE couple_id = ? ORDER BY created_at DESC LIMIT 20`,
+  )
+    .bind(coupleId)
+    .all();
+  return (results || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    userId: String(r.user_id),
+    userName: String(r.user_name || "Bạn"),
+    action: String(r.action),
+    detail: String(r.detail || ""),
+    createdAt: Number(r.created_at || 0),
+  }));
 }
 
 async function getOrCreatePet(env: Env, coupleId: string) {
@@ -2009,8 +2038,8 @@ async function getOrCreatePet(env: Env, coupleId: string) {
   if (!row) {
     const now = Date.now();
     await env.DB.prepare(
-      `INSERT OR IGNORE INTO couple_pet (couple_id, pet_name, pet_type, xp, level, happiness, last_fed_by, last_fed_at, streak_days, updated_at)
-       VALUES (?, 'Mochi', 'cat', 0, 1, 80, '', 0, 1, ?)`,
+      `INSERT OR IGNORE INTO couple_pet (couple_id, pet_name, pet_type, xp, level, happiness, hunger, energy, coins, accessory, room_theme, unlocked_items_json, last_fed_by, last_fed_at, streak_days, updated_at)
+       VALUES (?, 'Mochi', 'mochi_cat', 0, 1, 80, 80, 85, 50, 'none', 'lavender', '["none","ribbon","lavender","sakura"]', '', 0, 1, ?)`,
     )
       .bind(coupleId, now)
       .run();
@@ -2024,7 +2053,11 @@ async function getOrCreatePet(env: Env, coupleId: string) {
 app.get("/api/pet", async (c) => {
   const user = c.get("user");
   if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
-  return c.json({ pet: await getOrCreatePet(c.env, user.couple_id) });
+  const [pet, logs] = await Promise.all([
+    getOrCreatePet(c.env, user.couple_id),
+    getPetLogs(c.env, user.couple_id),
+  ]);
+  return c.json({ pet, logs });
 });
 
 app.post("/api/pet/interact", async (c) => {
@@ -2034,45 +2067,138 @@ app.post("/api/pet/interact", async (c) => {
     action?: string;
     petName?: string;
     petType?: string;
+    accessory?: string;
+    roomTheme?: string;
   };
   const current = await getOrCreatePet(c.env, user.couple_id);
   const action = (body.action || "pet").trim().toLowerCase();
   const now = Date.now();
+  const actorName = (user.nickname || user.full_name || "Bạn").trim();
 
   let xp = current.xp;
   let happiness = current.happiness;
+  let hunger = current.hunger;
+  let energy = current.energy;
+  let coins = current.coins;
+  let accessory = current.accessory;
+  let roomTheme = current.roomTheme;
+  const unlockedSet = new Set<string>(current.unlockedItems);
   let petName = current.petName;
   let petType = current.petType;
   let streakDays = current.streakDays;
   let lastFedBy = current.lastFedBy;
   let lastFedAt = current.lastFedAt;
+  let logDetail = "";
+
+  const validTypes = [
+    "mochi_cat", "shiba_pup", "bunny_cloud", "red_panda",
+    "capybara", "baby_penguin", "duckling", "sakura_plant",
+    "cat", "dog", "chick", "plant",
+  ];
+  const validAccessories = ["none", "ribbon", "crown", "sunglasses", "wizard_hat", "flower", "scarf"];
+  const validRooms = ["lavender", "sakura", "starry", "beach", "cozy"];
 
   if (action === "rename") {
     if (body.petName && body.petName.trim()) petName = body.petName.trim().slice(0, 24);
-    if (body.petType && ["cat", "dog", "chick", "plant"].includes(body.petType)) petType = body.petType;
+    if (body.petType && validTypes.includes(body.petType)) petType = body.petType;
+    logDetail = `đã cập nhật hồ sơ bé ${petName}`;
+  } else if (action === "equip") {
+    const cost = 30;
+    if (body.accessory && validAccessories.includes(body.accessory)) {
+      if (!unlockedSet.has(body.accessory)) {
+        if (coins < cost) return c.json({ error: `Cần ${cost} xu để mở khóa phụ kiện này!` }, 400);
+        coins -= cost;
+        unlockedSet.add(body.accessory);
+      }
+      accessory = body.accessory;
+      logDetail = `đã thay phụ kiện mới cho ${petName}`;
+    }
+    if (body.roomTheme && validRooms.includes(body.roomTheme)) {
+      if (!unlockedSet.has(body.roomTheme)) {
+        if (coins < cost) return c.json({ error: `Cần ${cost} xu để mở khóa phòng này!` }, 400);
+        coins -= cost;
+        unlockedSet.add(body.roomTheme);
+      }
+      roomTheme = body.roomTheme;
+      logDetail = `đã trang trí phòng mới cho ${petName}`;
+    }
   } else {
-    const xpGain = action === "feed" ? 25 : action === "play" ? 20 : action === "water" ? 18 : 15;
-    const happyGain = action === "pet" ? 15 : action === "play" ? 18 : 12;
-    xp += xpGain;
-    happiness = Math.min(100, happiness + happyGain);
+    if (action === "feed") {
+      hunger = Math.min(100, hunger + 25);
+      happiness = Math.min(100, happiness + 8);
+      xp += 22;
+      coins += 10;
+      logDetail = `đã cho ${petName} ăn (+22 XP, +10 xu)`;
+    } else if (action === "bath") {
+      happiness = Math.min(100, happiness + 18);
+      xp += 18;
+      coins += 8;
+      logDetail = `đã tắm rửa sạch sẽ cho ${petName} (+18 XP)`;
+    } else if (action === "play") {
+      happiness = Math.min(100, happiness + 24);
+      energy = Math.max(5, energy - 12);
+      hunger = Math.max(5, hunger - 8);
+      xp += 25;
+      coins += 12;
+      logDetail = `đã chơi đùa cùng ${petName} (+25 XP, +12 xu)`;
+    } else if (action === "sleep") {
+      energy = Math.min(100, energy + 30);
+      happiness = Math.min(100, happiness + 10);
+      xp += 12;
+      coins += 5;
+      logDetail = `đã ru ${petName} ngủ ngon (+30 năng lượng)`;
+    } else if (action === "treat") {
+      if (coins < 25) return c.json({ error: "Cần 25 xu để mua kẹo đặc biệt!" }, 400);
+      coins -= 25;
+      xp += 45;
+      happiness = Math.min(100, happiness + 25);
+      hunger = Math.min(100, hunger + 20);
+      logDetail = `đã tặng kẹo đặc biệt cho ${petName} (+45 XP!)`;
+    } else if (action === "water") {
+      hunger = Math.min(100, hunger + 18);
+      happiness = Math.min(100, happiness + 12);
+      xp += 18;
+      coins += 8;
+      logDetail = `đã tưới nước cho ${petName} (+18 XP)`;
+    } else {
+      happiness = Math.min(100, happiness + 15);
+      xp += 12;
+      coins += 6;
+      logDetail = `đã vuốt ve ${petName} (+12 XP, +6 xu)`;
+    }
+
     if (current.lastFedAt > 0) {
       const prevDay = new Date(current.lastFedAt + 7 * 3600 * 1000).toISOString().slice(0, 10);
       const todayVn = getVnToday();
-      if (prevDay !== todayVn) {
-        streakDays += 1;
-      }
+      if (prevDay !== todayVn) streakDays += 1;
     }
     lastFedBy = user.id;
     lastFedAt = now;
   }
 
   const level = 1 + Math.floor(xp / 100);
+  const unlockedItems = Array.from(unlockedSet);
+
   await c.env.DB.prepare(
-    `UPDATE couple_pet SET pet_name = ?, pet_type = ?, xp = ?, level = ?, happiness = ?, last_fed_by = ?, last_fed_at = ?, streak_days = ?, updated_at = ?
+    `UPDATE couple_pet
+     SET pet_name = ?, pet_type = ?, xp = ?, level = ?, happiness = ?, hunger = ?, energy = ?, coins = ?, accessory = ?, room_theme = ?, unlocked_items_json = ?, last_fed_by = ?, last_fed_at = ?, streak_days = ?, updated_at = ?
      WHERE couple_id = ?`,
   )
-    .bind(petName, petType, xp, level, happiness, lastFedBy, lastFedAt, streakDays, now, user.couple_id)
+    .bind(
+      petName, petType, xp, level, happiness, hunger, energy, coins,
+      accessory, roomTheme, JSON.stringify(unlockedItems),
+      lastFedBy, lastFedAt, streakDays, now, user.couple_id,
+    )
     .run();
+
+  if (logDetail) {
+    await c.env.DB.prepare(
+      `INSERT INTO pet_logs (id, couple_id, user_id, user_name, action, detail, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(generateId(), user.couple_id, user.id, actorName, action, logDetail, now)
+      .run();
+  }
 
   const pet = {
     coupleId: user.couple_id,
@@ -2081,11 +2207,18 @@ app.post("/api/pet/interact", async (c) => {
     xp,
     level,
     happiness,
+    hunger,
+    energy,
+    coins,
+    accessory,
+    roomTheme,
+    unlockedItems,
     lastFedBy,
     lastFedAt,
     streakDays,
     updatedAt: now,
   };
+  const logs = await getPetLogs(c.env, user.couple_id);
 
   c.executionCtx.waitUntil(
     emitToCouple(c.env, user.couple_id, {
@@ -2095,7 +2228,7 @@ app.post("/api/pet/interact", async (c) => {
       payload: { ...pet, action },
     }),
   );
-  return c.json({ pet });
+  return c.json({ pet, logs });
 });
 
 // ---------- Love Coupons ----------

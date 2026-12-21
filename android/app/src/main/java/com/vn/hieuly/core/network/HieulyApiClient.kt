@@ -526,16 +526,18 @@ class HieulyApiClient(
     suspend fun deleteEvent(id: String): Result<Unit> =
         execute("DELETE", "/api/events/$id").map { }
 
-    // Couple Virtual Pet / Plant
-    suspend fun getPet(): Result<CouplePet> =
+    // Couple Virtual Pet / Plant Studio
+    suspend fun getPet(): Result<CouplePetResponse> =
         execute("GET", "/api/pet")
-            .mapCatching { json.decodeFromString<CouplePetResponse>(it).pet }
+            .mapCatching { json.decodeFromString<CouplePetResponse>(it) }
 
     suspend fun interactPet(
         action: String,
         petName: String? = null,
         petType: String? = null,
-    ): Result<CouplePet> =
+        accessory: String? = null,
+        roomTheme: String? = null,
+    ): Result<CouplePetResponse> =
         execute(
             "POST",
             "/api/pet/interact",
@@ -543,8 +545,10 @@ class HieulyApiClient(
                 put("action", action)
                 if (!petName.isNullOrBlank()) put("petName", petName)
                 if (!petType.isNullOrBlank()) put("petType", petType)
+                if (!accessory.isNullOrBlank()) put("accessory", accessory)
+                if (!roomTheme.isNullOrBlank()) put("roomTheme", roomTheme)
             }
-        ).mapCatching { json.decodeFromString<CouplePetResponse>(it).pet }
+        ).mapCatching { json.decodeFromString<CouplePetResponse>(it) }
 
     // Love Coupons
     suspend fun getCoupons(): Result<List<LoveCoupon>> =

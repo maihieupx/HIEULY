@@ -8,9 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +62,7 @@ private data class NavTab(val route: String, val label: String, val icon: ImageV
 private val bottomTabs = listOf(
     NavTab("home", "Trang chủ", Icons.Rounded.Home),
     NavTab("mood", "Tâm trạng", Icons.Rounded.Mood),
-    NavTab("chat", "Chat", Icons.Rounded.ChatBubble),
+    NavTab("pet", "Thú cưng", Icons.Rounded.Pets),
     NavTab("wishlist", "Wishlist", Icons.Rounded.CardGiftcard),
     NavTab("cycle", "Chu kỳ", Icons.Rounded.CalendarMonth),
 )
@@ -231,7 +231,7 @@ fun AppNavHost(
                             onBack = { currentRoute = "extras" }
                         )
                         "pet" -> CouplePetScreen(
-                            onBack = { currentRoute = "extras" }
+                            onBack = { currentRoute = "home" }
                         )
                         "coupons" -> LoveCouponsScreen(
                             user = user,

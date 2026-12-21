@@ -339,15 +339,21 @@ data class CoupleEventListResponse(val items: List<CoupleEvent> = emptyList())
 @Serializable
 data class CoupleEventItemResponse(val item: CoupleEvent)
 
-// ---------- Couple Virtual Pet / Plant ----------
+// ---------- Couple Virtual Pet / Plant Studio ----------
 @Serializable
 data class CouplePet(
     val coupleId: String = "",
     val petName: String = "Mochi",
-    val petType: String = "cat",
+    val petType: String = "mochi_cat",
     val xp: Int = 0,
     val level: Int = 1,
     val happiness: Int = 80,
+    val hunger: Int = 80,
+    val energy: Int = 85,
+    val coins: Int = 50,
+    val accessory: String = "none",
+    val roomTheme: String = "lavender",
+    val unlockedItems: List<String> = listOf("none", "ribbon", "lavender", "sakura"),
     val lastFedBy: String = "",
     val lastFedAt: Long = 0L,
     val streakDays: Int = 1,
@@ -355,7 +361,20 @@ data class CouplePet(
 )
 
 @Serializable
-data class CouplePetResponse(val pet: CouplePet)
+data class PetLog(
+    val id: String = "",
+    val userId: String = "",
+    val userName: String = "Bạn",
+    val action: String = "",
+    val detail: String = "",
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class CouplePetResponse(
+    val pet: CouplePet,
+    val logs: List<PetLog> = emptyList(),
+)
 
 // ---------- Love Coupons ----------
 @Serializable
