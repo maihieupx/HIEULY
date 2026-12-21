@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -50,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -135,6 +137,8 @@ fun WellnessScreen(
     var mine by remember { mutableStateOf(WellnessStats()) }
     var partner by remember { mutableStateOf(WellnessStats()) }
     var localDetailed by remember { mutableStateOf(DetailedScreenTime()) }
+    var selectedDaysAgo by remember { mutableIntStateOf(0) }
+    var dayPartnerStats by remember { mutableStateOf(WellnessStats()) }
     var syncing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var showManualDialog by remember { mutableStateOf(false) }
@@ -146,12 +150,28 @@ fun WellnessScreen(
     val hcAvailable = remember { WellnessSyncHelper.isHealthConnectAvailable(context) }
     val healthLabel = remember { WellnessSyncHelper.detectHealthAppLabel(context) }
 
-    fun loadRemote() {
+    fun loadRemote(dateStr: String? = null) {
         scope.launch {
-            container.api.getWellness().onSuccess { resp ->
-                mine = resp.mine
-                partner = resp.partner
+            container.api.getWellness(dateStr).onSuccess { resp ->
+                if (dateStr == null) {
+                    mine = resp.mine
+                    partner = resp.partner
+                    dayPartnerStats = resp.partner
+                } else {
+                    dayPartnerStats = resp.partner
+                }
             }
+        }
+    }
+
+    fun loadSelectedDay(daysAgo: Int) {
+        val clamped = daysAgo.coerceIn(0, 6)
+        selectedDaysAgo = clamped
+        val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -clamped) }
+        val apiDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+        scope.launch {
+            localDetailed = WellnessSyncHelper.readDetailedScreenTimeForDay(context, clamped)
+            loadRemote(if (clamped == 0) null else apiDate)
         }
     }
 
@@ -375,6 +395,50 @@ fun WellnessScreen(
                     }
 
                     WellnessTab.SCREEN_TIME -> {
+                        // Day switcher strip (Today + previous 6 days!)
+                        val selCal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -selectedDaysAgo) }
+                        val selLabel = when (selectedDaysAgo) {
+                            0 -> "Hôm nay"
+                            1 -> "Hôm qua"
+                            else -> SimpleDateFormat("EEEE, dd/MM", Locale("vi", "VN")).format(selCal.time)
+                        }
+                        LiquidGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 18.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronLeft,
+                                    contentDescription = "Ngày trước",
+                                    tint = if (selectedDaysAgo < 6) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = selectedDaysAgo < 6) { loadSelectedDay(selectedDaysAgo + 1) }
+                                        .padding(5.dp)
+                                )
+                                Text(
+                                    text = selLabel,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Ngày sau",
+                                    tint = if (selectedDaysAgo > 0) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = selectedDaysAgo > 0) { loadSelectedDay(selectedDaysAgo - 1) }
+                                        .padding(5.dp)
+                                )
+                            }
+                        }
+
                         if (!hasUsage) {
                             LiquidGlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -395,20 +459,24 @@ fun WellnessScreen(
                         }
 
                         // ColorOS Digital Wellbeing–style 24-hour Stacked Bar Chart Card!
-                        DigitalWellbeingChartCard(detailed = localDetailed, fallbackTotalMins = mine.screenTimeMinutes)
+                        DigitalWellbeingChartCard(
+                            dayLabel = selLabel,
+                            detailed = localDetailed,
+                            fallbackTotalMins = if (selectedDaysAgo == 0) mine.screenTimeMinutes else 0
+                        )
 
                         // App Breakdown Card with REAL launcher icons & display names!
-                        val myApps = if (localDetailed.topApps.isNotEmpty()) localDetailed.topApps else mine.topApps
+                        val myApps = if (localDetailed.topApps.isNotEmpty() || selectedDaysAgo > 0) localDetailed.topApps else mine.topApps
                         DigitalWellbeingAppListCard(
-                            header = "Chi tiết ứng dụng của bạn",
+                            header = "Chi tiết ứng dụng ($selLabel)",
                             apps = myApps,
-                            emptyHint = "Chưa có dữ liệu ứng dụng. Hãy cấp quyền Usage Access và nhấn Đồng bộ."
+                            emptyHint = if (selectedDaysAgo == 0) "Chưa có dữ liệu ứng dụng. Hãy cấp quyền Usage Access và nhấn Đồng bộ." else "Không có dữ liệu sử dụng được ghi nhận cho ngày này."
                         )
 
                         DigitalWellbeingAppListCard(
-                            header = "Chi tiết ứng dụng của $partnerName (${fmtMinutesLong(partner.screenTimeMinutes)})",
-                            apps = partner.topApps,
-                            emptyHint = "$partnerName chưa đồng bộ thời gian sử dụng hôm nay."
+                            header = "Chi tiết ứng dụng của $partnerName (${fmtMinutesLong(dayPartnerStats.screenTimeMinutes)})",
+                            apps = dayPartnerStats.topApps,
+                            emptyHint = "$partnerName chưa đồng bộ thời gian sử dụng cho ngày này."
                         )
                     }
 
@@ -555,7 +623,7 @@ fun WellnessScreen(
 }
 
 @Composable
-private fun DigitalWellbeingChartCard(detailed: DetailedScreenTime, fallbackTotalMins: Int) {
+private fun DigitalWellbeingChartCard(dayLabel: String, detailed: DetailedScreenTime, fallbackTotalMins: Int) {
     val palette = LocalHlyPalette.current
     val totalMins = if (detailed.totalMinutes > 0) detailed.totalMinutes else fallbackTotalMins
     val trackBg = if (palette.isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f)
@@ -565,7 +633,7 @@ private fun DigitalWellbeingChartCard(detailed: DetailedScreenTime, fallbackTota
         cornerRadius = 26.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Hôm nay", fontSize = 13.sp, color = palette.textSecondary, fontWeight = FontWeight.Medium)
+            Text(dayLabel, fontSize = 13.sp, color = palette.textSecondary, fontWeight = FontWeight.Medium)
             Text(fmtMinutesLong(totalMins), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
 
             Row(modifier = Modifier.fillMaxWidth().height(150.dp), verticalAlignment = Alignment.Bottom) {

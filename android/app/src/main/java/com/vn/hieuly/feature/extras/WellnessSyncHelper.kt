@@ -248,10 +248,13 @@ object WellnessSyncHelper {
     }
 
     /**
-     * Tính chính xác Thời gian sử dụng màn hình hôm nay (00:00 -> hiện tại) bằng UsageEvents,
-     * chia từng giờ (24 cột) & phân loại danh mục, tự động loại bỏ hoàn toàn Màn hình chính / Launcher.
+     * Tính chính xác Thời gian sử dụng màn hình của 1 ngày (daysAgo = 0: hôm nay, 1: hôm qua, ...):
+     * - Theo dõi theo từng (packageName, className) và gộp các khoảng thời gian chồng lấp (merge intervals)
+     *   để KHÔNG bao giờ bị mất phút khi chuyển màn hình trong Messenger/TikTok!
+     * - Quét lùi 6 giờ trước 00:00 để không mất phiên mở xuyên nửa đêm.
+     * - Loại bỏ hoàn toàn colordirectservice, dịch vụ nền ẩn và màn hình chính (như Digital Wellbeing).
      */
-    fun readDetailedScreenTimeToday(context: Context): DetailedScreenTime {
+    fun readDetailedScreenTimeForDay(context: Context, daysAgo: Int = 0): DetailedScreenTime {
         if (!hasUsageAccess(context)) return DetailedScreenTime()
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return DetailedScreenTime()
         val pm = context.packageManager
@@ -259,14 +262,19 @@ object WellnessSyncHelper {
         val launchablePkgs = getLaunchablePackages(context)
 
         val cal = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -daysAgo.coerceIn(0, 14))
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
         val startOfDay = cal.timeInMillis
-        val now = System.currentTimeMillis()
-        if (now <= startOfDay) return DetailedScreenTime()
+        val endOfDay = if (daysAgo == 0) {
+            System.currentTimeMillis()
+        } else {
+            startOfDay + 24 * 3600_000L
+        }
+        if (endOfDay <= startOfDay) return DetailedScreenTime()
 
         val labelCache = mutableMapOf<String, String>()
         val infoCache = mutableMapOf<String, ApplicationInfo?>()
@@ -281,64 +289,133 @@ object WellnessSyncHelper {
             return label to info
         }
 
-        val perAppMs = mutableMapOf<String, Long>()
-        val hourlySocial = FloatArray(24)
-        val hourlyVideo = FloatArray(24)
-        val hourlyUtility = FloatArray(24)
-        val hourlyOther = FloatArray(24)
-        val activeStartMs = mutableMapOf<String, Long>()
+        // Collect raw [start, end] intervals per package (supports multi-activity apps like Messenger!)
+        val rawIntervals = mutableMapOf<String, MutableList<Pair<Long, Long>>>()
+        // Track active start timestamp per "pkg/className"
+        val activeActivities = mutableMapOf<String, Long>()
+        var screenOn = true
 
-        fun addSession(pkg: String, sMs: Long, eMs: Long) {
-            if (eMs <= sMs) return
-            val clampedEnd = minOf(eMs, sMs + 4 * 3600_000L, now)
-            val start = maxOf(sMs, startOfDay)
-            if (clampedEnd <= start) return
-            val (label, info) = resolveInfo(pkg)
+        fun recordInterval(pkg: String, sMs: Long, eMs: Long) {
+            val s = maxOf(sMs, startOfDay)
+            val e = minOf(eMs, endOfDay)
+            if (e <= s) return
+            val (label, _) = resolveInfo(pkg)
             if (isIgnoredPackage(pkg, context.packageName, homePkgs, launchablePkgs, label)) return
-
-            perAppMs[pkg] = (perAppMs[pkg] ?: 0L) + (clampedEnd - start)
-            val cat = classifyAppCategory(pkg, info)
-
-            // Split duration cleanly across hourly buckets [0..23]
-            var cursor = start
-            while (cursor < clampedEnd) {
-                val hourIdx = (((cursor - startOfDay) / 3600_000L).toInt()).coerceIn(0, 23)
-                val hourEnd = startOfDay + (hourIdx + 1) * 3600_000L
-                val segEnd = minOf(clampedEnd, hourEnd)
-                val mins = (segEnd - cursor) / 60_000f
-                when (cat) {
-                    "social" -> hourlySocial[hourIdx] += mins
-                    "video" -> hourlyVideo[hourIdx] += mins
-                    "utility" -> hourlyUtility[hourIdx] += mins
-                    else -> hourlyOther[hourIdx] += mins
-                }
-                cursor = segEnd
-            }
+            rawIntervals.getOrPut(pkg) { mutableListOf() }.add(s to e)
         }
 
-        val events = runCatching { usm.queryEvents(startOfDay, now) }.getOrNull()
+        val queryStart = startOfDay - 6 * 3600_000L
+        val events = runCatching { usm.queryEvents(queryStart, endOfDay) }.getOrNull()
         if (events != null) {
             val ev = UsageEvents.Event()
             while (events.hasNextEvent()) {
                 events.getNextEvent(ev)
                 val pkg = ev.packageName ?: continue
+                val cls = ev.className ?: ""
+                val key = "$pkg|$cls"
                 when (ev.eventType) {
+                    UsageEvents.Event.SCREEN_INTERACTIVE -> {
+                        screenOn = true
+                    }
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
+                        screenOn = false
+                        activeActivities.forEach { (k, st) ->
+                            val openPkg = k.substringBefore('|')
+                            recordInterval(openPkg, st, ev.timeStamp)
+                        }
+                        activeActivities.clear()
+                    }
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
-                        if (!activeStartMs.containsKey(pkg)) activeStartMs[pkg] = ev.timeStamp
+                        if (screenOn || ev.timeStamp >= startOfDay) {
+                            activeActivities[key] = ev.timeStamp
+                        }
                     }
                     UsageEvents.Event.ACTIVITY_PAUSED,
                     UsageEvents.Event.ACTIVITY_STOPPED -> {
-                        val st = activeStartMs.remove(pkg)
-                        if (st != null) addSession(pkg, st, ev.timeStamp)
-                    }
-                    UsageEvents.Event.SCREEN_NON_INTERACTIVE,
-                    UsageEvents.Event.KEYGUARD_SHOWN -> {
-                        activeStartMs.forEach { (openPkg, st) -> addSession(openPkg, st, ev.timeStamp) }
-                        activeStartMs.clear()
+                        val st = activeActivities.remove(key)
+                        if (st != null) {
+                            recordInterval(pkg, st, ev.timeStamp)
+                        } else {
+                            // Fallback if className was empty on pause
+                            val fallbackKey = activeActivities.keys.firstOrNull { it.startsWith("$pkg|") }
+                            if (fallbackKey != null) {
+                                val fSt = activeActivities.remove(fallbackKey)
+                                if (fSt != null) recordInterval(pkg, fSt, ev.timeStamp)
+                            }
+                        }
                     }
                 }
             }
-            activeStartMs.forEach { (openPkg, st) -> addSession(openPkg, st, now) }
+            activeActivities.forEach { (k, st) ->
+                val openPkg = k.substringBefore('|')
+                recordInterval(openPkg, st, endOfDay)
+            }
+        }
+
+        // Merge overlapping intervals per package so Messenger screen transitions NEVER drop or double-count!
+        val perAppMs = mutableMapOf<String, Long>()
+        val hourlySocial = FloatArray(24)
+        val hourlyVideo = FloatArray(24)
+        val hourlyUtility = FloatArray(24)
+        val hourlyOther = FloatArray(24)
+
+        rawIntervals.forEach { (pkg, list) ->
+            if (list.isEmpty()) return@forEach
+            list.sortBy { it.first }
+            val merged = mutableListOf<Pair<Long, Long>>()
+            var curS = list[0].first
+            var curE = list[0].second
+            for (i in 1 until list.size) {
+                val (ns, ne) = list[i]
+                if (ns <= curE) {
+                    curE = maxOf(curE, ne)
+                } else {
+                    merged.add(curS to curE)
+                    curS = ns
+                    curE = ne
+                }
+            }
+            merged.add(curS to curE)
+
+            val (_, info) = resolveInfo(pkg)
+            val cat = classifyAppCategory(pkg, info)
+            var pkgTotal = 0L
+            merged.forEach { (s, e) ->
+                pkgTotal += (e - s)
+                var cursor = s
+                while (cursor < e) {
+                    val hourIdx = (((cursor - startOfDay) / 3600_000L).toInt()).coerceIn(0, 23)
+                    val hourEnd = startOfDay + (hourIdx + 1) * 3600_000L
+                    val segEnd = minOf(e, hourEnd)
+                    val mins = (segEnd - cursor) / 60_000f
+                    when (cat) {
+                        "social" -> hourlySocial[hourIdx] += mins
+                        "video" -> hourlyVideo[hourIdx] += mins
+                        "utility" -> hourlyUtility[hourIdx] += mins
+                        else -> hourlyOther[hourIdx] += mins
+                    }
+                    cursor = segEnd
+                }
+            }
+            perAppMs[pkg] = pkgTotal
+        }
+
+        // Reconcile against Digital Wellbeing aggregate bucket if it reports slightly higher (never drops!)
+        val bucketStats = runCatching {
+            usm.queryAndAggregateUsageStats(startOfDay, endOfDay)
+        }.getOrNull()
+        bucketStats?.forEach { (pkg, stat) ->
+            val (label, _) = resolveInfo(pkg)
+            if (isIgnoredPackage(pkg, context.packageName, homePkgs, launchablePkgs, label)) return@forEach
+            val bucketMs = stat.totalTimeInForeground
+            val evtMs = perAppMs[pkg] ?: 0L
+            // Only use bucket when strictly matching this day's range and within reasonable bounds
+            if (bucketMs > evtMs && bucketMs <= (endOfDay - startOfDay)) {
+                val extraMins = (bucketMs - evtMs) / 60_000L
+                if (extraMins in 1L..240L && daysAgo == 0) {
+                    perAppMs[pkg] = bucketMs
+                }
+            }
         }
 
         val filtered = perAppMs.filter { (_, ms) -> ms >= 30_000L }
@@ -374,6 +451,9 @@ object WellnessSyncHelper {
             otherMinutes = hourlyOther.sum().toInt(),
         )
     }
+
+    fun readDetailedScreenTimeToday(context: Context): DetailedScreenTime =
+        readDetailedScreenTimeForDay(context, 0)
 
     suspend fun readHealthConnectData(context: Context): Pair<Int, Int> {
         if (!hasHealthConnectPermissions(context)) return 0 to 0
