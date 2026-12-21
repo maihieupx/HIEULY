@@ -13,9 +13,9 @@
     "ALLOW_DEMO_AUTH": "true",
     "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com",
     "GITHUB_REPO": "maihieupx/HIEULY",
-    "LATEST_VERSION": "1.0.7",
-    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.7/HIEULY-v1.0.7-release.apk",
-    "LATEST_RELEASE_NOTES": "Sửa bộ đếm ngày yêu tính cả ngày bắt đầu là Ngày 1 (05/08/2026 → 21/12/2026 = 139 ngày) ở cả Trang chủ và thông báo cột mốc."
+    "LATEST_VERSION": "1.0.8",
+    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.8/HIEULY-v1.0.8-release.apk",
+    "LATEST_RELEASE_NOTES": "Chỉnh mốc giờ thả cảm xúc vào hũ theo giờ Việt Nam: Sáng sau 10:00, Trưa sau 14:00, Tối sau 21:00 (khóa cả trên app lẫn server)."
   },
   "d1_databases": [
     {

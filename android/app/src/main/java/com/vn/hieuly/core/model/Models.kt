@@ -95,19 +95,21 @@ enum class MoodType(val apiKey: String, val labelVi: String) {
     }
 }
 
-enum class MoodSlot(val apiKey: String, val labelVi: String) {
-    MORNING("morning", "Sáng"),
-    NOON("noon", "Trưa"),
-    EVENING("evening", "Tối");
+enum class MoodSlot(val apiKey: String, val labelVi: String, val minHour: Int) {
+    MORNING("morning", "Sáng", 10),
+    NOON("noon", "Trưa", 14),
+    EVENING("evening", "Tối", 21);
+
+    fun isUnlocked(hour: Int = java.time.LocalTime.now().hour): Boolean = hour >= minHour
 
     companion object {
         fun fromKey(key: String): MoodSlot =
             entries.firstOrNull { it.apiKey.equals(key, ignoreCase = true) } ?: MORNING
 
         fun currentSlot(hour: Int = java.time.LocalTime.now().hour): MoodSlot = when {
-            hour < 12 -> MORNING
-            hour < 18 -> NOON
-            else -> EVENING
+            hour >= EVENING.minHour -> EVENING
+            hour >= NOON.minHour -> NOON
+            else -> MORNING
         }
     }
 }

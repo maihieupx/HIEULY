@@ -807,6 +807,14 @@ app.post("/api/moods", async (c) => {
   }
 
   const entryDate = (body.entryDate || todayIso()).slice(0, 10);
+  // Enforce Vietnam timezone (UTC+7) mood-drop opening times: morning >= 10h, noon >= 14h, evening >= 21h
+  const vnNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const vnTodayIso = vnNow.toISOString().slice(0, 10);
+  const vnHour = vnNow.getUTCHours();
+  const minHours: Record<string, number> = { morning: 10, noon: 14, evening: 21 };
+  if (entryDate === vnTodayIso && vnHour < minHours[slot]) {
+    return c.json({ error: `Buổi ${slotLabels[slot]} chỉ được thả sau ${minHours[slot]}:00!` }, 403);
+  }
   const { results: todayRows } = await c.env.DB.prepare(
     `SELECT id, slot FROM mood_entries WHERE couple_id = ? AND user_id = ? AND entry_date = ?`,
   )

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -153,7 +154,14 @@ fun MoodJarScreen(
     var viewMode by remember { mutableStateOf("day") } // "day" = Theo ngày, "month" = Cả tháng
     var selectedDate by remember { mutableStateOf(today) }
     var entries by remember { mutableStateOf<List<MoodEntry>>(emptyList()) }
-    var selectedSlot by remember { mutableStateOf(MoodSlot.currentSlot()) }
+    var currentHour by remember { mutableIntStateOf(java.time.LocalTime.now().hour) }
+    var selectedSlot by remember { mutableStateOf(MoodSlot.currentSlot(currentHour)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            currentHour = java.time.LocalTime.now().hour
+        }
+    }
     var selectedMood by remember { mutableStateOf<MoodType?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var inspectedEntry by remember { mutableStateOf<MoodEntry?>(null) }
@@ -186,7 +194,8 @@ fun MoodJarScreen(
                 val todayDone = entries.filter { it.userId == user.id && it.entryDate == todayIso }
                 val doneSet = todayDone.map { MoodSlot.fromKey(it.slot) }.toSet()
                 if (selectedSlot in doneSet) {
-                    MoodSlot.entries.firstOrNull { it !in doneSet }?.let { selectedSlot = it }
+                    MoodSlot.entries.firstOrNull { it !in doneSet && it.isUnlocked(currentHour) }?.let { selectedSlot = it }
+                        ?: MoodSlot.entries.firstOrNull { it !in doneSet }?.let { selectedSlot = it }
                 }
                 selectedMood = todayDone.lastOrNull()?.let { MoodType.fromKey(it.moodType) }
             }
@@ -515,16 +524,28 @@ fun MoodJarScreen(
     }
 
     fun dropMoodOptimistic(mood: MoodType) {
+        val nowHour = java.time.LocalTime.now().hour
+        currentHour = nowHour
         if (completedSlots.size >= 3) {
             statusText = "Hôm nay bạn đã thả đủ 3 lần (Sáng, Trưa, Tối) rồi!"
             return
         }
         if (selectedSlot in completedSlots) {
-            val next = MoodSlot.entries.firstOrNull { it !in completedSlots }
-            if (next != null) {
-                selectedSlot = next
-                statusText = "Chuyển sang buổi ${next.labelVi} — chạm lại để thả!"
+            val nextUnlocked = MoodSlot.entries.firstOrNull { it !in completedSlots && it.isUnlocked(nowHour) }
+            if (nextUnlocked != null) {
+                selectedSlot = nextUnlocked
+                statusText = "Chuyển sang buổi ${nextUnlocked.labelVi} — chạm lại để thả!"
+            } else {
+                val nextLocked = MoodSlot.entries.firstOrNull { it !in completedSlots }
+                if (nextLocked != null) {
+                    selectedSlot = nextLocked
+                    statusText = "Buổi ${nextLocked.labelVi} chỉ được thả sau ${nextLocked.minHour}:00!"
+                }
             }
+            return
+        }
+        if (!selectedSlot.isUnlocked(nowHour)) {
+            statusText = "Buổi ${selectedSlot.labelVi} chỉ được thả sau ${selectedSlot.minHour}:00!"
             return
         }
 
@@ -555,7 +576,8 @@ fun MoodJarScreen(
             spawnBodyAtMouth(tempEntry, bounds)
         }
         statusText = "Đã thả ${mood.labelVi} (${targetSlot.labelVi})!"
-        MoodSlot.entries.firstOrNull { it != targetSlot && it !in completedSlots }?.let { selectedSlot = it }
+        MoodSlot.entries.firstOrNull { it != targetSlot && it !in completedSlots && it.isUnlocked(nowHour) }?.let { selectedSlot = it }
+            ?: MoodSlot.entries.firstOrNull { it != targetSlot && it !in completedSlots }?.let { selectedSlot = it }
 
         // Persist to Cloudflare D1 asynchronously in background
         scope.launch {
@@ -596,8 +618,8 @@ fun MoodJarScreen(
         )
 
         Text(
-            text = if (remainingToday > 0) "Còn $remainingToday/3 lần thả hôm nay (Sáng • Trưa • Tối)" else "Bạn đã thả đủ 3 lần hôm nay ❤️",
-            fontSize = 12.sp,
+            text = if (remainingToday > 0) "Sáng sau 10h • Trưa sau 14h • Tối sau 21h (còn $remainingToday/3 lần)" else "Bạn đã thả đủ 3 lần hôm nay ❤️",
+            fontSize = 11.5.sp,
             color = palette.textSecondary,
             fontWeight = FontWeight.Medium
         )
@@ -615,32 +637,41 @@ fun MoodJarScreen(
             ) {
                 MoodSlot.entries.forEach { slot ->
                     val done = slot in completedSlots
+                    val unlocked = slot.isUnlocked(currentHour)
                     val active = selectedSlot == slot
                     val bg = when {
-                        active -> palette.accent
+                        active && unlocked -> palette.accent
+                        active && !unlocked -> palette.textSecondary.copy(alpha = 0.22f)
                         done -> Color(0xFF10B981).copy(alpha = 0.20f)
                         else -> Color.Transparent
                     }
                     val fg = when {
-                        active -> Color.White
+                        active && unlocked -> Color.White
                         done -> Color(0xFF0E9F6E)
+                        !unlocked -> palette.textSecondary
                         else -> palette.textPrimary
                     }
                     Row(
                         modifier = Modifier
                             .background(bg, RoundedCornerShape(16.dp))
                             .clickable {
+                                currentHour = java.time.LocalTime.now().hour
                                 selectedSlot = slot
-                                if (done) statusText = "Buổi ${slot.labelVi} bạn đã thả rồi!"
+                                when {
+                                    done -> statusText = "Buổi ${slot.labelVi} bạn đã thả rồi!"
+                                    !slot.isUnlocked(currentHour) -> statusText = "Buổi ${slot.labelVi} chỉ được thả sau ${slot.minHour}:00!"
+                                }
                             }
-                            .padding(horizontal = 14.dp, vertical = 5.dp),
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (done) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
+                        when {
+                            done -> Icon(Icons.Default.Check, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
+                            !unlocked -> Icon(Icons.Default.Lock, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
                         }
-                        Text(slot.labelVi, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg)
+                        val label = if (!unlocked && !done) "${slot.labelVi} (${slot.minHour}h)" else slot.labelVi
+                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg)
                     }
                 }
             }
