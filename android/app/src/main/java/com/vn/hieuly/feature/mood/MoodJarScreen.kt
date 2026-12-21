@@ -68,7 +68,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,9 +86,12 @@ import com.vn.hieuly.ui.LiquidGlassCard
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.util.Date
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -714,9 +717,10 @@ fun MoodJarScreen(
                     }
                     Text(
                         text = mood.labelVi,
-                        fontSize = 10.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                         color = if (isSelected) palette.textPrimary else palette.textSecondary
                     )
@@ -910,50 +914,56 @@ fun MoodJarScreen(
             }
         }
 
-        // Bottom Liquid Glass Action Row
-        Row(
+        // Bottom status + Liquid Glass Action Row (full status text — never truncated with ...)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = statusText ?: "${visibleEntries.size} cảm xúc${if (viewMode == "day") " ngày này" else " tháng này"}",
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 color = palette.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(end = 6.dp)
+                modifier = Modifier.fillMaxWidth()
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ActionGlassPill(Icons.Default.History, "Lịch sử") { showHistoryDialog = true }
-                ActionGlassPill(Icons.Default.Refresh, "Lắc") { shakeJar() }
-                ActionGlassPill(Icons.Default.Share, "Chia sẻ") {
-                    shareMoodJarBitmap(
-                        context,
-                        if (viewMode == "day") dateTitle else monthTitle,
-                        if (selectedTab == 0) "Mình" else partnerNick,
-                        visibleEntries
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ActionGlassPill(Icons.Default.History, "Lịch sử") { showHistoryDialog = true }
+                    ActionGlassPill(Icons.Default.Refresh, "Lắc") { shakeJar() }
+                    ActionGlassPill(Icons.Default.Share, "Chia sẻ") {
+                        shareMoodJarBitmap(
+                            context,
+                            if (viewMode == "day") dateTitle else monthTitle,
+                            if (selectedTab == 0) "Mình" else partnerNick,
+                            visibleEntries
+                        )
+                    }
                 }
             }
         }
     }
 
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+
     // Detail dialog for tapped mood blob
     inspectedEntry?.let { entry ->
         val mood = MoodType.fromKey(entry.moodType)
         val slot = MoodSlot.fromKey(entry.slot)
+        val timeText = if (entry.createdAt > 0L) timeFmt.format(Date(entry.createdAt)) else "--:--"
         AlertDialog(
             onDismissRequest = { inspectedEntry = null },
             title = { Text("Cảm xúc: ${mood.labelVi}") },
-            text = { Text("Ngày: ${entry.entryDate}\nBuổi: ${slot.labelVi}\n${entry.note.ifBlank { "Không có ghi chú thêm" }}") },
+            text = { Text("Ngày: ${entry.entryDate}\nBuổi: ${slot.labelVi} • Lúc $timeText\n${entry.note.ifBlank { "Không có ghi chú thêm" }}") },
             confirmButton = { TextButton(onClick = { inspectedEntry = null }) { Text("Đóng") } }
         )
     }
 
-    // Daily History Dialog — review every day's Sáng / Trưa / Tối moods
+    // Daily History Dialog — review every day's Sáng / Trưa / Tối moods with full text & drop time
     if (showHistoryDialog) {
         val grouped = remember(ownerEntries) {
             ownerEntries.groupBy { it.entryDate }.entries.sortedByDescending { it.key }
@@ -972,7 +982,7 @@ fun MoodJarScreen(
                     Text("Chưa có cảm xúc nào được thả trong $monthTitle.", fontSize = 13.sp, color = palette.textSecondary)
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(grouped, key = { it.key }) { (dateStr, dayList) ->
@@ -989,7 +999,7 @@ fun MoodJarScreen(
                                         showHistoryDialog = false
                                     }
                                     .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     text = parsed?.format(dateFmt) ?: dateStr,
@@ -997,28 +1007,46 @@ fun MoodJarScreen(
                                     fontSize = 13.sp,
                                     color = palette.textPrimary
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    MoodSlot.entries.forEach { slot ->
-                                        val entry = dayList.firstOrNull { MoodSlot.fromKey(it.slot) == slot }
-                                        val mood = entry?.let { MoodType.fromKey(it.moodType) }
+                                MoodSlot.entries.forEach { slot ->
+                                    val entry = dayList.firstOrNull { MoodSlot.fromKey(it.slot) == slot }
+                                    val mood = entry?.let { MoodType.fromKey(it.moodType) }
+                                    val timeStr = if (entry != null && entry.createdAt > 0L) timeFmt.format(Date(entry.createdAt)) else ""
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (mood != null) moodColor(mood).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.42f),
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
                                         Row(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .background(
-                                                    if (mood != null) moodColor(mood).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.4f),
-                                                    RoundedCornerShape(10.dp)
-                                                )
-                                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = if (mood != null) "${slot.labelVi}: ${mood.labelVi}" else "${slot.labelVi}: —",
-                                                fontSize = 10.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                text = if (mood != null) "${slot.labelVi}: ${mood.labelVi}" else "${slot.labelVi}: Chưa thả",
+                                                fontSize = 12.sp,
                                                 color = Color(0xFF2B2242),
-                                                fontWeight = if (mood != null) FontWeight.SemiBold else FontWeight.Normal
+                                                fontWeight = if (mood != null) FontWeight.SemiBold else FontWeight.Normal,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                            )
+                                            if (timeStr.isNotBlank()) {
+                                                Text(
+                                                    text = timeStr,
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFF4B3F6B),
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                        if (!entry?.note.isNullOrBlank()) {
+                                            Text(
+                                                text = entry!!.note,
+                                                fontSize = 11.sp,
+                                                color = Color(0xFF3E3550)
                                             )
                                         }
                                     }
