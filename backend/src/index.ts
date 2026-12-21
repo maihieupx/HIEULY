@@ -1408,6 +1408,161 @@ app.post("/api/cycle/care", async (c) => {
   return c.json({ ok: true });
 });
 
+// Male-only AI Cycle Care Assistant (analyzes partner's real cycle data + logs)
+app.post("/api/cycle/ai-assist", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  if ((user.gender || "").toLowerCase() !== "male") {
+    return c.json({ error: "Tính năng Trợ lý AI Cẩm nang chăm sóc chỉ dành cho bạn nam" }, 403);
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as {
+    question?: string;
+    history?: Array<{ role?: string; text?: string }>;
+  };
+  const question = (body.question || "Phân tích chu kỳ hiện tại và gợi ý cách chăm sóc người yêu tốt nhất").trim().slice(0, 500);
+
+  const profile = await c.env.DB.prepare("SELECT * FROM cycle_profiles WHERE couple_id = ?")
+    .bind(user.couple_id)
+    .first<Record<string, unknown>>();
+
+  const todayStr = getVnToday();
+  const lastPeriodStart = profile ? String(profile.last_period_start || todayStr) : todayStr;
+  const cycleLength = profile ? Number(profile.cycle_length || 28) : 28;
+  const periodLength = profile ? Number(profile.period_length || 5) : 5;
+  const lutealLength = profile ? Number(profile.luteal_length || 14) : 14;
+  const shareSymptoms = profile ? Number(profile.share_symptoms ?? 1) === 1 : true;
+
+  let logsText = "Chưa có triệu chứng nào được ghi nhận gần đây.";
+  const recentSymptoms: string[] = [];
+  if (shareSymptoms) {
+    const { results: logRows } = await c.env.DB.prepare(
+      `SELECT log_date, flow_level, symptoms_json, note FROM cycle_logs WHERE couple_id = ? ORDER BY log_date DESC LIMIT 7`,
+    )
+      .bind(user.couple_id)
+      .all();
+    const lines: string[] = [];
+    for (const r of (logRows || []) as Array<Record<string, unknown>>) {
+      let syms: string[] = [];
+      try { syms = JSON.parse(String(r.symptoms_json || "[]")); } catch { syms = []; }
+      syms.forEach((s) => { if (!recentSymptoms.includes(s)) recentSymptoms.push(s); });
+      const parts = [String(r.log_date)];
+      if (Number(r.flow_level || 0) > 0) parts.push(`mức ${r.flow_level}/4`);
+      if (syms.length > 0) parts.push(syms.join(", "));
+      if (String(r.note || "").trim()) parts.push(`"${String(r.note).trim()}"`);
+      lines.push("- " + parts.join(" | "));
+    }
+    if (lines.length > 0) logsText = lines.join("\n");
+  }
+
+  // Compute cycle day & phase accurately (Vietnam UTC+7)
+  const startMs = Date.parse(lastPeriodStart + "T00:00:00Z");
+  const todayMs = Date.parse(todayStr + "T00:00:00Z");
+  const diffDays = Math.max(0, Math.floor((todayMs - startMs) / (24 * 3600 * 1000)));
+  const cycleDay = (diffDays % cycleLength) + 1;
+  const ovulationDay = Math.max(periodLength + 2, cycleLength - lutealLength);
+  const daysUntilNext = Math.max(0, cycleLength - cycleDay + 1);
+
+  const phase =
+    cycleDay <= periodLength
+      ? "Kỳ hành kinh"
+      : cycleDay < ovulationDay - 2
+        ? "Giai đoạn nang trứng"
+        : cycleDay <= ovulationDay + 1
+          ? "Cửa sổ rụng trứng"
+          : "Giai đoạn hoàng thể (PMS)";
+
+  const summary = `Ngày ${cycleDay}/${cycleLength} • ${phase} • Còn ~${daysUntilNext} ngày tới kỳ tiếp theo`;
+
+  // Optional live Gemini call if GEMINI_API_KEY is configured in Worker secrets
+  const geminiKey = (c.env as unknown as Record<string, string | undefined>).GEMINI_API_KEY;
+  if (geminiKey) {
+    try {
+      const prompt = [
+        "Bạn là trợ lý AI tâm lý & y khoa nhẹ nhàng dành cho bạn nam chăm sóc người yêu trong ứng dụng cặp đôi HIEULY.",
+        "Trả lời bằng tiếng Việt ngắn gọn, ấm áp, thực tế (gạch đầu dòng rõ ràng, dễ làm theo ngay).",
+        "Không chẩn đoán bệnh thay bác sĩ; nhắc đi khám nếu có dấu hiệu bất thường.",
+        `Dữ liệu chu kỳ hiện tại: ${summary}. Kỳ gần nhất: ${lastPeriodStart}, độ dài kỳ kinh: ${periodLength} ngày.`,
+        `Nhật ký gần đây:\n${logsText}`,
+        `Câu hỏi của bạn nam: ${question}`,
+      ].join("\n\n");
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+          signal: AbortSignal.timeout(12000),
+        },
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (aiText) {
+          return c.json({ reply: aiText, summary, phase, source: "gemini" });
+        }
+      }
+    } catch {
+      // Fallback smoothly to smart context-aware analyzer below
+    }
+  }
+
+  // Smart context-aware Vietnamese Cycle Care Analyzer (always fast & accurate!)
+  const q = question.toLowerCase();
+  const symsNote = recentSymptoms.length > 0 ? `Triệu chứng ghi nhận gần đây: ${recentSymptoms.join(", ")}.` : "Hiện chưa có triệu chứng đặc biệt nào được ghi nhận.";
+  const advice: string[] = [];
+
+  if (q.includes("ăn") || q.includes("uống") || q.includes("nấu") || q.includes("món")) {
+    if (phase === "Kỳ hành kinh") {
+      advice.push("• Ưu tiên món ấm & giàu sắt: cháo gà hạt sen, canh bí đỏ thịt băm, thịt bò xào mềm, trứng luộc.");
+      advice.push("• Đồ uống ấm: trà gừng mật ong, nước ấm, sữa hạt ấm.");
+      advice.push("• Tránh đồ lạnh, trà sữa nhiều đá, cà phê đậm và đồ cay nóng vì dễ tăng co bóp bụng.");
+    } else if (phase.includes("hoàng thể")) {
+      advice.push("• Giai đoạn PMS hay thèm ngọt & dễ giữ nước: socola đen 70%, chuối, yến mạch, hạt óc chó, trà hoa cúc.");
+      advice.push("• Giảm đồ quá mặn & nhiều đường tinh luyện để em ấy đỡ chướng bụng, nổi mụn.");
+    } else {
+      advice.push("• Bổ sung rau xanh, trái cây tươi giàu vitamin C, cá hồi/trứng và uống đủ 1.5–2 lít nước/ngày.");
+    }
+  } else if (q.includes("nói") || q.includes("an ủi") || q.includes("tâm trạng") || q.includes("dỗ") || q.includes("nhắn")) {
+    advice.push("• Ưu tiên lắng nghe trước khi khuyên: \"Hôm nay em có mệt không? Kể anh nghe với nhé, anh luôn ở đây.\"");
+    advice.push("• Hỏi cụ thể thay vì chung chung: \"Em muốn anh mua đồ ấm qua hay ôm em ngủ một lát?\"");
+    if (phase.includes("hoàng thể") || phase === "Kỳ hành kinh") {
+      advice.push("• Tránh câu \"em nhạy cảm quá rồi\" — thay bằng sự kiên nhẫn, một cái ôm dài và hành động nhỏ.");
+    }
+  } else if (q.includes("chuẩn bị") || q.includes("sắp") || q.includes("khi nào")) {
+    advice.push(`• Dự kiến kỳ tiếp theo còn khoảng ${daysUntilNext} ngày (${summary}).`);
+    advice.push("• Nên chuẩn bị sẵn túi chườm ấm, trà gừng/mật ong, băng vệ sinh loại em ấy quen dùng và một món snack yêu thích.");
+    advice.push("• Sắp xếp lịch rảnh nhẹ nhàng hơn trong 2 ngày đầu kỳ để em ấy có thể nghỉ ngơi thoải mái.");
+  } else if (q.includes("đau") || q.includes("mệt") || q.includes("bụng") || q.includes("lưng")) {
+    advice.push("• Chườm ấm vùng bụng dưới hoặc thắt lưng khoảng 15–20 phút giúp giãn cơ, dịu cơn đau.");
+    advice.push("• Pha nước ấm/trà gừng và nhắc em ấy nghỉ ngơi ở tư thế thoải mái, tránh mang vác nặng.");
+    advice.push("• Nếu đau dữ dội bất thường, kéo dài hoặc kèm sốt/chóng mặt thì nên đưa em ấy đi khám bác sĩ.");
+  } else {
+    advice.push(`• Phân tích nhanh: ${summary}. ${symsNote}`);
+    if (phase === "Kỳ hành kinh") {
+      advice.push("• Trọng tâm hôm nay: GIỮ ẤM & NGHỈ NGƠI. Chủ động hỏi thăm nhẹ nhàng, mang đồ ấm, không hối thúc.");
+      advice.push("• Gợi ý hành động: chuẩn bị túi chườm ấm, nấu/mua canh nóng và gửi một lời chúc ngọt ngào.");
+    } else if (phase.includes("hoàng thể")) {
+      advice.push("• Trọng tâm hôm nay: KIÊN NHẪN & TINH TẾ. Hormon dao động khiến em ấy dễ mệt, ngủ kém hoặc nhạy cảm hơn bình thường.");
+      advice.push("• Gợi ý hành động: hạn chế tranh luận chuyện nhỏ, rủ đi dạo nhẹ buổi tối, tặng món ăn vặt lành mạnh.");
+    } else if (phase.includes("rụng trứng")) {
+      advice.push("• Trọng tâm hôm nay: KẾT NỐI & HẸN HÒ. Năng lượng và tâm trạng thường tích cực nhất chu kỳ!");
+      advice.push("• Gợi ý hành động: lên kèo đi ăn hoặc dạo phố buổi tối, chụp vài tấm ảnh kỷ niệm hai đứa.");
+    } else {
+      advice.push("• Trọng tâm hôm nay: ĐỒNG HÀNH NĂNG ĐỘNG. Em ấy đang hồi phục năng lượng tốt, rất hợp cùng tập nhẹ hoặc thử quán ăn mới.");
+    }
+  }
+
+  return c.json({
+    reply: advice.join("\n"),
+    summary,
+    phase,
+    source: "hieuly-ai",
+  });
+});
+
 app.post("/api/cycle/logs", async (c) => {
   const user = c.get("user");
   if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);

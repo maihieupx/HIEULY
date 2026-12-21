@@ -22,9 +22,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
@@ -110,6 +115,9 @@ fun CycleScreen(
     var inspectedDate by remember { mutableStateOf<LocalDate?>(null) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
     var careMsg by remember { mutableStateOf<String?>(null) }
+    var aiDraft by remember { mutableStateOf("") }
+    var aiBusy by remember { mutableStateOf(false) }
+    val aiMessages = remember { mutableStateListOf<Pair<Boolean, String>>() }
     val checklistState = remember { mutableStateMapOf<String, Boolean>() }
 
     val selectedSymptoms = remember { mutableStateListOf<String>() }
@@ -310,7 +318,8 @@ fun CycleScreen(
             }
         }
 
-        // 3. Phase Care Guide & Interactive Checklist (Nên làm / Tránh làm / Đồ ăn ấm)
+        // 3. Phase Care Guide & AI Cycle Assistant (ONLY visible for male partner!)
+        if (!canEditCycle) {
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -371,8 +380,131 @@ fun CycleScreen(
                         }
                     }
                 }
+
+                // Embedded AI Cycle Care Chat (analyzes partner's real cycle & symptoms!)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "🤖 Trợ lý AI phân tích & tư vấn",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accent
+                )
+                Text(
+                    text = "Hỏi AI để nhận gợi ý ăn uống, cách an ủi và chăm sóc theo đúng chu kỳ hiện tại của $partnerNick.",
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary
+                )
+
+                fun askAi(q: String) {
+                    val trimmed = q.trim()
+                    if (trimmed.isEmpty() || aiBusy) return
+                    aiMessages.add(true to trimmed)
+                    aiDraft = ""
+                    aiBusy = true
+                    scope.launch {
+                        container.api.askCycleAi(trimmed)
+                            .onSuccess { resp ->
+                                aiMessages.add(false to resp.reply)
+                            }
+                            .onFailure { err ->
+                                aiMessages.add(false to (err.message ?: "Không kết nối được trợ lý AI lúc này."))
+                            }
+                        aiBusy = false
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "Phân tích kỳ này",
+                        "Nên ăn uống gì?",
+                        "An ủi em thế nào?",
+                        "Chuẩn bị gì sắp tới?",
+                    ).forEach { chip ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.accent.copy(alpha = 0.14f))
+                                .clickable(enabled = !aiBusy) { askAi(chip) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(chip, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                        }
+                    }
+                }
+
+                if (aiMessages.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        aiMessages.forEach { (isUser, msgText) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(max = 260.dp)
+                                        .background(
+                                            if (isUser) palette.accent else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.78f),
+                                            RoundedCornerShape(16.dp)
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = msgText,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        color = if (isUser) Color.White else palette.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                        if (aiBusy) {
+                            Text("AI đang phân tích chu kỳ...", fontSize = 11.5.sp, color = palette.accent)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = aiDraft,
+                        onValueChange = { aiDraft = it },
+                        placeholder = { Text("Hỏi AI cách chăm sóc...", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                    Button(
+                        onClick = { askAi(aiDraft) },
+                        enabled = !aiBusy && aiDraft.isNotBlank(),
+                        shape = CircleShape,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Gửi", modifier = Modifier.size(18.dp))
+                    }
+                }
+                Text(
+                    text = "Lưu ý: Gợi ý AI chỉ mang tính tham khảo chăm sóc, không thay thế tư vấn bác sĩ.",
+                    fontSize = 10.sp,
+                    color = palette.textSecondary.copy(alpha = 0.8f)
+                )
             }
         }
+        } // end male-only Care Guide + AI assistant
 
         // 4. Interactive Monthly Calendar (Tap any day to log / view details!)
         LiquidGlassCard(

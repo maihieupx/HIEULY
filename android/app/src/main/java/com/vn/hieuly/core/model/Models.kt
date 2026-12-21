@@ -444,3 +444,11 @@ data class WellnessSyncResponse(
     val ok: Boolean = true,
     val mine: WellnessStats = WellnessStats(),
 )
+
+@Serializable
+data class CycleAiResponse(
+    val reply: String = "",
+    val summary: String = "",
+    val phase: String = "",
+    val source: String = "",
+)

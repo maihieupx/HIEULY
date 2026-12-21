@@ -619,6 +619,17 @@ class HieulyApiClient(
             }
         ).mapCatching { json.decodeFromString<com.vn.hieuly.core.model.WellnessSyncResponse>(it) }
 
+    suspend fun askCycleAi(
+        question: String,
+    ): Result<com.vn.hieuly.core.model.CycleAiResponse> =
+        execute(
+            "POST",
+            "/api/cycle/ai-assist",
+            buildJsonObject {
+                put("question", question)
+            }
+        ).mapCatching { json.decodeFromString<com.vn.hieuly.core.model.CycleAiResponse>(it) }
+
     suspend fun deleteCoupon(id: String): Result<Unit> =
         execute("DELETE", "/api/coupons/$id").map { }
 }
