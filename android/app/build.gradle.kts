@@ -22,8 +22,8 @@ android {
         applicationId = "com.vn.hieuly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.5.0"
+        versionCode = 17
+        versionName = "1.5.1"
         vectorDrawables { useSupportLibrary = true }
 
         buildConfigField("String", "API_BASE_URL", "\"https://hieuly-api.hieuly-api.workers.dev\"")
@@ -102,6 +102,7 @@ dependencies {
 
     // Daily period & anniversary reminders
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.health.connect)
 
     // Network & serialization
     implementation(libs.okhttp)
