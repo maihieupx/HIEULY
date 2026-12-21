@@ -89,6 +89,18 @@ object WellnessSyncHelper {
         "com.android.permissioncontroller",
         "com.oplus.gesture",
         "com.android.incallui",
+        "com.coloros.colordirectservice",
+        "com.oplus.colordirectservice",
+        "com.coloros.assistantscreen",
+        "com.oplus.exserviceui",
+        "com.coloros.smartsidebar",
+        "com.oplus.smartsidebar",
+        "com.heytap.speechassist",
+        "com.heytap.quicksearchbox",
+        "com.oplus.screenrecorder",
+        "com.coloros.lockassistant",
+        "com.oplus.aod",
+        "com.oplus.wallpapers",
     )
 
     private val appIconCache = mutableMapOf<String, ImageBitmap>()
@@ -112,13 +124,38 @@ object WellnessSyncHelper {
         return matches.mapNotNull { it.activityInfo?.packageName }.toSet()
     }
 
-    private fun isIgnoredPackage(pkg: String, selfPkg: String, homePkgs: Set<String>, label: String?): Boolean {
+    private fun getLaunchablePackages(context: Context): Set<String> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val matches = runCatching {
+            context.packageManager.queryIntentActivities(intent, 0)
+        }.getOrDefault(emptyList())
+        return matches.mapNotNull { it.activityInfo?.packageName }.toSet()
+    }
+
+    private fun isIgnoredPackage(
+        pkg: String,
+        selfPkg: String,
+        homePkgs: Set<String>,
+        launchablePkgs: Set<String>,
+        label: String?,
+    ): Boolean {
         if (pkg == selfPkg) return true
         if (pkg in IGNORED_PACKAGES || pkg in homePkgs) return true
         val lowerPkg = pkg.lowercase()
-        if (lowerPkg.contains("launcher") || lowerPkg.contains("systemui") || lowerPkg.contains(".home")) return true
+        if (
+            lowerPkg.contains("launcher") ||
+            lowerPkg.contains("systemui") ||
+            lowerPkg.contains(".home") ||
+            lowerPkg.contains("colordirect") ||
+            lowerPkg.contains("smartsidebar") ||
+            lowerPkg.contains("exserviceui") ||
+            lowerPkg.contains("assistantscreen") ||
+            lowerPkg.contains("lockassistant")
+        ) return true
         val lowerLbl = (label ?: "").lowercase()
-        if (lowerLbl.contains("màn hình chính") || lowerLbl == "system ui" || lowerLbl == "launcher") return true
+        if (lowerLbl.contains("màn hình chính") || lowerLbl == "system ui" || lowerLbl == "launcher" || lowerLbl.contains("colordirect")) return true
+        // Like Android Digital Wellbeing: only count real user-launchable apps (exclude hidden system services!)
+        if (launchablePkgs.isNotEmpty() && pkg !in launchablePkgs) return true
         return false
     }
 
@@ -219,6 +256,7 @@ object WellnessSyncHelper {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return DetailedScreenTime()
         val pm = context.packageManager
         val homePkgs = getHomeLauncherPackages(context)
+        val launchablePkgs = getLaunchablePackages(context)
 
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
@@ -256,7 +294,7 @@ object WellnessSyncHelper {
             val start = maxOf(sMs, startOfDay)
             if (clampedEnd <= start) return
             val (label, info) = resolveInfo(pkg)
-            if (isIgnoredPackage(pkg, context.packageName, homePkgs, label)) return
+            if (isIgnoredPackage(pkg, context.packageName, homePkgs, launchablePkgs, label)) return
 
             perAppMs[pkg] = (perAppMs[pkg] ?: 0L) + (clampedEnd - start)
             val cat = classifyAppCategory(pkg, info)
