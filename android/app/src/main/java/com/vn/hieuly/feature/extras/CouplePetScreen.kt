@@ -342,10 +342,14 @@ fun CouplePetScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MiniVitalMeter(Modifier.weight(1f), "No bụng", pet.hunger, Color(0xFFF59E0B))
-                    MiniVitalMeter(Modifier.weight(1f), "Sạch sẽ", pet.hygiene, Color(0xFF06B6D4))
-                    MiniVitalMeter(Modifier.weight(1f), "Vui vẻ", pet.happiness, Color(0xFFEC4899))
-                    MiniVitalMeter(Modifier.weight(1f), "Năng lượng", pet.energy, Color(0xFF10B981))
+                    val hungerCol = if (palette.isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+                    val hygieneCol = if (palette.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+                    val happyCol = if (palette.isDark) Color(0xFFF472B6) else Color(0xFFDB2777)
+                    val energyCol = if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669)
+                    MiniVitalMeter(Modifier.weight(1f), "No bụng", pet.hunger, hungerCol)
+                    MiniVitalMeter(Modifier.weight(1f), "Sạch sẽ", pet.hygiene, hygieneCol)
+                    MiniVitalMeter(Modifier.weight(1f), "Vui vẻ", pet.happiness, happyCol)
+                    MiniVitalMeter(Modifier.weight(1f), "Năng lượng", pet.energy, energyCol)
                 }
             }
         }
