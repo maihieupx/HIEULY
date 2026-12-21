@@ -133,12 +133,13 @@ fun CouplePetScreen(onBack: () -> Unit) {
         label = "tomBounce"
     )
     val infinite = rememberInfiniteTransition(label = "tomIdle")
-    val idlePhase by infinite.animateFloat(
+    val idlePhaseState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart),
         label = "tomPhase"
     )
+    var lastLocalActionMs by remember { mutableStateOf(0L) }
 
     val fur = remember(pet.furColor) { TomFur.fromKey(pet.furColor) }
     val eye = remember(pet.eyeColor) { TomEye.fromKey(pet.eyeColor) }
@@ -176,6 +177,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
         successMsg: String? = null,
     ) {
         scope.launch {
+            lastLocalActionMs = System.currentTimeMillis()
             bounce = true
             if (emoji != null) floatingEmoji = emoji
             if (mood != null) tempMood = mood
@@ -247,7 +249,9 @@ fun CouplePetScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { refresh() }
     LaunchedEffect(Unit) {
         container.realtime.events.collect { env ->
-            if (env.type == "pet_updated") refresh()
+            if (env.type == "pet_updated" && System.currentTimeMillis() - lastLocalActionMs > 1800L) {
+                refresh()
+            }
         }
     }
 
@@ -413,7 +417,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                         drawTomRoom(
                             room = room,
                             themeKey = pet.roomTheme,
-                            phase = idlePhase,
+                            phase = idlePhaseState.value,
                             isNight = pet.isSleeping && room == TomRoom.BEDROOM,
                             showBubbles = room == TomRoom.BATHROOM && (bathBubbles || pet.hygiene < 40)
                         )
@@ -426,7 +430,8 @@ fun CouplePetScreen(onBack: () -> Unit) {
                         .fillMaxSize()
                         .scale(petScale)
                 ) {
-                    val bob = if (pet.isSleeping) sin(idlePhase * 6.283f) * 3f else sin(idlePhase * 6.283f) * 7f
+                    val phase = idlePhaseState.value
+                    val bob = if (pet.isSleeping) sin(phase * 6.283f) * 3f else sin(phase * 6.283f) * 7f
                     drawTalkingTom(
                         fur = fur,
                         eye = eye,
@@ -434,7 +439,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                         outfitKey = pet.outfit,
                         age = pet.age,
                         mood = effectiveMood,
-                        phase = idlePhase,
+                        phase = phase,
                         bobOffset = bob
                     )
                 }
@@ -467,7 +472,6 @@ fun CouplePetScreen(onBack: () -> Unit) {
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(end = 26.dp, top = 34.dp)
-                            .offset(y = (sin(idlePhase * 6.283f) * -8).dp)
                     )
                 }
 
@@ -514,7 +518,6 @@ fun CouplePetScreen(onBack: () -> Unit) {
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 14.dp)
-                            .offset(y = (sin(idlePhase * 6.283f) * -6).dp)
                             .alpha(0.96f)
                     )
                 }
@@ -904,7 +907,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                             .clip(RoundedCornerShape(18.dp))
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawTomRoom(TomRoom.LIVING, pet.roomTheme, idlePhase, isNight = false)
+                            drawTomRoom(TomRoom.LIVING, pet.roomTheme, idlePhaseState.value, isNight = false)
                         }
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             drawTalkingTom(
@@ -914,7 +917,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                                 outfitKey = pet.outfit,
                                 age = pet.age,
                                 mood = TomMood.NORMAL,
-                                phase = idlePhase,
+                                phase = idlePhaseState.value,
                                 scaleMultiplier = 0.85f
                             )
                         }
@@ -971,7 +974,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                                 1 -> TomEye.entries.forEach { item ->
                                     val owned = item.price == 0 || item.key in pet.unlockedItems
                                     val eq = pet.eyeColor == item.key
-                                    WardrobeChip(item.labelVi, eq, owned, item.price, dotColor = item.iris) {
+                                    WardrobeChip(item.labelVi, eq, owned, item.price, dotColor = item.irisLight) {
                                         scope.launch {
                                             container.api.interactPet("equip", eyeColor = item.key)
                                                 .onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi mắt ${item.labelVi}!" }

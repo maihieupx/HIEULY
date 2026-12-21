@@ -205,6 +205,17 @@ fun LiquidGlassBackdropCanvas(
 }
 
 /**
+ * Tính độ mờ nền kính lỏng có sàn tương phản để chữ luôn rõ nét trên mọi hình nền (sáng/tối).
+ */
+private fun resolveReadableGlassAlpha(isDark: Boolean, rawOpacity: Float): Float {
+    return if (isDark) {
+        (0.42f + rawOpacity * 0.45f).coerceIn(0.42f, 0.72f)
+    } else {
+        (0.48f + rawOpacity * 0.45f).coerceIn(0.48f, 0.78f)
+    }
+}
+
+/**
  * Thẻ Kính Lỏng AGSL chuẩn 120Hz của KKOPhim (khúc xạ tinh thể + tán sắc cầu vồng + nhún jelly).
  */
 @Composable
@@ -219,11 +230,7 @@ fun LiquidGlassCard(
     val palette = LocalHlyPalette.current
     val glass = LocalGlassConfig.current
     val highlight = if (onClick != null) rememberLiquidInteractiveHighlight() else null
-    val tintAlphaResolved = if (palette.isDark) {
-        glass.opacity.coerceIn(0f, 0.45f)
-    } else {
-        (glass.opacity * 1.15f).coerceIn(0f, 0.55f)
-    }
+    val tintAlphaResolved = resolveReadableGlassAlpha(palette.isDark, glass.opacity)
     val tint = if (palette.isDark) {
         Color(0xFF0E1420).copy(alpha = if (glass.enabled) tintAlphaResolved else 0.94f)
     } else {
@@ -285,11 +292,7 @@ fun GlassCircleIconButton(
     val palette = LocalHlyPalette.current
     val glass = LocalGlassConfig.current
     val highlight = rememberLiquidInteractiveHighlight()
-    val tintAlphaResolved = if (palette.isDark) {
-        glass.opacity.coerceIn(0f, 0.45f)
-    } else {
-        (glass.opacity * 1.15f).coerceIn(0f, 0.55f)
-    }
+    val tintAlphaResolved = resolveReadableGlassAlpha(palette.isDark, glass.opacity)
     val tint = if (palette.isDark) {
         Color(0xFF141C2B).copy(alpha = if (glass.enabled) tintAlphaResolved else 0.92f)
     } else {
@@ -339,11 +342,7 @@ fun HieulyTopBar(
     val palette = LocalHlyPalette.current
     val glass = LocalGlassConfig.current
     val highlight = rememberLiquidInteractiveHighlight()
-    val tintAlphaResolved = if (palette.isDark) {
-        glass.opacity.coerceIn(0f, 0.45f)
-    } else {
-        (glass.opacity * 1.15f).coerceIn(0f, 0.55f)
-    }
+    val tintAlphaResolved = resolveReadableGlassAlpha(palette.isDark, glass.opacity)
     val headerTint = if (palette.isDark) {
         Color(0xFF0E1420).copy(alpha = if (glass.enabled) tintAlphaResolved else 0.94f)
     } else {
@@ -398,7 +397,7 @@ fun HieulyTopBar(
                 if (onBack != null) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = palette.surfaceTonal.copy(alpha = if (glass.enabled) 0.55f else 1f),
+                        color = palette.surfaceTonal.copy(alpha = if (glass.enabled) 0.78f else 1f),
                         border = BorderStroke(1.dp, palette.stroke),
                         modifier = Modifier
                             .size(36.dp)

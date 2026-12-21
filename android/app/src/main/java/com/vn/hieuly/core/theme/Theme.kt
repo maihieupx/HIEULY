@@ -15,7 +15,7 @@ import com.vn.hieuly.ui.glass.LiquidBackdropState
 data class GlassConfig(
     val enabled: Boolean = true,
     val blurDp: Float = 3f,
-    val opacity: Float = 0.07f,
+    val opacity: Float = 0.24f,
     val refraction: Float = 1.30f,
     val dispersion: Float = 1.25f,
     val ambientBackdrop: LiquidBackdropState? = null,
