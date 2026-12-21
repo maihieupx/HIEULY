@@ -17,6 +17,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,8 +58,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,11 +70,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vn.hieuly.appContainer
@@ -89,11 +90,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.random.Random
-
-private data class FallingFish(val id: Int, val xFrac: Float, val yFrac: Float, val emoji: String)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -109,29 +106,49 @@ fun CouplePetScreen(onBack: () -> Unit) {
     var pet by remember { mutableStateOf(CouplePet()) }
     var logs by remember { mutableStateOf<List<PetLog>>(emptyList()) }
     var activeRoom by remember { mutableStateOf(TomRoom.LIVING) }
+    var activeMiniGame by remember { mutableStateOf<PetMiniGame?>(null) }
+
     var tempMood by remember { mutableStateOf<TomMood?>(null) }
-    var bounce by remember { mutableStateOf(false) }
     var floatingEmoji by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var bathBubbles by remember { mutableStateOf(false) }
+
+    // Live interactive physics targets (read inside Canvas draw phase -> 0 recomposition lag!)
+    var lookTargetX by remember { mutableFloatStateOf(0f) }
+    var lookTargetY by remember { mutableFloatStateOf(0f) }
+    var tiltTargetDeg by remember { mutableFloatStateOf(0f) }
+    var squashTargetX by remember { mutableFloatStateOf(1f) }
+    var squashTargetY by remember { mutableFloatStateOf(1f) }
+    var bounce by remember { mutableStateOf(false) }
 
     var showLogDialog by remember { mutableStateOf(false) }
     var showWardrobe by remember { mutableStateOf(false) }
     var showBirthdays by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
 
-    // Mini-game: Catch Fish in Living Room
-    var miniGameActive by remember { mutableStateOf(false) }
-    var miniGameScore by remember { mutableIntStateOf(0) }
-    var miniGameTimeLeft by remember { mutableIntStateOf(15) }
-    val fishes = remember { mutableStateListOf<FallingFish>() }
-    var nextFishId by remember { mutableIntStateOf(1) }
-
-    val petScale by animateFloatAsState(
-        targetValue = if (bounce) 1.09f else 1f,
+    val petScaleState = animateFloatAsState(
+        targetValue = if (bounce) 1.08f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "tomBounce"
     )
+    val tiltState = animateFloatAsState(
+        targetValue = tiltTargetDeg,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "tomTilt"
+    )
+    val squashXState = animateFloatAsState(
+        targetValue = squashTargetX,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium),
+        label = "tomSqX"
+    )
+    val squashYState = animateFloatAsState(
+        targetValue = squashTargetY,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium),
+        label = "tomSqY"
+    )
+    val lookXState = animateFloatAsState(targetValue = lookTargetX, animationSpec = spring(stiffness = Spring.StiffnessMedium), label = "lookX")
+    val lookYState = animateFloatAsState(targetValue = lookTargetY, animationSpec = spring(stiffness = Spring.StiffnessMedium), label = "lookY")
+
     val infinite = rememberInfiniteTransition(label = "tomIdle")
     val idlePhaseState = infinite.animateFloat(
         initialValue = 0f,
@@ -168,6 +185,20 @@ fun CouplePetScreen(onBack: () -> Unit) {
         }
     }
 
+    fun triggerSpring(tilt: Float, sx: Float, sy: Float, hop: Boolean = false) {
+        scope.launch {
+            tiltTargetDeg = tilt
+            squashTargetX = sx
+            squashTargetY = sy
+            if (hop) bounce = true
+            delay(280)
+            tiltTargetDeg = 0f
+            squashTargetX = 1f
+            squashTargetY = 1f
+            bounce = false
+        }
+    }
+
     fun performAction(
         action: String,
         emoji: String? = null,
@@ -175,13 +206,16 @@ fun CouplePetScreen(onBack: () -> Unit) {
         itemKey: String? = null,
         score: Int? = null,
         successMsg: String? = null,
+        tilt: Float = 0f,
+        sx: Float = 1.06f,
+        sy: Float = 0.94f,
     ) {
         scope.launch {
             lastLocalActionMs = System.currentTimeMillis()
-            bounce = true
             if (emoji != null) floatingEmoji = emoji
             if (mood != null) tempMood = mood
             if (action == "bath") bathBubbles = true
+            triggerSpring(tilt, sx, sy, hop = action == "pet" || action == "tickle")
             container.api.interactPet(action = action, itemKey = itemKey, score = score)
                 .onSuccess { resp ->
                     val grewUp = resp.pet.age > pet.age
@@ -195,54 +229,13 @@ fun CouplePetScreen(onBack: () -> Unit) {
                     if (grewUp) floatingEmoji = "🎂"
                 }
                 .onFailure { status = it.message }
-            delay(420)
-            bounce = false
-            delay(650)
+            delay(850)
             if (action == "bath") {
-                delay(1100)
+                delay(1000)
                 bathBubbles = false
             }
             floatingEmoji = null
             tempMood = null
-        }
-    }
-
-    // Mini-game loop
-    LaunchedEffect(miniGameActive) {
-        if (!miniGameActive) return@LaunchedEffect
-        miniGameScore = 0
-        miniGameTimeLeft = 15
-        fishes.clear()
-        val endMs = System.currentTimeMillis() + 15_000L
-        var lastSpawn = 0L
-        while (miniGameActive && System.currentTimeMillis() < endMs) {
-            val nowMs = System.currentTimeMillis()
-            miniGameTimeLeft = (((endMs - nowMs) / 1000L) + 1L).toInt().coerceIn(0, 15)
-            if (nowMs - lastSpawn > 650L && fishes.size < 5) {
-                lastSpawn = nowMs
-                val em = if (Random.nextFloat() < 0.25f) "⭐" else "🐟"
-                fishes.add(FallingFish(nextFishId++, Random.nextFloat() * 0.78f + 0.08f, 0.05f, em))
-            }
-            for (i in fishes.indices.reversed()) {
-                val f = fishes[i]
-                val ny = f.yFrac + 0.045f
-                if (ny > 0.90f) fishes.removeAt(i) else fishes[i] = f.copy(yFrac = ny)
-            }
-            delay(80)
-        }
-        fishes.clear()
-        val finalScore = miniGameScore
-        miniGameActive = false
-        if (finalScore > 0) {
-            performAction(
-                action = "minigame_reward",
-                emoji = "🏆",
-                mood = TomMood.HAPPY,
-                score = finalScore,
-                successMsg = "Bắt cá đạt $finalScore điểm! Thưởng xu & XP đã cộng."
-            )
-        } else {
-            status = "Hết giờ! Lần sau bắt cá nhanh hơn nhé."
         }
     }
 
@@ -308,24 +301,11 @@ fun CouplePetScreen(onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CompactStatPill(
-                        modifier = Modifier.weight(1f),
-                        text = "🎂 ${pet.age} tuổi",
-                        color = Color(0xFFEC4899)
-                    )
-                    CompactStatPill(
-                        modifier = Modifier.weight(1f),
-                        text = "🪙 ${pet.coins} xu",
-                        color = Color(0xFFD97706)
-                    )
-                    CompactStatPill(
-                        modifier = Modifier.weight(1f),
-                        text = "🔥 ${pet.streakDays} ngày",
-                        color = Color(0xFFF97316)
-                    )
+                    CompactStatPill(Modifier.weight(1f), "🎂 ${pet.age} tuổi", Color(0xFFEC4899))
+                    CompactStatPill(Modifier.weight(1f), "🪙 ${pet.coins} xu", Color(0xFFD97706))
+                    CompactStatPill(Modifier.weight(1f), "🔥 ${pet.streakDays} ngày", Color(0xFFF97316))
                 }
 
-                // Growth stage & XP bar
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -359,7 +339,6 @@ fun CouplePetScreen(onBack: () -> Unit) {
                     )
                 }
 
-                // 4-column evenly aligned vital meters
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -372,7 +351,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
             }
         }
 
-        // Big Interactive My Talking Tom Room Stage
+        // Big Interactive Stage (Tom Room OR Active Mini-Game!)
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             cornerRadius = 28.dp
@@ -380,169 +359,203 @@ fun CouplePetScreen(onBack: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(295.dp)
+                    .height(300.dp)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(23.dp))
-                    .clickable(enabled = !miniGameActive) {
-                        when (activeRoom) {
-                            TomRoom.BEDROOM -> performAction(
-                                action = "sleep_toggle",
-                                emoji = if (pet.isSleeping) "☀️" else "😴",
-                                successMsg = if (pet.isSleeping) "Đã bật đèn gọi ${pet.petName} dậy!" else "Đã tắt đèn ru ${pet.petName} ngủ..."
-                            )
-                            TomRoom.BATHROOM -> performAction(
-                                action = "bath",
-                                emoji = "🫧",
-                                mood = TomMood.BATHING,
-                                successMsg = "${pet.petName} đang tắm bọt thích mê!"
-                            )
-                            else -> {
-                                val tickle = Random.nextBoolean()
-                                performAction(
-                                    action = if (tickle) "tickle" else "pet",
-                                    emoji = if (tickle) "😂" else "❤️",
-                                    mood = if (tickle) TomMood.LAUGH else TomMood.HAPPY,
-                                    successMsg = if (tickle) "Haha! ${pet.petName} bị cù lét cười nắc nẻ!" else "${pet.petName} rất thích được vuốt ve!"
-                                )
-                            }
-                        }
-                    }
             ) {
-                AnimatedContent(
-                    targetState = activeRoom,
-                    transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
-                    label = "roomTransition"
-                ) { room ->
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawTomRoom(
-                            room = room,
-                            themeKey = pet.roomTheme,
-                            phase = idlePhaseState.value,
-                            isNight = pet.isSleeping && room == TomRoom.BEDROOM,
-                            showBubbles = room == TomRoom.BATHROOM && (bathBubbles || pet.hygiene < 40)
-                        )
-                    }
-                }
-
-                // Talking Tom Character (scales up visually as age grows!)
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .scale(petScale)
-                ) {
-                    val phase = idlePhaseState.value
-                    val bob = if (pet.isSleeping) sin(phase * 6.283f) * 3f else sin(phase * 6.283f) * 7f
-                    drawTalkingTom(
-                        fur = fur,
-                        eye = eye,
-                        accessoryKey = pet.accessory,
-                        outfitKey = pet.outfit,
-                        age = pet.age,
-                        mood = effectiveMood,
-                        phase = phase,
-                        bobOffset = bob
+                val game = activeMiniGame
+                if (game != null) {
+                    PetMiniGameStage(
+                        game = game,
+                        onClose = { activeMiniGame = null },
+                        onFinished = { score, title ->
+                            activeMiniGame = null
+                            performAction(
+                                action = "minigame_reward",
+                                emoji = "🏆",
+                                mood = TomMood.HAPPY,
+                                score = score,
+                                successMsg = "$title đạt $score điểm! Đã cộng xu & XP."
+                            )
+                        }
                     )
-                }
-
-                // Floating room badge (top-left)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                        .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${activeRoom.emoji} Phòng ${activeRoom.labelVi}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                // Sleep Zzz floating indicator
-                if (pet.isSleeping && activeRoom == TomRoom.BEDROOM) {
-                    Text(
-                        text = "Zzz...",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFFFEF08A),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(end = 26.dp, top = 34.dp)
-                    )
-                }
-
-                // Mini-game overlay (Catch Falling Fish!)
-                if (miniGameActive) {
+                } else {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(0xFF0F172A).copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CompactStatPill(text = "🎯 $miniGameScore", color = Color(0xFF10B981))
-                            CompactStatPill(text = "⏱️ ${miniGameTimeLeft}s", color = Color(0xFFF59E0B))
-                        }
-                        fishes.toList().forEach { f ->
-                            Text(
-                                text = f.emoji,
-                                fontSize = 30.sp,
-                                modifier = Modifier
-                                    .offset {
-                                        IntOffset(
-                                            (f.xFrac * 280.dp.toPx()).roundToInt(),
-                                            (f.yFrac * 240.dp.toPx()).roundToInt()
-                                        )
+                            .pointerInput(activeRoom, pet.isSleeping) {
+                                detectDragGestures(
+                                    onDragEnd = {
+                                        lookTargetX = 0f
+                                        lookTargetY = 0f
+                                    },
+                                    onDragCancel = {
+                                        lookTargetX = 0f
+                                        lookTargetY = 0f
                                     }
-                                    .clickable {
-                                        if (fishes.removeAll { it.id == f.id }) {
-                                            miniGameScore += if (f.emoji == "⭐") 3 else 1
+                                ) { change, _ ->
+                                    val nx = ((change.position.x / size.width.toFloat()) - 0.5f) * 2.2f
+                                    val ny = ((change.position.y / size.height.toFloat()) - 0.42f) * 2.2f
+                                    lookTargetX = nx.coerceIn(-1f, 1f)
+                                    lookTargetY = ny.coerceIn(-1f, 1f)
+                                }
+                            }
+                            .pointerInput(activeRoom, pet.isSleeping) {
+                                detectTapGestures { offset ->
+                                    val yF = offset.y / size.height.toFloat()
+                                    val xF = offset.x / size.width.toFloat()
+                                    // Brief eye glance toward tap
+                                    lookTargetX = ((xF - 0.5f) * 2f).coerceIn(-1f, 1f)
+                                    lookTargetY = ((yF - 0.4f) * 2f).coerceIn(-1f, 1f)
+                                    when (activeRoom) {
+                                        TomRoom.BEDROOM -> performAction(
+                                            action = "sleep_toggle",
+                                            emoji = if (pet.isSleeping) "☀️" else "😴",
+                                            successMsg = if (pet.isSleeping) "Đã bật đèn gọi ${pet.petName} dậy!" else "Đã tắt đèn ru ${pet.petName} ngủ..."
+                                        )
+                                        TomRoom.BATHROOM -> performAction(
+                                            action = "bath",
+                                            emoji = "🫧",
+                                            mood = TomMood.BATHING,
+                                            successMsg = "${pet.petName} đang tắm bọt thích mê!",
+                                            tilt = -5f
+                                        )
+                                        else -> when {
+                                            yF < 0.36f -> performAction(
+                                                action = "pet",
+                                                emoji = "❤️",
+                                                mood = TomMood.HAPPY,
+                                                successMsg = "Xoa đầu ${pet.petName} thích lắm! (+6 XP, +3 xu)",
+                                                tilt = if (xF < 0.5f) -10f else 10f,
+                                                sx = 1.04f,
+                                                sy = 0.96f
+                                            )
+                                            yF < 0.56f -> performAction(
+                                                action = "pet",
+                                                emoji = "😺",
+                                                mood = TomMood.HAPPY,
+                                                successMsg = "Boop mũi ${pet.petName}! Meow~",
+                                                tilt = if (xF < 0.5f) 8f else -8f,
+                                                sx = 0.95f,
+                                                sy = 1.06f
+                                            )
+                                            yF < 0.80f -> performAction(
+                                                action = "tickle",
+                                                emoji = "😂",
+                                                mood = TomMood.LAUGH,
+                                                successMsg = "Haha! Cù lét bụng ${pet.petName} cười nắc nẻ!",
+                                                tilt = 5f,
+                                                sx = 1.12f,
+                                                sy = 0.88f
+                                            )
+                                            else -> performAction(
+                                                action = "pet",
+                                                emoji = "🐾",
+                                                mood = TomMood.HAPPY,
+                                                successMsg = "Chạm chân ${pet.petName} nhảy cẫng lên!",
+                                                tilt = -4f,
+                                                sx = 0.92f,
+                                                sy = 1.10f
+                                            )
                                         }
                                     }
+                                }
+                            }
+                    ) {
+                        AnimatedContent(
+                            targetState = activeRoom,
+                            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                            label = "roomTransition"
+                        ) { room ->
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawTomRoom(
+                                    room = room,
+                                    themeKey = pet.roomTheme,
+                                    phase = idlePhaseState.value,
+                                    isNight = pet.isSleeping && room == TomRoom.BEDROOM,
+                                    showBubbles = room == TomRoom.BATHROOM && (bathBubbles || pet.hygiene < 40)
+                                )
+                            }
+                        }
+
+                        // Articulated Realistic Talking Tom (read all animated states ONLY inside draw phase!)
+                        Canvas(modifier = Modifier.fillMaxSize().scale(petScaleState.value)) {
+                            val phase = idlePhaseState.value
+                            val bob = if (pet.isSleeping) sin(phase * 6.283f) * 3f else sin(phase * 6.283f) * 6.5f
+                            drawTalkingTom(
+                                fur = fur,
+                                eye = eye,
+                                accessoryKey = pet.accessory,
+                                outfitKey = pet.outfit,
+                                age = pet.age,
+                                mood = effectiveMood,
+                                phase = phase,
+                                bobOffset = bob,
+                                lookX = lookXState.value,
+                                lookY = lookYState.value,
+                                headTiltDeg = tiltState.value,
+                                squashX = squashXState.value,
+                                squashY = squashYState.value
                             )
                         }
-                    }
-                }
 
-                // Floating reaction emoji
-                floatingEmoji?.let { em ->
-                    Text(
-                        text = em,
-                        fontSize = 40.sp,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 14.dp)
-                            .alpha(0.96f)
-                    )
-                }
+                        // Floating room badge
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                                .background(Color.Black.copy(alpha = 0.32f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${activeRoom.emoji} ${if (activeRoom == TomRoom.GAME) "Khu Game" else "Phòng ${activeRoom.labelVi}"}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
 
-                // Compact room hint pill at bottom
-                if (!miniGameActive) {
-                    val hint = when (activeRoom) {
-                        TomRoom.LIVING -> "Chạm Tom để vuốt ve hoặc cù lét"
-                        TomRoom.KITCHEN -> "Chọn món ở tủ lạnh bên dưới để cho ăn"
-                        TomRoom.BATHROOM -> "Chạm Tom để tắm bọt sạch sẽ"
-                        TomRoom.BEDROOM -> if (pet.isSleeping) "Đang ngủ hồi năng lượng..." else "Chạm để tắt đèn đi ngủ"
+                        if (pet.isSleeping && activeRoom == TomRoom.BEDROOM) {
+                            Text(
+                                text = "Zzz...",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFFFEF08A),
+                                modifier = Modifier.align(Alignment.TopEnd).padding(end = 26.dp, top = 34.dp)
+                            )
+                        }
+
+                        floatingEmoji?.let { em ->
+                            Text(
+                                text = em,
+                                fontSize = 40.sp,
+                                modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp).alpha(0.96f)
+                            )
+                        }
+
+                        val hint = when (activeRoom) {
+                            TomRoom.LIVING -> "Rê tay để Tom nhìn theo • Chạm đầu / mũi / bụng / chân"
+                            TomRoom.KITCHEN -> "Chọn món ở tủ lạnh bên dưới để cho ăn"
+                            TomRoom.BATHROOM -> "Chạm Tom để tắm bọt sạch sẽ"
+                            TomRoom.BEDROOM -> if (pet.isSleeping) "Đang ngủ hồi năng lượng..." else "Chạm để tắt đèn đi ngủ"
+                            TomRoom.GAME -> "Chọn 1 trò chơi bên dưới để kiếm xu & XP!"
+                        }
+                        Text(
+                            text = hint,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp)
+                                .background(Color.Black.copy(alpha = 0.34f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
                     }
-                    Text(
-                        text = hint,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp)
-                            .background(Color.Black.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
                 }
             }
         }
@@ -558,43 +571,46 @@ fun CouplePetScreen(onBack: () -> Unit) {
             )
         }
 
-        // Liquid Glass 4-Room Switcher (My Talking Tom style!)
+        // Liquid Glass 5-Room Switcher (Khách | Ăn | Tắm | Ngủ | Game)
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             cornerRadius = 22.dp
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(5.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 TomRoom.entries.forEach { room ->
                     val selected = activeRoom == room
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(17.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(if (selected) palette.accent else Color.Transparent)
                             .clickable {
                                 activeRoom = room
-                                miniGameActive = false
+                                activeMiniGame = null
                             }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "${room.emoji} ${room.labelVi}",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) Color.White else palette.textPrimary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(room.emoji, fontSize = 14.sp)
+                            Text(
+                                text = room.labelVi,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Room-Specific Action Deck
+        // Room-Specific Controls
         when (activeRoom) {
             TomRoom.LIVING -> {
                 Row(
@@ -605,17 +621,11 @@ fun CouplePetScreen(onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(18.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                        onClick = {
-                            if (pet.energy < 15) {
-                                status = "${pet.petName} mệt rồi, sang Phòng ngủ tắt đèn cho bé nhé!"
-                            } else {
-                                miniGameActive = true
-                            }
-                        }
+                        onClick = { activeRoom = TomRoom.GAME }
                     ) {
                         Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Bắt cá kiếm xu", maxLines = 1, softWrap = false, fontSize = 12.5.sp)
+                        Text("Khu 4 Game", maxLines = 1, softWrap = false, fontSize = 12.5.sp)
                     }
                     OutlinedButton(
                         modifier = Modifier.weight(1f),
@@ -654,7 +664,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                                     modifier = Modifier
                                         .width(86.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.65f))
+                                        .background(Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.72f))
                                         .border(1.dp, if (qty > 0) palette.accent.copy(alpha = 0.5f) else palette.stroke, RoundedCornerShape(16.dp))
                                         .clickable {
                                             performAction(
@@ -733,24 +743,30 @@ fun CouplePetScreen(onBack: () -> Unit) {
                         )
                     }
                 ) {
-                    Icon(
-                        if (pet.isSleeping) Icons.Rounded.Lightbulb else Icons.Rounded.NightlightRound,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Icon(if (pet.isSleeping) Icons.Rounded.Lightbulb else Icons.Rounded.NightlightRound, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (pet.isSleeping) "Bật đèn gọi Tom dậy" else "Tắt đèn cho Tom đi ngủ",
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Text(if (pet.isSleeping) "Bật đèn gọi Tom dậy" else "Tắt đèn cho Tom đi ngủ", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
+            }
+
+            TomRoom.GAME -> {
+                PetGameHubPanel(
+                    energy = pet.energy,
+                    onSelectGame = { selected ->
+                        if (pet.energy < 15) {
+                            status = "${pet.petName} đang mệt (${pet.energy}%), cho bé đi ngủ chút nhé!"
+                        } else if (pet.hunger < 12) {
+                            status = "${pet.petName} đói quá, sang Phòng Ăn cho bé ăn trước nhé!"
+                        } else {
+                            activeMiniGame = selected
+                        }
+                    }
+                )
             }
         }
     }
 
-    // 1. Care Log Modal (Moved to top-right corner icon button!)
+    // Care Log Dialog (top-right corner icon button)
     if (showLogDialog) {
         AlertDialog(
             onDismissRequest = { showLogDialog = false },
@@ -769,64 +785,39 @@ fun CouplePetScreen(onBack: () -> Unit) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Text(
-                                    text = "• ${log.userName} ${log.detail}",
-                                    fontSize = 12.5.sp,
-                                    color = palette.textPrimary,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                )
-                                Text(
-                                    text = if (log.createdAt > 0L) timeFmt.format(Date(log.createdAt)) else "",
-                                    fontSize = 10.5.sp,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                Text("• ${log.userName} ${log.detail}", fontSize = 12.5.sp, color = palette.textPrimary, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                                Text(if (log.createdAt > 0L) timeFmt.format(Date(log.createdAt)) else "", fontSize = 10.5.sp, color = palette.textSecondary, maxLines = 1, softWrap = false)
                             }
                         }
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showLogDialog = false }) { Text("Đóng") }
-            }
+            confirmButton = { TextButton(onClick = { showLogDialog = false }) { Text("Đóng") } }
         )
     }
 
-    // 2. Rename Dialog
+    // Rename Dialog
     if (showRenameDialog) {
         var nameDraft by remember { mutableStateOf(pet.petName) }
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
             title = { Text("Đặt tên cho Mèo Tom", fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    label = { Text("Tên bé mèo") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                OutlinedTextField(value = nameDraft, onValueChange = { nameDraft = it }, label = { Text("Tên bé mèo") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
                         container.api.interactPet(action = "rename", petName = nameDraft.trim().ifBlank { "Tom" })
-                            .onSuccess {
-                                pet = it.pet
-                                logs = it.logs
-                                showRenameDialog = false
-                            }
+                            .onSuccess { pet = it.pet; logs = it.logs; showRenameDialog = false }
                     }
                 }) { Text("Lưu") }
             },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text("Hủy") }
-            }
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Hủy") } }
         )
     }
 
-    // 3. Birthday Milestones Dialog
+    // Birthday Milestones Dialog
     if (showBirthdays) {
         AlertDialog(
             onDismissRequest = { showBirthdays = false },
@@ -836,19 +827,14 @@ fun CouplePetScreen(onBack: () -> Unit) {
                     modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        "Hiện tại: ${pet.age} tuổi (${pet.ageStage}) • Ngày thứ ${pet.ageDays}",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.accent
-                    )
+                    Text("Hiện tại: ${pet.age} tuổi (${pet.ageStage}) • Ngày thứ ${pet.ageDays}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
                     TOM_BIRTHDAY_MILESTONES.forEach { m ->
                         val claimed = m.key in pet.claimedBirthdays
                         val unlocked = if (m.kind == "age") pet.age >= m.target else pet.streakDays >= m.target
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.55f), RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.65f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -860,9 +846,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                             when {
                                 claimed -> Text("Đã nhận ✓", fontSize = 11.sp, color = Color(0xFF10B981), fontWeight = FontWeight.Bold, maxLines = 1)
                                 unlocked -> Button(
-                                    onClick = {
-                                        performAction("claim_birthday", "🎂", TomMood.HAPPY, itemKey = m.key, successMsg = "Nhận quà ${m.label} (+${m.rewardCoins} xu)!")
-                                    },
+                                    onClick = { performAction("claim_birthday", "🎂", TomMood.HAPPY, itemKey = m.key, successMsg = "Nhận quà ${m.label} (+${m.rewardCoins} xu)!") },
                                     shape = RoundedCornerShape(12.dp)
                                 ) { Text("Nhận", fontSize = 11.sp, maxLines = 1) }
                                 else -> Text("Chưa mở", fontSize = 11.sp, color = palette.textSecondary, maxLines = 1)
@@ -871,24 +855,18 @@ fun CouplePetScreen(onBack: () -> Unit) {
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showBirthdays = false }) { Text("Đóng") }
-            }
+            confirmButton = { TextButton(onClick = { showBirthdays = false }) { Text("Đóng") } }
         )
     }
 
-    // 4. My Talking Tom Wardrobe Modal (Live Preview + 5 Categories!)
+    // Wardrobe Modal (Live Preview + 5 Categories)
     if (showWardrobe) {
         var tab by remember { mutableIntStateOf(0) }
         val tabs = listOf("Lông", "Mắt", "Mũ/Kính", "Đồ", "Phòng")
         AlertDialog(
             onDismissRequest = { showWardrobe = false },
             title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Tủ đồ Mèo Tom", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     CompactStatPill(text = "🪙 ${pet.coins} xu", color = Color(0xFFD97706))
                 }
@@ -899,120 +877,58 @@ fun CouplePetScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Live miniature preview
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(125.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth().height(125.dp).clip(RoundedCornerShape(18.dp))) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             drawTomRoom(TomRoom.LIVING, pet.roomTheme, idlePhaseState.value, isNight = false)
                         }
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawTalkingTom(
-                                fur = fur,
-                                eye = eye,
-                                accessoryKey = pet.accessory,
-                                outfitKey = pet.outfit,
-                                age = pet.age,
-                                mood = TomMood.NORMAL,
-                                phase = idlePhaseState.value,
-                                scaleMultiplier = 0.85f
-                            )
+                            drawTalkingTom(fur, eye, pet.accessory, pet.outfit, pet.age, TomMood.NORMAL, idlePhaseState.value, scaleMultiplier = 0.85f)
                         }
                     }
 
-                    // Category tabs
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         tabs.forEachIndexed { idx, label ->
                             val sel = tab == idx
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (sel) palette.accent else palette.accent.copy(alpha = 0.12f))
+                                    .background(if (sel) palette.accent else palette.accent.copy(alpha = 0.14f))
                                     .clickable { tab = idx }
                                     .padding(vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    label,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (sel) Color.White else palette.textPrimary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color.White else palette.textPrimary, maxLines = 1, softWrap = false)
                             }
                         }
                     }
 
-                    // Category items
-                    Column(
-                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                    Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             when (tab) {
                                 0 -> TomFur.entries.forEach { item ->
-                                    val owned = item.price == 0 || item.key in pet.unlockedItems
-                                    val eq = pet.furColor == item.key
-                                    WardrobeChip(item.labelVi, eq, owned, item.price, dotColor = item.primary) {
-                                        scope.launch {
-                                            container.api.interactPet("equip", furColor = item.key)
-                                                .onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi lông ${item.labelVi}!" }
-                                                .onFailure { status = it.message }
-                                        }
+                                    WardrobeChip(item.labelVi, pet.furColor == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price, dotColor = item.primary) {
+                                        scope.launch { container.api.interactPet("equip", furColor = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi lông ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                                 1 -> TomEye.entries.forEach { item ->
-                                    val owned = item.price == 0 || item.key in pet.unlockedItems
-                                    val eq = pet.eyeColor == item.key
-                                    WardrobeChip(item.labelVi, eq, owned, item.price, dotColor = item.irisLight) {
-                                        scope.launch {
-                                            container.api.interactPet("equip", eyeColor = item.key)
-                                                .onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi mắt ${item.labelVi}!" }
-                                                .onFailure { status = it.message }
-                                        }
+                                    WardrobeChip(item.labelVi, pet.eyeColor == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price, dotColor = item.irisLight) {
+                                        scope.launch { container.api.interactPet("equip", eyeColor = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi mắt ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                                 2 -> TomAccessory.entries.forEach { item ->
-                                    val owned = item.price == 0 || item.key in pet.unlockedItems
-                                    val eq = pet.accessory == item.key
-                                    WardrobeChip("${item.emoji} ${item.labelVi}", eq, owned, item.price) {
-                                        scope.launch {
-                                            container.api.interactPet("equip", accessory = item.key)
-                                                .onSuccess { pet = it.pet; logs = it.logs; status = "Đã đội ${item.labelVi}!" }
-                                                .onFailure { status = it.message }
-                                        }
+                                    WardrobeChip("${item.emoji} ${item.labelVi}", pet.accessory == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price) {
+                                        scope.launch { container.api.interactPet("equip", accessory = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã đội ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                                 3 -> TomOutfit.entries.forEach { item ->
-                                    val owned = item.price == 0 || item.key in pet.unlockedItems
-                                    val eq = pet.outfit == item.key
-                                    WardrobeChip("${item.emoji} ${item.labelVi}", eq, owned, item.price) {
-                                        scope.launch {
-                                            container.api.interactPet("equip", outfit = item.key)
-                                                .onSuccess { pet = it.pet; logs = it.logs; status = "Đã mặc ${item.labelVi}!" }
-                                                .onFailure { status = it.message }
-                                        }
+                                    WardrobeChip("${item.emoji} ${item.labelVi}", pet.outfit == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price) {
+                                        scope.launch { container.api.interactPet("equip", outfit = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã mặc ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                                 4 -> PetRoomTheme.entries.forEach { item ->
-                                    val owned = item.price == 0 || item.key in pet.unlockedItems
-                                    val eq = pet.roomTheme == item.key
-                                    WardrobeChip("${item.emoji} ${item.labelVi}", eq, owned, item.price) {
-                                        scope.launch {
-                                            container.api.interactPet("equip", roomTheme = item.key)
-                                                .onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi phòng ${item.labelVi}!" }
-                                                .onFailure { status = it.message }
-                                        }
+                                    WardrobeChip("${item.emoji} ${item.labelVi}", pet.roomTheme == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price) {
+                                        scope.launch { container.api.interactPet("equip", roomTheme = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi phòng ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                             }
@@ -1020,86 +936,43 @@ fun CouplePetScreen(onBack: () -> Unit) {
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showWardrobe = false }) { Text("Xong") }
-            }
+            confirmButton = { TextButton(onClick = { showWardrobe = false }) { Text("Xong") } }
         )
     }
 }
 
 @Composable
-private fun CompactStatPill(
-    text: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
+private fun CompactStatPill(modifier: Modifier = Modifier, text: String, color: Color) {
     Box(
         modifier = modifier
             .background(color.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
             .padding(horizontal = 8.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-            textAlign = TextAlign.Center
-        )
+        Text(text, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun MiniVitalMeter(
-    modifier: Modifier,
-    label: String,
-    value: Int,
-    color: Color,
-) {
+private fun MiniVitalMeter(modifier: Modifier, label: String, value: Int, color: Color) {
     val palette = LocalHlyPalette.current
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            color = palette.textSecondary,
-            maxLines = 1,
-            softWrap = false
-        )
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, fontSize = 10.sp, color = palette.textSecondary, maxLines = 1, softWrap = false)
         LinearProgressIndicator(
             progress = { (value / 100f).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth().height(5.5.dp).clip(RoundedCornerShape(6.dp)),
             color = color,
             trackColor = color.copy(alpha = 0.18f)
         )
-        Text(
-            text = "$value%",
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = color,
-            maxLines = 1,
-            softWrap = false
-        )
+        Text("$value%", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, softWrap = false)
     }
 }
 
 @Composable
-private fun WardrobeChip(
-    label: String,
-    equipped: Boolean,
-    owned: Boolean,
-    price: Int,
-    dotColor: Color? = null,
-    onClick: () -> Unit,
-) {
+private fun WardrobeChip(label: String, equipped: Boolean, owned: Boolean, price: Int, dotColor: Color? = null, onClick: () -> Unit) {
     val palette = LocalHlyPalette.current
     val borderCol = if (equipped) palette.accent else palette.stroke
-    val bgCol = if (equipped) palette.accent.copy(alpha = 0.16f) else Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.6f)
+    val bgCol = if (equipped) palette.accent.copy(alpha = 0.16f) else Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.65f)
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1118,13 +991,6 @@ private fun WardrobeChip(
             owned -> ""
             else -> " ($price)"
         }
-        Text(
-            text = "$label$suffix",
-            fontSize = 11.sp,
-            fontWeight = if (equipped) FontWeight.Bold else FontWeight.Medium,
-            color = palette.textPrimary,
-            maxLines = 1,
-            softWrap = false
-        )
+        Text("$label$suffix", fontSize = 11.sp, fontWeight = if (equipped) FontWeight.Bold else FontWeight.Medium, color = palette.textPrimary, maxLines = 1, softWrap = false)
     }
 }

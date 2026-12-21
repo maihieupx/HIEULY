@@ -20,6 +20,7 @@ enum class TomRoom(val key: String, val labelVi: String, val emoji: String) {
     KITCHEN("kitchen", "Ăn", "🍽️"),
     BATHROOM("bathroom", "Tắm", "🛁"),
     BEDROOM("bedroom", "Ngủ", "🛏️"),
+    GAME("game", "Game", "🎮"),
 }
 
 enum class TomFur(
@@ -215,7 +216,7 @@ fun DrawScope.drawTomRoom(
 
     // 3. Room-specific detailed handcrafted props
     when (room) {
-        TomRoom.LIVING -> {
+        TomRoom.LIVING, TomRoom.GAME -> {
             // Arched sunlit window with sky gradient & volumetric light shaft
             val winL = w * 0.31f
             val winW = w * 0.38f
@@ -427,6 +428,11 @@ fun DrawScope.drawTalkingTom(
     phase: Float,
     bobOffset: Float = 0f,
     scaleMultiplier: Float = 1f,
+    lookX: Float = 0f,
+    lookY: Float = 0f,
+    headTiltDeg: Float = 0f,
+    squashX: Float = 1f,
+    squashY: Float = 1f,
 ) {
     val ageScale = tomScaleForAge(age) * scaleMultiplier
     val isBaby = age == 0
@@ -450,9 +456,15 @@ fun DrawScope.drawTalkingTom(
         )
     }
 
+    // Articulated organic head tilt & squash-stretch breathing
+    val breathX = 1f + sin(phase * 6.283f) * 0.014f
+    val breathY = 1f - sin(phase * 6.283f) * 0.016f
+    val sx = squashX * breathX
+    val sy = squashY * breathY
+
     translate(c.x, c.y) {
         // 1. Thick curved tail with shaded underside & tip stripe
-        val tailSwing = sin(phase * 6.283f) * 0.13f
+        val tailSwing = sin(phase * 6.283f) * 0.14f
         rotate(tailSwing * 57f, pivot = Offset(r * 0.45f, r * 0.72f)) {
             val tail = Path().apply {
                 moveTo(r * 0.38f, r * 0.72f)
@@ -463,9 +475,9 @@ fun DrawScope.drawTalkingTom(
             drawPath(tail, fur.light.copy(alpha = 0.45f), style = Stroke(width = r * 0.06f, cap = StrokeCap.Round))
         }
 
-        // 2. Torso with 3D directional lighting & paw pads
-        val bodyH = if (isBaby) r * 0.88f else r * (1.03f + age.coerceAtMost(7) * 0.024f)
-        val bodyW = if (isBaby) r * 1.06f else r * 1.20f
+        // 2. Torso with 3D directional lighting & paw pads (squashes/stretches naturally!)
+        val bodyH = (if (isBaby) r * 0.88f else r * (1.03f + age.coerceAtMost(7) * 0.024f)) * sy
+        val bodyW = (if (isBaby) r * 1.06f else r * 1.20f) * sx
         val bodyTop = r * 0.25f
 
         // Feet with pink paw beans shadow
@@ -504,8 +516,11 @@ fun DrawScope.drawTalkingTom(
         // Subtle chin ambient occlusion shadow on torso
         drawOval(Color.Black.copy(alpha = 0.14f), Offset(-r * 0.48f, r * 0.24f), Size(r * 0.96f, r * 0.26f))
 
+        // 4–7. Articulated Head group (tilts independently when patted, curious, or playful!)
+        val idleTilt = sin(phase * 3.14159f) * 1.8f
+        rotate(headTiltDeg + idleTilt, pivot = Offset(0f, r * 0.16f)) {
         // 4. Sculpted ears with inner depth & rim light
-        val earTwitch = sin(phase * 6.283f * 1.5f) * 0.04f
+        val earTwitch = sin(phase * 6.283f * 1.5f) * 0.045f
         val earHeight = if (isBaby) -r * 1.24f else -r * 1.50f
         rotate(earTwitch * 48f, pivot = Offset(-r * 0.50f, -r * 0.60f)) {
             drawDetailedCatEar(-r * 0.80f, -r * 0.46f, -r * 0.82f, earHeight, -r * 0.12f, -r * 0.82f, fur)
@@ -574,17 +589,22 @@ fun DrawScope.drawTalkingTom(
                 // Sclera with top eyelid ambient shadow
                 drawOval(Brush.verticalGradient(listOf(Color(0xFFD1D5DB), Color.White, Color.White)), Offset(ex - eyeR * 0.90f, eyeY - eyeR), Size(eyeR * 1.80f, eyeR * 2.02f))
                 drawOval(ink.copy(alpha = 0.26f), Offset(ex - eyeR * 0.90f, eyeY - eyeR), Size(eyeR * 1.80f, eyeR * 2.02f), style = Stroke(strokeW * 0.65f))
-                // Multi-stop glass iris with dark limbal ring
+                // Multi-stop glass iris with dark limbal ring + real finger eye-tracking!
+                val lx = lookX.coerceIn(-1f, 1f) * eyeR * 0.24f
+                val ly = lookY.coerceIn(-1f, 1f) * eyeR * 0.20f
+                val irisC = Offset(ex + lx, eyeY + eyeR * 0.04f + ly)
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(eye.irisLight, eye.irisDark), Offset(ex + eyeR * 0.08f, eyeY + eyeR * 0.16f), eyeR * 0.72f),
+                    brush = Brush.radialGradient(listOf(eye.irisLight, eye.irisDark), Offset(irisC.x + eyeR * 0.08f, irisC.y + eyeR * 0.14f), eyeR * 0.72f),
                     radius = eyeR * 0.68f,
-                    center = Offset(ex, eyeY + eyeR * 0.04f)
+                    center = irisC
                 )
-                drawCircle(ink.copy(alpha = 0.45f), eyeR * 0.68f, Offset(ex, eyeY + eyeR * 0.04f), style = Stroke(strokeW * 0.55f))
-                // Crisp vertical cat pupil
-                drawOval(Color(0xFF0B0F19), Offset(ex - eyeR * 0.24f, eyeY - eyeR * 0.34f), Size(eyeR * 0.48f, eyeR * 0.76f))
+                // Fine iris fiber rings for lifelike depth
+                drawCircle(eye.irisLight.copy(alpha = 0.28f), eyeR * 0.52f, irisC, style = Stroke(strokeW * 0.55f))
+                drawCircle(ink.copy(alpha = 0.48f), eyeR * 0.68f, irisC, style = Stroke(strokeW * 0.55f))
+                // Crisp vertical cat pupil tracking user touch
+                drawOval(Color(0xFF0B0F19), Offset(irisC.x - eyeR * 0.22f, irisC.y - eyeR * 0.36f), Size(eyeR * 0.44f, eyeR * 0.74f))
                 // Primary window specular highlight + secondary bounce glint
-                drawOval(Color.White.copy(alpha = 0.95f), Offset(ex - eyeR * 0.34f, eyeY - eyeR * 0.42f), Size(eyeR * 0.30f, eyeR * 0.22f))
+                drawOval(Color.White.copy(alpha = 0.96f), Offset(ex - eyeR * 0.34f, eyeY - eyeR * 0.42f), Size(eyeR * 0.30f, eyeR * 0.22f))
                 drawCircle(Color.White.copy(alpha = 0.78f), eyeR * 0.09f, Offset(ex + eyeR * 0.18f, eyeY + eyeR * 0.24f))
             }
         }
@@ -641,6 +661,7 @@ fun DrawScope.drawTalkingTom(
 
         // 7. Accessory layer
         drawTomAccessory(accessoryKey, r, strokeW)
+        } // end articulated head group
     }
 }
 
