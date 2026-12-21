@@ -2696,4 +2696,130 @@ app.delete("/api/coupons/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------- Wellness: Screen Time, Steps & Sleep (shared between couple) ----------
+function formatWellness(r: Record<string, unknown> | null, userId: string, statDate: string) {
+  if (!r) {
+    return {
+      userId,
+      statDate,
+      screenTimeMinutes: 0,
+      topApps: [] as Array<{ appName: string; packageName: string; minutes: number }>,
+      steps: 0,
+      sleepMinutes: 0,
+      healthSource: "",
+      updatedAt: 0,
+    };
+  }
+  let topApps: Array<{ appName: string; packageName: string; minutes: number }> = [];
+  try {
+    const parsed = JSON.parse(String(r.top_apps_json || "[]"));
+    if (Array.isArray(parsed)) {
+      topApps = parsed.slice(0, 8).map((a: Record<string, unknown>) => ({
+        appName: String(a.appName || a.packageName || "App"),
+        packageName: String(a.packageName || ""),
+        minutes: Math.max(0, Number(a.minutes || 0)),
+      }));
+    }
+  } catch {
+    topApps = [];
+  }
+  return {
+    userId: String(r.user_id),
+    statDate: String(r.stat_date),
+    screenTimeMinutes: Math.max(0, Number(r.screen_time_minutes || 0)),
+    topApps,
+    steps: Math.max(0, Number(r.steps || 0)),
+    sleepMinutes: Math.max(0, Number(r.sleep_minutes || 0)),
+    healthSource: String(r.health_source || ""),
+    updatedAt: Number(r.updated_at || 0),
+  };
+}
+
+app.get("/api/wellness", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const date = (c.req.query("date") || getVnToday()).slice(0, 10);
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM wellness_daily WHERE couple_id = ? AND stat_date = ?`,
+  )
+    .bind(user.couple_id, date)
+    .all();
+
+  const rows = (results || []) as Array<Record<string, unknown>>;
+  const mineRow = rows.find((r) => String(r.user_id) === user.id) || null;
+  const partnerRow = rows.find((r) => String(r.user_id) !== user.id) || null;
+
+  return c.json({
+    date,
+    mine: formatWellness(mineRow, user.id, date),
+    partner: formatWellness(partnerRow, partnerRow ? String(partnerRow.user_id) : "", date),
+  });
+});
+
+app.post("/api/wellness/sync", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    statDate?: string;
+    screenTimeMinutes?: number;
+    topApps?: Array<{ appName?: string; packageName?: string; minutes?: number }>;
+    steps?: number;
+    sleepMinutes?: number;
+    healthSource?: string;
+  };
+  const date = (body.statDate || getVnToday()).slice(0, 10);
+  const screenTimeMinutes = Math.min(1440, Math.max(0, Math.round(Number(body.screenTimeMinutes || 0))));
+  const steps = Math.min(200000, Math.max(0, Math.round(Number(body.steps || 0))));
+  const sleepMinutes = Math.min(1200, Math.max(0, Math.round(Number(body.sleepMinutes || 0))));
+  const healthSource = String(body.healthSource || "").trim().slice(0, 48);
+  const topApps = Array.isArray(body.topApps)
+    ? body.topApps.slice(0, 8).map((a) => ({
+        appName: String(a.appName || a.packageName || "App").slice(0, 48),
+        packageName: String(a.packageName || "").slice(0, 80),
+        minutes: Math.min(1440, Math.max(0, Math.round(Number(a.minutes || 0)))),
+      }))
+    : [];
+  const now = Date.now();
+
+  await c.env.DB.prepare(
+    `INSERT INTO wellness_daily (couple_id, user_id, stat_date, screen_time_minutes, top_apps_json, steps, sleep_minutes, health_source, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(couple_id, user_id, stat_date) DO UPDATE SET
+       screen_time_minutes = excluded.screen_time_minutes,
+       top_apps_json = excluded.top_apps_json,
+       steps = CASE WHEN excluded.steps > 0 THEN excluded.steps ELSE wellness_daily.steps END,
+       sleep_minutes = CASE WHEN excluded.sleep_minutes > 0 THEN excluded.sleep_minutes ELSE wellness_daily.sleep_minutes END,
+       health_source = CASE WHEN excluded.health_source != '' THEN excluded.health_source ELSE wellness_daily.health_source END,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(user.couple_id, user.id, date, screenTimeMinutes, JSON.stringify(topApps), steps, sleepMinutes, healthSource, now)
+    .run();
+
+  const mine = formatWellness(
+    {
+      user_id: user.id,
+      stat_date: date,
+      screen_time_minutes: screenTimeMinutes,
+      top_apps_json: JSON.stringify(topApps),
+      steps,
+      sleep_minutes: sleepMinutes,
+      health_source: healthSource,
+      updated_at: now,
+    },
+    user.id,
+    date,
+  );
+
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "wellness_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: mine,
+    }),
+  );
+
+  return c.json({ ok: true, mine });
+});
+
 export default app;

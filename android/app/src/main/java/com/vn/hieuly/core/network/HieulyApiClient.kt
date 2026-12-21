@@ -582,6 +582,43 @@ class HieulyApiClient(
         execute("POST", "/api/coupons/$id/redeem")
             .mapCatching { json.decodeFromString<LoveCouponItemResponse>(it).item }
 
+    // Wellness: Screen Time, Steps & Sleep
+    suspend fun getWellness(date: String? = null): Result<com.vn.hieuly.core.model.WellnessResponse> {
+        val qs = if (!date.isNullOrBlank()) "?date=$date" else ""
+        return execute("GET", "/api/wellness$qs")
+            .mapCatching { json.decodeFromString<com.vn.hieuly.core.model.WellnessResponse>(it) }
+    }
+
+    suspend fun syncWellness(
+        screenTimeMinutes: Int,
+        topApps: List<com.vn.hieuly.core.model.AppUsageEntry>,
+        steps: Int,
+        sleepMinutes: Int,
+        healthSource: String,
+    ): Result<com.vn.hieuly.core.model.WellnessSyncResponse> =
+        execute(
+            "POST",
+            "/api/wellness/sync",
+            buildJsonObject {
+                put("screenTimeMinutes", screenTimeMinutes)
+                put("steps", steps)
+                put("sleepMinutes", sleepMinutes)
+                put("healthSource", healthSource)
+                put(
+                    "topApps",
+                    JsonArray(
+                        topApps.map { app ->
+                            buildJsonObject {
+                                put("appName", app.appName)
+                                put("packageName", app.packageName)
+                                put("minutes", app.minutes)
+                            }
+                        }
+                    )
+                )
+            }
+        ).mapCatching { json.decodeFromString<com.vn.hieuly.core.model.WellnessSyncResponse>(it) }
+
     suspend fun deleteCoupon(id: String): Result<Unit> =
         execute("DELETE", "/api/coupons/$id").map { }
 }

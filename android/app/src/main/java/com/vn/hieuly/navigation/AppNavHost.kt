@@ -45,6 +45,7 @@ import com.vn.hieuly.feature.extras.LocketScreen
 import com.vn.hieuly.feature.extras.LoveCouponsScreen
 import com.vn.hieuly.feature.extras.MemoryAlbumScreen
 import com.vn.hieuly.feature.extras.SpinWheelScreen
+import com.vn.hieuly.feature.extras.WellnessScreen
 import com.vn.hieuly.feature.home.HomeScreen
 import com.vn.hieuly.feature.mood.MoodJarScreen
 import com.vn.hieuly.feature.screennote.ScreenNoteScreen
@@ -234,6 +235,11 @@ fun AppNavHost(
                             onBack = { currentRoute = "home" }
                         )
                         "coupons" -> LoveCouponsScreen(
+                            user = user,
+                            couple = couple,
+                            onBack = { currentRoute = "extras" }
+                        )
+                        "wellness" -> WellnessScreen(
                             user = user,
                             couple = couple,
                             onBack = { currentRoute = "extras" }

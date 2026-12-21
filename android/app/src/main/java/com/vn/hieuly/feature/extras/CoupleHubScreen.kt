@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
@@ -65,6 +66,7 @@ fun CoupleHubScreen(
         HubTile("chat", "Box Chat", "Nhắn tin & gửi sticker vẽ", Icons.Rounded.ChatBubble, Color(0xFFF43F5E)),
         HubTile("coupons", "Phiếu yêu thương", "Tặng & đổi đặc quyền ngọt ngào", Icons.Rounded.ConfirmationNumber, Color(0xFF7C3AED)),
         HubTile("screen_note", "Vẽ lên màn hình", "Lời nhắc nét vẽ realtime", Icons.Rounded.Brush, Color(0xFF2563EB)),
+        HubTile("wellness", "Sức khỏe & Dùng máy", "Thời gian màn hình, bước, ngủ", Icons.Rounded.Favorite, Color(0xFF10B981)),
     )
 
     Column(

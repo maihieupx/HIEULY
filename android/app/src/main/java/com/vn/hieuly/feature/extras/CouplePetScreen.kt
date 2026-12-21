@@ -335,7 +335,9 @@ fun CouplePetScreen(onBack: () -> Unit) {
                         progress = { ageProgress },
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)),
                         color = palette.accent,
-                        trackColor = palette.accent.copy(alpha = 0.16f)
+                        trackColor = palette.accent.copy(alpha = 0.16f),
+                        gapSize = 0.dp,
+                        drawStopIndicator = {}
                     )
                 }
 
@@ -962,7 +964,9 @@ private fun MiniVitalMeter(modifier: Modifier, label: String, value: Int, color:
             progress = { (value / 100f).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth().height(5.5.dp).clip(RoundedCornerShape(6.dp)),
             color = color,
-            trackColor = color.copy(alpha = 0.18f)
+            trackColor = color.copy(alpha = 0.18f),
+            gapSize = 0.dp,
+            drawStopIndicator = {}
         )
         Text("$value%", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, softWrap = false)
     }

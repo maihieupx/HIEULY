@@ -411,3 +411,36 @@ data class LoveCouponListResponse(val items: List<LoveCoupon> = emptyList())
 
 @Serializable
 data class LoveCouponItemResponse(val item: LoveCoupon)
+
+// ---------- Wellness: Screen Time, Steps & Sleep ----------
+@Serializable
+data class AppUsageEntry(
+    val appName: String = "",
+    val packageName: String = "",
+    val minutes: Int = 0,
+)
+
+@Serializable
+data class WellnessStats(
+    val userId: String = "",
+    val statDate: String = "",
+    val screenTimeMinutes: Int = 0,
+    val topApps: List<AppUsageEntry> = emptyList(),
+    val steps: Int = 0,
+    val sleepMinutes: Int = 0,
+    val healthSource: String = "",
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class WellnessResponse(
+    val date: String = "",
+    val mine: WellnessStats = WellnessStats(),
+    val partner: WellnessStats = WellnessStats(),
+)
+
+@Serializable
+data class WellnessSyncResponse(
+    val ok: Boolean = true,
+    val mine: WellnessStats = WellnessStats(),
+)
