@@ -33,6 +33,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.vn.hieuly.MainActivity
+import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.data.SessionStore
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -54,6 +55,21 @@ class LoveDaysWidget : GlanceAppWidget() {
         val days = computeInclusiveLoveDays(couple?.loveStartDate ?: "2026-08-05")
         val myName = if (couple != null && user != null) couple.myCoupleNickname(user.id) else "Mình"
         val partnerName = if (couple != null && user != null) couple.partnerCoupleNickname(user.id) else "Người yêu"
+        val partnerUser = if (couple != null && user != null) couple.partnerUser(user.id) else null
+
+        // Self-healing avatar sync: if cached file is missing or URL changed, fetch right now!
+        val api = runCatching { context.appContainer.api }.getOrNull()
+        if (api != null) {
+            val myUrl = user?.avatarUrl?.let { if (it.isNotBlank()) api.mediaUrl(it) else "" } ?: ""
+            val pUrl = partnerUser?.avatarUrl?.let { if (it.isNotBlank()) api.mediaUrl(it) else "" } ?: ""
+            if (myUrl.isNotBlank() && !WidgetStore.avatarMeFile(context).exists()) {
+                WidgetStore.cacheAvatarFromUrl(myUrl, WidgetStore.avatarMeFile(context))
+            }
+            if (pUrl.isNotBlank() && !WidgetStore.avatarPartnerFile(context).exists()) {
+                WidgetStore.cacheAvatarFromUrl(pUrl, WidgetStore.avatarPartnerFile(context))
+            }
+        }
+
         val bg = WidgetStore.loadBgBitmap(context)
         val dimAlpha = WidgetStore.getBgDim(context)
         val myAvatar = WidgetStore.loadCircularAvatar(WidgetStore.avatarMeFile(context))
@@ -62,7 +78,8 @@ class LoveDaysWidget : GlanceAppWidget() {
         provideContent {
             LoveDaysWidgetContent(
                 days = days,
-                namesLabel = "$myName  •  $partnerName",
+                myName = myName,
+                partnerName = partnerName,
                 bgBitmap = bg,
                 dimAlpha = dimAlpha,
                 myAvatar = myAvatar,
@@ -75,7 +92,8 @@ class LoveDaysWidget : GlanceAppWidget() {
 @Composable
 private fun LoveDaysWidgetContent(
     days: Long,
-    namesLabel: String,
+    myName: String,
+    partnerName: String,
     bgBitmap: Bitmap?,
     dimAlpha: Float,
     myAvatar: Bitmap?,
@@ -84,7 +102,7 @@ private fun LoveDaysWidgetContent(
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(24.dp)
+            .cornerRadius(26.dp)
             .background(Color(0xFF4C1D95))
             .clickable(actionStartActivity<MainActivity>()),
         contentAlignment = Alignment.Center
@@ -100,36 +118,64 @@ private fun LoveDaysWidgetContent(
             Box(modifier = GlanceModifier.fillMaxSize().background(scrim)) {}
         }
 
-        Column(
-            modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalAlignment = Alignment.CenterVertically
+        // Balanced wide 2-column layout filling the 4x2 widget evenly!
+        Row(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AvatarTile(myAvatar, namesLabel.substringBefore(" ").take(1).ifBlank { "H" })
-                Spacer(GlanceModifier.width(8.dp))
-                Text("❤️", style = TextStyle(fontSize = 18.sp))
-                Spacer(GlanceModifier.width(8.dp))
-                AvatarTile(partnerAvatar, namesLabel.substringAfter("•").trim().take(1).ifBlank { "L" })
+            // Left: Couple avatars + names
+            Column(
+                modifier = GlanceModifier.defaultWeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AvatarTile(myAvatar, myName.take(1).ifBlank { "H" })
+                    Spacer(GlanceModifier.width(6.dp))
+                    Text("❤️", style = TextStyle(fontSize = 18.sp))
+                    Spacer(GlanceModifier.width(6.dp))
+                    AvatarTile(partnerAvatar, partnerName.take(1).ifBlank { "L" })
+                }
+                Spacer(GlanceModifier.height(6.dp))
+                Text(
+                    text = "$myName • $partnerName",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(Color(0xFFF3E8FF)),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                )
             }
-            Spacer(GlanceModifier.height(6.dp))
-            Text(
-                text = "$days ngày",
-                style = TextStyle(
-                    color = ColorProvider(Color.White),
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold
+
+            Spacer(GlanceModifier.width(12.dp))
+
+            // Right: Hero Love Days count
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$days",
+                    style = TextStyle(
+                        color = ColorProvider(Color.White),
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 )
-            )
-            Text(
-                text = namesLabel,
-                maxLines = 1,
-                style = TextStyle(
-                    color = ColorProvider(Color(0xFFE9D5FF)),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium
+                Text(
+                    text = "NGÀY BÊN NHAU",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(Color(0xFFE9D5FF)),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 )
-            )
+            }
         }
     }
 }
@@ -141,14 +187,14 @@ private fun AvatarTile(bmp: Bitmap?, initial: String) {
             provider = ImageProvider(bmp),
             contentDescription = initial,
             contentScale = ContentScale.Crop,
-            modifier = GlanceModifier.size(44.dp).cornerRadius(22.dp)
+            modifier = GlanceModifier.size(54.dp).cornerRadius(27.dp)
         )
     } else {
         Box(
-            modifier = GlanceModifier.size(44.dp).cornerRadius(22.dp).background(Color(0x99FFFFFF)),
+            modifier = GlanceModifier.size(54.dp).cornerRadius(27.dp).background(Color(0xAAFFFFFF)),
             contentAlignment = Alignment.Center
         ) {
-            Text(initial, style = TextStyle(color = ColorProvider(Color(0xFF4C1D95)), fontSize = 18.sp, fontWeight = FontWeight.Bold))
+            Text(initial, style = TextStyle(color = ColorProvider(Color(0xFF4C1D95)), fontSize = 20.sp, fontWeight = FontWeight.Bold))
         }
     }
 }

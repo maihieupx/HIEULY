@@ -91,6 +91,17 @@ fun AppNavHost(
     var currentRoute by remember(initialRoute) { mutableStateOf(initialRoute) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
+    // Keep home-screen widgets synced with latest couple avatars & love days on launch / profile change!
+    LaunchedEffect(session.user?.avatarUrl, session.couple?.user1?.avatarUrl, session.couple?.user2?.avatarUrl, session.couple?.loveStartDate) {
+        val u = session.user
+        val c = session.couple
+        if (u != null && c != null) {
+            val myUrl = if (u.avatarUrl.isNotBlank()) container.api.mediaUrl(u.avatarUrl) else ""
+            val partnerUrl = c.partnerUser(u.id)?.avatarUrl?.let { if (it.isNotBlank()) container.api.mediaUrl(it) else "" } ?: ""
+            com.vn.hieuly.feature.extras.WidgetStore.syncAvatarsIfChanged(context, myUrl, partnerUrl)
+        }
+    }
+
     LaunchedEffect(pendingRoute) {
         if (!pendingRoute.isNullOrBlank()) {
             currentRoute = pendingRoute
@@ -256,7 +267,8 @@ fun AppNavHost(
                             couple = couple,
                             onBack = { currentRoute = "home" },
                             onUpdated = { _, _ -> },
-                            onSignOut = signOutAction
+                            onSignOut = signOutAction,
+                            onOpenWidgetStudio = { currentRoute = "widgets" }
                         )
                         else -> HomeScreen(
                             user = user,

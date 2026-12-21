@@ -128,15 +128,42 @@ object WidgetStore {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 10000
+                useCaches = false
             }
             conn.inputStream.use { stream ->
                 val raw = BitmapFactory.decodeStream(stream) ?: return@runCatching
-                val circle = cropCircularWithBorder(raw, 180)
+                val circle = cropCircularWithBorder(raw, 200)
                 FileOutputStream(destFile).use { out ->
                     circle.compress(Bitmap.CompressFormat.PNG, 95, out)
                 }
             }
             conn.disconnect()
+        }
+    }
+
+    suspend fun syncAvatarsIfChanged(
+        context: Context,
+        myAvatarUrl: String,
+        partnerAvatarUrl: String,
+        force: Boolean = false,
+    ) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prevMe = prefs.getString("last_me_avatar", "") ?: ""
+        val prevPartner = prefs.getString("last_partner_avatar", "") ?: ""
+
+        var changed = false
+        if (myAvatarUrl.isNotBlank() && (force || prevMe != myAvatarUrl || !avatarMeFile(context).exists())) {
+            cacheAvatarFromUrl(myAvatarUrl, avatarMeFile(context))
+            prefs.edit().putString("last_me_avatar", myAvatarUrl).apply()
+            changed = true
+        }
+        if (partnerAvatarUrl.isNotBlank() && (force || prevPartner != partnerAvatarUrl || !avatarPartnerFile(context).exists())) {
+            cacheAvatarFromUrl(partnerAvatarUrl, avatarPartnerFile(context))
+            prefs.edit().putString("last_partner_avatar", partnerAvatarUrl).apply()
+            changed = true
+        }
+        if (changed || force) {
+            refreshAllWidgets(context)
         }
     }
 

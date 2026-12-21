@@ -201,6 +201,12 @@ class AppContainer(val context: Context) {
                             val profile = runCatching { json.decodeFromJsonElement<CycleProfile>(payload!!) }.getOrNull()
                             if (profile != null) {
                                 sessionStore.saveCycleProfile(profile)
+                                com.vn.hieuly.feature.extras.WidgetStore.saveCycleSummary(
+                                    context,
+                                    "Kỳ gần nhất: ${profile.lastPeriodStart}",
+                                    "Chu kỳ ${profile.cycleLength} ngày"
+                                )
+                                com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context)
                             }
                             val start = payload.str("lastPeriodStart")
                             val len = payload.int("cycleLength")
@@ -246,6 +252,11 @@ class AppContainer(val context: Context) {
                         val updatedCouple = payload?.let { runCatching { json.decodeFromJsonElement<CoupleInfo>(it) }.getOrNull() }
                         if (updatedCouple != null) {
                             sessionStore.saveCouple(updatedCouple)
+                            val me = sessionStore.current().user
+                            val myUrl = me?.avatarUrl?.let { if (it.isNotBlank()) api.mediaUrl(it) else "" } ?: ""
+                            val partnerUrl = me?.let { updatedCouple.partnerUser(it.id)?.avatarUrl }?.let { if (it.isNotBlank()) api.mediaUrl(it) else "" } ?: ""
+                            com.vn.hieuly.feature.extras.WidgetStore.syncAvatarsIfChanged(context, myUrl, partnerUrl)
+                            com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context)
                         }
                         if (isFromPartner) {
                             HieulyNotificationManager.showUpdateNotification(
@@ -322,22 +333,29 @@ class AppContainer(val context: Context) {
                         )
                     }
 
-                    "pet_updated" -> if (isFromPartner) {
-                        val petName = payload.str("petName").ifBlank { "bé cưng" }
-                        val action = payload.str("action")
-                        val actText = when (action) {
-                            "feed" -> "vừa cho $petName ăn 🍎"
-                            "water" -> "vừa tưới nước cho $petName 💧"
-                            "play" -> "vừa chơi cùng $petName 🎾"
-                            "rename" -> "vừa chăm chút hồ sơ $petName"
-                            else -> "vừa vuốt ve $petName ❤️"
+                    "pet_updated" -> {
+                        val petName = payload.str("petName").ifBlank { "Mèo Tom" }
+                        val age = payload.int("age") ?: 0
+                        val stage = payload.str("ageStage").ifBlank { "Sơ sinh" }
+                        val streak = payload.int("streakDays") ?: 1
+                        com.vn.hieuly.feature.extras.WidgetStore.savePetSummary(context, petName, age, stage, streak)
+                        com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context)
+                        if (isFromPartner) {
+                            val action = payload.str("action")
+                            val actText = when (action) {
+                                "feed" -> "vừa cho $petName ăn 🍎"
+                                "water" -> "vừa tưới nước cho $petName 💧"
+                                "play" -> "vừa chơi cùng $petName 🎾"
+                                "rename" -> "vừa chăm chút hồ sơ $petName"
+                                else -> "vừa vuốt ve $petName ❤️"
+                            }
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "Thú cưng chung • $petName",
+                                body = "$partnerName $actText",
+                                route = "pet"
+                            )
                         }
-                        HieulyNotificationManager.showUpdateNotification(
-                            context = context,
-                            title = "Thú cưng chung • $petName",
-                            body = "$partnerName $actText",
-                            route = "pet"
-                        )
                     }
 
                     "coupon_updated" -> if (isFromPartner && payload.bool("deleted") != true) {

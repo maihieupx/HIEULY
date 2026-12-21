@@ -91,6 +91,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onUpdated: (UserProfile, CoupleInfo?) -> Unit,
     onSignOut: () -> Unit,
+    onOpenWidgetStudio: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val container = context.appContainer
@@ -546,6 +547,34 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Lưu URL máy chủ") }
+            }
+        }
+
+        // Home-Screen Widget Customization (background crop, dim, avatars, pin!)
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            cornerRadius = 24.dp,
+            tintAlpha = 0.72f
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text("Widget màn hình chính", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Text(
+                        "Đổi & cắt hình nền widget, xem trước avata hai đứa và ghim ra màn hình chính.",
+                        fontSize = 12.sp,
+                        color = palette.textSecondary
+                    )
+                }
+                OutlinedButton(
+                    shape = RoundedCornerShape(18.dp),
+                    onClick = onOpenWidgetStudio
+                ) {
+                    Text("Tùy chỉnh", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+                }
             }
         }
 
