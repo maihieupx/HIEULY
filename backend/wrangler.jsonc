@@ -13,9 +13,9 @@
     "ALLOW_DEMO_AUTH": "true",
     "GOOGLE_CLIENT_ID": "271742766505-e7alnp4lekpo0hqesma83uea0r7slao0.apps.googleusercontent.com",
     "GITHUB_REPO": "maihieupx/HIEULY",
-    "LATEST_VERSION": "1.0.9",
-    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.0.9/HIEULY-v1.0.9-release.apk",
-    "LATEST_RELEASE_NOTES": "Hiển thị giờ thả cảm xúc (HH:mm) trong lịch sử & chi tiết hũ tâm trạng, sửa toàn bộ lỗi chữ bị cắt thành ..., và reset sạch dữ liệu hũ tâm trạng để test lại."
+    "LATEST_VERSION": "1.1.0",
+    "LATEST_APK_URL": "https://github.com/maihieupx/HIEULY/releases/download/v1.1.0/HIEULY-v1.1.0-release.apk",
+    "LATEST_RELEASE_NOTES": "Bản nâng cấp lớn v1.1.0: nâng cấp toàn diện Chu kỳ (cẩm nang, checklist, gửi quan tâm nhanh, chạm từng ngày, thống kê & riêng tư), đổi tên tab Đồ dùng định kỳ, và thêm 7 tính năng cặp đôi mới (Câu hỏi mỗi ngày, Locket ảnh nhanh, Album kỷ niệm, Lịch hẹn & đếm ngược, Vòng quay ăn gì/đi đâu, Nuôi thú cưng/cây chung, Phiếu yêu thương)."
   },
   "d1_databases": [
     {

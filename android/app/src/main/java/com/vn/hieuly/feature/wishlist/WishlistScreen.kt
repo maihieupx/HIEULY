@@ -191,7 +191,7 @@ fun WishlistScreen(
                 )
             }
 
-            // Segmented Liquid Glass Pill Tabs ("Thích N" | "Chu trình N")
+            // Segmented Liquid Glass Pill Tabs ("Thích N" | "Đồ dùng định kỳ N")
             LiquidGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -208,11 +208,22 @@ fun WishlistScreen(
                     )
                     SegmentTab(
                         modifier = Modifier.weight(1f),
-                        label = "Chu trình  $cycleCount",
+                        label = "Đồ dùng định kỳ  $cycleCount",
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 }
                     )
                 }
+            }
+
+            if (selectedTab == 1) {
+                Text(
+                    text = "Đồ dùng mua lặp lại hằng tháng (mỹ phẩm, chăm sóc, đồ ăn vặt...)",
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 4.dp)
+                )
             }
 
             Spacer(Modifier.height(6.dp))

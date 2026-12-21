@@ -4,15 +4,30 @@ import com.vn.hieuly.core.model.AuthResponse
 import com.vn.hieuly.core.model.ChatItemResponse
 import com.vn.hieuly.core.model.ChatListResponse
 import com.vn.hieuly.core.model.ChatMessage
+import com.vn.hieuly.core.model.CoupleEvent
+import com.vn.hieuly.core.model.CoupleEventItemResponse
+import com.vn.hieuly.core.model.CoupleEventListResponse
 import com.vn.hieuly.core.model.CoupleInfo
+import com.vn.hieuly.core.model.CouplePet
+import com.vn.hieuly.core.model.CouplePetResponse
 import com.vn.hieuly.core.model.CoupleResponse
 import com.vn.hieuly.core.model.CycleLog
 import com.vn.hieuly.core.model.CycleLogResponse
 import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.core.model.CycleProfileResponse
 import com.vn.hieuly.core.model.CycleResponse
+import com.vn.hieuly.core.model.DailyQuestionResponse
+import com.vn.hieuly.core.model.LocketItemResponse
+import com.vn.hieuly.core.model.LocketListResponse
+import com.vn.hieuly.core.model.LocketPhoto
+import com.vn.hieuly.core.model.LoveCoupon
+import com.vn.hieuly.core.model.LoveCouponItemResponse
+import com.vn.hieuly.core.model.LoveCouponListResponse
 import com.vn.hieuly.core.model.MeResponse
 import com.vn.hieuly.core.model.MediaUploadResponse
+import com.vn.hieuly.core.model.MemoryItem
+import com.vn.hieuly.core.model.MemoryItemResponse
+import com.vn.hieuly.core.model.MemoryListResponse
 import com.vn.hieuly.core.model.MoodEntry
 import com.vn.hieuly.core.model.MoodItemResponse
 import com.vn.hieuly.core.model.MoodListResponse
@@ -367,6 +382,7 @@ class HieulyApiClient(
         periodLength: Int,
         lutealLength: Int = 14,
         partnerReminders: Boolean = true,
+        shareSymptoms: Boolean = true,
     ): Result<CycleProfile> =
         execute(
             "PUT",
@@ -377,8 +393,19 @@ class HieulyApiClient(
                 put("periodLength", periodLength)
                 put("lutealLength", lutealLength)
                 put("partnerReminders", partnerReminders)
+                put("shareSymptoms", shareSymptoms)
             }
         ).mapCatching { json.decodeFromString<CycleProfileResponse>(it).profile }
+
+    suspend fun sendCycleCare(action: String, message: String): Result<Unit> =
+        execute(
+            "POST",
+            "/api/cycle/care",
+            buildJsonObject {
+                put("action", action)
+                put("message", message)
+            }
+        ).map { }
 
     suspend fun addCycleLog(
         logDate: String,
@@ -420,4 +447,125 @@ class HieulyApiClient(
                 put("bgStyle", bgStyle)
             }
         ).mapCatching { json.decodeFromString<ScreenNoteItemResponse>(it).item }
+
+    // Daily Question (SumOne style)
+    suspend fun getDailyQuestion(): Result<DailyQuestionResponse> =
+        execute("GET", "/api/daily-question")
+            .mapCatching { json.decodeFromString<DailyQuestionResponse>(it) }
+
+    suspend fun answerDailyQuestion(answer: String): Result<DailyQuestionResponse> =
+        execute("POST", "/api/daily-question/answer", buildJsonObject { put("answer", answer) })
+            .mapCatching { json.decodeFromString<DailyQuestionResponse>(it) }
+
+    // Locket Photos
+    suspend fun getLocketPhotos(): Result<List<LocketPhoto>> =
+        execute("GET", "/api/locket")
+            .mapCatching { json.decodeFromString<LocketListResponse>(it).items }
+
+    suspend fun postLocketPhoto(imageBase64: String, caption: String): Result<LocketPhoto> =
+        execute(
+            "POST",
+            "/api/locket",
+            buildJsonObject {
+                put("imageBase64", imageBase64)
+                put("caption", caption)
+            }
+        ).mapCatching { json.decodeFromString<LocketItemResponse>(it).item }
+
+    suspend fun reactLocketPhoto(id: String, emoji: String): Result<Map<String, String>> =
+        execute("POST", "/api/locket/$id/react", buildJsonObject { put("emoji", emoji) })
+            .mapCatching { json.decodeFromString<ReactionResponse>(it).reactions }
+
+    // Memories
+    suspend fun getMemories(): Result<List<MemoryItem>> =
+        execute("GET", "/api/memories")
+            .mapCatching { json.decodeFromString<MemoryListResponse>(it).items }
+
+    suspend fun addMemory(
+        title: String,
+        memoryDate: String,
+        note: String,
+        imageBase64: String? = null,
+    ): Result<MemoryItem> =
+        execute(
+            "POST",
+            "/api/memories",
+            buildJsonObject {
+                put("title", title)
+                put("memoryDate", memoryDate)
+                put("note", note)
+                if (!imageBase64.isNullOrBlank()) put("imageBase64", imageBase64)
+            }
+        ).mapCatching { json.decodeFromString<MemoryItemResponse>(it).item }
+
+    suspend fun deleteMemory(id: String): Result<Unit> =
+        execute("DELETE", "/api/memories/$id").map { }
+
+    // Events & Countdown
+    suspend fun getEvents(): Result<List<CoupleEvent>> =
+        execute("GET", "/api/events")
+            .mapCatching { json.decodeFromString<CoupleEventListResponse>(it).items }
+
+    suspend fun addEvent(
+        title: String,
+        eventDate: String,
+        eventType: String,
+        note: String,
+    ): Result<CoupleEvent> =
+        execute(
+            "POST",
+            "/api/events",
+            buildJsonObject {
+                put("title", title)
+                put("eventDate", eventDate)
+                put("eventType", eventType)
+                put("note", note)
+            }
+        ).mapCatching { json.decodeFromString<CoupleEventItemResponse>(it).item }
+
+    suspend fun deleteEvent(id: String): Result<Unit> =
+        execute("DELETE", "/api/events/$id").map { }
+
+    // Couple Virtual Pet / Plant
+    suspend fun getPet(): Result<CouplePet> =
+        execute("GET", "/api/pet")
+            .mapCatching { json.decodeFromString<CouplePetResponse>(it).pet }
+
+    suspend fun interactPet(
+        action: String,
+        petName: String? = null,
+        petType: String? = null,
+    ): Result<CouplePet> =
+        execute(
+            "POST",
+            "/api/pet/interact",
+            buildJsonObject {
+                put("action", action)
+                if (!petName.isNullOrBlank()) put("petName", petName)
+                if (!petType.isNullOrBlank()) put("petType", petType)
+            }
+        ).mapCatching { json.decodeFromString<CouplePetResponse>(it).pet }
+
+    // Love Coupons
+    suspend fun getCoupons(): Result<List<LoveCoupon>> =
+        execute("GET", "/api/coupons")
+            .mapCatching { json.decodeFromString<LoveCouponListResponse>(it).items }
+
+    suspend fun createCoupon(title: String, description: String, emoji: String): Result<LoveCoupon> =
+        execute(
+            "POST",
+            "/api/coupons",
+            buildJsonObject {
+                put("title", title)
+                put("description", description)
+                put("emoji", emoji)
+            }
+        ).mapCatching { json.decodeFromString<LoveCouponItemResponse>(it).item }
+
+    suspend fun redeemCoupon(id: String): Result<LoveCoupon> =
+        execute("POST", "/api/coupons/$id/redeem")
+            .mapCatching { json.decodeFromString<LoveCouponItemResponse>(it).item }
+
+    suspend fun deleteCoupon(id: String): Result<Unit> =
+        execute("DELETE", "/api/coupons/$id").map { }
 }

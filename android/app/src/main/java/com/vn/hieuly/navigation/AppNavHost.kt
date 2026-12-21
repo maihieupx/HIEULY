@@ -37,6 +37,14 @@ import com.vn.hieuly.feature.auth.AuthScreen
 import com.vn.hieuly.feature.auth.CouplePairingScreen
 import com.vn.hieuly.feature.chat.ChatScreen
 import com.vn.hieuly.feature.cycle.CycleScreen
+import com.vn.hieuly.feature.extras.CoupleHubScreen
+import com.vn.hieuly.feature.extras.CouplePetScreen
+import com.vn.hieuly.feature.extras.DailyQuestionScreen
+import com.vn.hieuly.feature.extras.EventsCountdownScreen
+import com.vn.hieuly.feature.extras.LocketScreen
+import com.vn.hieuly.feature.extras.LoveCouponsScreen
+import com.vn.hieuly.feature.extras.MemoryAlbumScreen
+import com.vn.hieuly.feature.extras.SpinWheelScreen
 import com.vn.hieuly.feature.home.HomeScreen
 import com.vn.hieuly.feature.mood.MoodJarScreen
 import com.vn.hieuly.feature.screennote.ScreenNoteScreen
@@ -198,6 +206,37 @@ fun AppNavHost(
                             user = user,
                             couple = couple,
                             onBack = { currentRoute = "home" }
+                        )
+                        "extras" -> CoupleHubScreen(
+                            onBack = { currentRoute = "home" },
+                            onNavigate = { currentRoute = it }
+                        )
+                        "daily_question" -> DailyQuestionScreen(
+                            user = user,
+                            couple = couple,
+                            onBack = { currentRoute = "extras" }
+                        )
+                        "locket" -> LocketScreen(
+                            user = user,
+                            couple = couple,
+                            onBack = { currentRoute = "extras" }
+                        )
+                        "memories" -> MemoryAlbumScreen(
+                            onBack = { currentRoute = "extras" }
+                        )
+                        "events" -> EventsCountdownScreen(
+                            onBack = { currentRoute = "extras" }
+                        )
+                        "wheel" -> SpinWheelScreen(
+                            onBack = { currentRoute = "extras" }
+                        )
+                        "pet" -> CouplePetScreen(
+                            onBack = { currentRoute = "extras" }
+                        )
+                        "coupons" -> LoveCouponsScreen(
+                            user = user,
+                            couple = couple,
+                            onBack = { currentRoute = "extras" }
                         )
                         "settings" -> SettingsScreen(
                             appearance = appearance,

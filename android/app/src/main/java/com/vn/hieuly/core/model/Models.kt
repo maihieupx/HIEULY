@@ -201,6 +201,7 @@ data class CycleProfile(
     val periodLength: Int = 5,
     val lutealLength: Int = 14,
     val partnerReminders: Boolean = true,
+    val shareSymptoms: Boolean = true,
     val updatedAt: Long = 0L,
 )
 
@@ -254,3 +255,125 @@ data class RealtimeEnvelope(
     val timestamp: Long = 0L,
     val payload: JsonObject? = null,
 )
+
+// ---------- Daily Question (SumOne style) ----------
+@Serializable
+data class DailyQuestionToday(
+    val date: String = "",
+    val questionText: String = "",
+    val myAnswer: String = "",
+    val partnerAnswer: String = "",
+    val partnerAnswered: Boolean = false,
+    val bothAnswered: Boolean = false,
+)
+
+@Serializable
+data class DailyQuestionHistoryItem(
+    val id: String = "",
+    val questionDate: String = "",
+    val questionText: String = "",
+    val myAnswer: String = "",
+    val partnerAnswer: String = "",
+)
+
+@Serializable
+data class DailyQuestionResponse(
+    val today: DailyQuestionToday = DailyQuestionToday(),
+    val streak: Int = 0,
+    val history: List<DailyQuestionHistoryItem> = emptyList(),
+)
+
+// ---------- Locket Photos ----------
+@Serializable
+data class LocketPhoto(
+    val id: String = "",
+    val coupleId: String = "",
+    val senderId: String = "",
+    val imageKey: String = "",
+    val caption: String = "",
+    val reactions: Map<String, String> = emptyMap(),
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class LocketListResponse(val items: List<LocketPhoto> = emptyList())
+
+@Serializable
+data class LocketItemResponse(val item: LocketPhoto)
+
+// ---------- Shared Memories ----------
+@Serializable
+data class MemoryItem(
+    val id: String = "",
+    val coupleId: String = "",
+    val authorId: String = "",
+    val title: String = "",
+    val memoryDate: String = "",
+    val imageKey: String = "",
+    val note: String = "",
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class MemoryListResponse(val items: List<MemoryItem> = emptyList())
+
+@Serializable
+data class MemoryItemResponse(val item: MemoryItem)
+
+// ---------- Shared Events & Countdown ----------
+@Serializable
+data class CoupleEvent(
+    val id: String = "",
+    val coupleId: String = "",
+    val authorId: String = "",
+    val title: String = "",
+    val eventDate: String = "",
+    val eventType: String = "date",
+    val note: String = "",
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class CoupleEventListResponse(val items: List<CoupleEvent> = emptyList())
+
+@Serializable
+data class CoupleEventItemResponse(val item: CoupleEvent)
+
+// ---------- Couple Virtual Pet / Plant ----------
+@Serializable
+data class CouplePet(
+    val coupleId: String = "",
+    val petName: String = "Mochi",
+    val petType: String = "cat",
+    val xp: Int = 0,
+    val level: Int = 1,
+    val happiness: Int = 80,
+    val lastFedBy: String = "",
+    val lastFedAt: Long = 0L,
+    val streakDays: Int = 1,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class CouplePetResponse(val pet: CouplePet)
+
+// ---------- Love Coupons ----------
+@Serializable
+data class LoveCoupon(
+    val id: String = "",
+    val coupleId: String = "",
+    val creatorId: String = "",
+    val title: String = "",
+    val description: String = "",
+    val emoji: String = "🎟️",
+    val isRedeemed: Boolean = false,
+    val redeemedBy: String = "",
+    val redeemedAt: Long = 0L,
+    val createdAt: Long = 0L,
+)
+
+@Serializable
+data class LoveCouponListResponse(val items: List<LoveCoupon> = emptyList())
+
+@Serializable
+data class LoveCouponItemResponse(val item: LoveCoupon)

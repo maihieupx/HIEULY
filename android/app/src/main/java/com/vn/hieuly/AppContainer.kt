@@ -256,6 +256,102 @@ class AppContainer(val context: Context) {
                             )
                         }
                     }
+
+                    "cycle_care" -> if (isFromPartner) {
+                        val msg = payload.str("message")
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = "$partnerName vừa gửi lời quan tâm ❤️",
+                            body = msg.ifBlank { "Nhớ giữ ấm và nghỉ ngơi nhé!" },
+                            route = "cycle"
+                        )
+                    }
+
+                    "daily_question_updated" -> if (isFromPartner) {
+                        val both = payload.bool("bothAnswered") == true
+                        val body = if (both) "Cả hai đã trả lời! Chạm để mở khóa câu trả lời của nhau ✨"
+                        else "$partnerName đã trả lời rồi — trả lời ngay để mở khóa nhé!"
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = "Câu hỏi mỗi ngày 💌",
+                            body = body,
+                            route = "daily_question"
+                        )
+                    }
+
+                    "locket_photo" -> if (isFromPartner) {
+                        val caption = payload.str("caption")
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = "$partnerName vừa gửi ảnh Locket mới 📸",
+                            body = caption.ifBlank { "Chạm để xem và thả tim ngay!" },
+                            route = "locket"
+                        )
+                    }
+
+                    "locket_reaction" -> if (isFromPartner) {
+                        val emoji = payload.str("emoji")
+                        if (emoji.isNotBlank()) {
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "$partnerName thả $emoji vào ảnh Locket",
+                                body = "Chạm để xem khoảnh khắc của hai bạn",
+                                route = "locket"
+                            )
+                        }
+                    }
+
+                    "memory_updated" -> if (isFromPartner && payload.bool("deleted") != true) {
+                        val title = payload.str("title")
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = "$partnerName vừa lưu kỷ niệm mới 📖",
+                            body = title.ifBlank { "Chạm để mở Album kỷ niệm" },
+                            route = "memories"
+                        )
+                    }
+
+                    "event_updated" -> if (isFromPartner && payload.bool("deleted") != true) {
+                        val title = payload.str("title")
+                        val date = payload.str("eventDate")
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = "$partnerName vừa thêm lịch hẹn 📅",
+                            body = listOf(title, date).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Chạm để xem đếm ngược sự kiện" },
+                            route = "events"
+                        )
+                    }
+
+                    "pet_updated" -> if (isFromPartner) {
+                        val petName = payload.str("petName").ifBlank { "bé cưng" }
+                        val action = payload.str("action")
+                        val actText = when (action) {
+                            "feed" -> "vừa cho $petName ăn 🍎"
+                            "water" -> "vừa tưới nước cho $petName 💧"
+                            "play" -> "vừa chơi cùng $petName 🎾"
+                            "rename" -> "vừa chăm chút hồ sơ $petName"
+                            else -> "vừa vuốt ve $petName ❤️"
+                        }
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = "Thú cưng chung • $petName",
+                            body = "$partnerName $actText",
+                            route = "pet"
+                        )
+                    }
+
+                    "coupon_updated" -> if (isFromPartner && payload.bool("deleted") != true) {
+                        val title = payload.str("title")
+                        val action = payload.str("action")
+                        val header = if (action == "redeemed") "$partnerName vừa dùng Phiếu yêu thương 🎟️"
+                        else "$partnerName vừa tặng bạn Phiếu yêu thương 🎁"
+                        HieulyNotificationManager.showUpdateNotification(
+                            context = context,
+                            title = header,
+                            body = title.ifBlank { "Chạm để xem chi tiết phiếu" },
+                            route = "coupons"
+                        )
+                    }
                 }
             }
         }

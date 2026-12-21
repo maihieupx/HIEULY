@@ -1270,7 +1270,7 @@ app.post("/api/chat/vanish/clear", async (c) => {
   return c.json({ ok: true });
 });
 
-// ---------- Cycle Tracker (Flo style) ----------
+// ---------- Cycle Tracker ----------
 app.get("/api/cycle", async (c) => {
   const user = c.get("user");
   if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
@@ -1279,29 +1279,37 @@ app.get("/api/cycle", async (c) => {
     .bind(user.couple_id)
     .first<Record<string, unknown>>();
 
-  const { results: logRows } = await c.env.DB.prepare(
-    `SELECT * FROM cycle_logs WHERE couple_id = ? ORDER BY log_date DESC LIMIT 90`,
-  )
-    .bind(user.couple_id)
-    .all();
+  const shareSymptoms = profile ? Number(profile.share_symptoms ?? 1) === 1 : true;
+  const isTrackerOrFemale =
+    (user.gender || "").toLowerCase() === "female" ||
+    (profile && String(profile.tracker_user_id) === user.id);
 
-  const logs = (logRows || []).map((r: Record<string, unknown>) => {
-    let symptoms: string[] = [];
-    try {
-      symptoms = JSON.parse(String(r.symptoms_json || "[]"));
-    } catch {
-      symptoms = [];
-    }
-    return {
-      id: String(r.id),
-      coupleId: String(r.couple_id),
-      logDate: String(r.log_date),
-      flowLevel: Number(r.flow_level || 0),
-      symptoms,
-      note: String(r.note || ""),
-      createdAt: Number(r.created_at),
-    };
-  });
+  let logs: Array<Record<string, unknown>> = [];
+  if (shareSymptoms || isTrackerOrFemale) {
+    const { results: logRows } = await c.env.DB.prepare(
+      `SELECT * FROM cycle_logs WHERE couple_id = ? ORDER BY log_date DESC LIMIT 120`,
+    )
+      .bind(user.couple_id)
+      .all();
+
+    logs = (logRows || []).map((r: Record<string, unknown>) => {
+      let symptoms: string[] = [];
+      try {
+        symptoms = JSON.parse(String(r.symptoms_json || "[]"));
+      } catch {
+        symptoms = [];
+      }
+      return {
+        id: String(r.id),
+        coupleId: String(r.couple_id),
+        logDate: String(r.log_date),
+        flowLevel: Number(r.flow_level || 0),
+        symptoms,
+        note: String(r.note || ""),
+        createdAt: Number(r.created_at),
+      };
+    });
+  }
 
   return c.json({
     profile: profile
@@ -1313,6 +1321,7 @@ app.get("/api/cycle", async (c) => {
           periodLength: Number(profile.period_length),
           lutealLength: Number(profile.luteal_length),
           partnerReminders: Number(profile.partner_reminders) === 1,
+          shareSymptoms,
           updatedAt: Number(profile.updated_at),
         }
       : null,
@@ -1333,26 +1342,29 @@ app.put("/api/cycle", async (c) => {
     periodLength?: number;
     lutealLength?: number;
     partnerReminders?: boolean;
+    shareSymptoms?: boolean;
   };
   const lastPeriodStart = (body.lastPeriodStart || todayIso()).slice(0, 10);
   const cycleLength = Math.min(45, Math.max(21, Number(body.cycleLength || 28)));
   const periodLength = Math.min(10, Math.max(2, Number(body.periodLength || 5)));
   const lutealLength = Math.min(18, Math.max(10, Number(body.lutealLength || 14)));
   const partnerReminders = body.partnerReminders === false ? 0 : 1;
+  const shareSymptoms = body.shareSymptoms === false ? 0 : 1;
   const now = Date.now();
 
   await c.env.DB.prepare(
-    `INSERT INTO cycle_profiles (couple_id, tracker_user_id, last_period_start, cycle_length, period_length, luteal_length, partner_reminders, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO cycle_profiles (couple_id, tracker_user_id, last_period_start, cycle_length, period_length, luteal_length, partner_reminders, share_symptoms, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(couple_id) DO UPDATE SET
        last_period_start = excluded.last_period_start,
        cycle_length = excluded.cycle_length,
        period_length = excluded.period_length,
        luteal_length = excluded.luteal_length,
        partner_reminders = excluded.partner_reminders,
+       share_symptoms = excluded.share_symptoms,
        updated_at = excluded.updated_at`,
   )
-    .bind(user.couple_id, user.id, lastPeriodStart, cycleLength, periodLength, lutealLength, partnerReminders, now)
+    .bind(user.couple_id, user.id, lastPeriodStart, cycleLength, periodLength, lutealLength, partnerReminders, shareSymptoms, now)
     .run();
 
   const profile = {
@@ -1363,6 +1375,7 @@ app.put("/api/cycle", async (c) => {
     periodLength,
     lutealLength,
     partnerReminders: partnerReminders === 1,
+    shareSymptoms: shareSymptoms === 1,
     updatedAt: now,
   };
 
@@ -1376,6 +1389,23 @@ app.put("/api/cycle", async (c) => {
   );
 
   return c.json({ profile });
+});
+
+app.post("/api/cycle/care", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as { action?: string; message?: string };
+  const action = (body.action || "hug").trim();
+  const message = (body.message || "Hôm nay em thấy thế nào? Anh luôn ở đây thương em ❤️").trim().slice(0, 200);
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "cycle_care",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { action, message },
+    }),
+  );
+  return c.json({ ok: true });
 });
 
 app.post("/api/cycle/logs", async (c) => {
@@ -1540,6 +1570,647 @@ app.post("/api/media/upload", async (c) => {
   await putMedia(c.env, key, body.base64, contentType);
 
   return c.json({ key, url: `/api/media/${key}` }, 201);
+});
+
+// ---------- Daily Question (SumOne style) ----------
+const DAILY_QUESTIONS: string[] = [
+  "Khoảnh khắc nào khiến bạn mỉm cười đầu tiên hôm nay?",
+  "Điều nhỏ bé nào ở đối phương khiến bạn thấy được yêu nhất?",
+  "Nếu cuối tuần này được đi đâu đó bất kỳ, bạn muốn cùng nhau đi đâu?",
+  "Món ăn nào bạn muốn cả hai cùng nấu hoặc đi ăn ngay tuần này?",
+  "Bài hát nào khiến bạn lập tức nghĩ đến người ấy?",
+  "Lần đầu tiên bạn nhận ra mình thích người ấy là khi nào?",
+  "Một thói quen dễ thương của đối phương mà bạn cực kỳ thích?",
+  "Hôm nay bạn cảm thấy năng lượng của mình đang ở mức mấy/10?",
+  "Kỷ niệm đáng nhớ nhất của hai đứa trong tháng vừa qua là gì?",
+  "Nếu được gửi một lời cảm ơn ngắn hôm nay, bạn muốn cảm ơn điều gì?",
+  "Bộ phim hoặc series nào bạn muốn hai đứa cùng cày lại?",
+  "Khi bạn mệt mỏi, điều gì từ người ấy giúp bạn nạp năng lượng nhanh nhất?",
+  "Một mục tiêu nhỏ hai đứa muốn hoàn thành trong tháng tới là gì?",
+  "Bức ảnh chụp chung nào bạn thích nhất và vì sao?",
+  "Nếu có một ngày hoàn toàn rảnh không điện thoại, hai đứa sẽ làm gì?",
+  "Món quà tinh thần nào khiến bạn vui hơn cả quà vật chất?",
+  "Điều gì ở bản thân mà bạn thấy mình đã tốt hơn từ khi yêu người ấy?",
+  "Hôm nay có chuyện gì hơi khó chịu muốn kể cho người ấy nghe không?",
+  "Nơi nào hai đứa từng đi mà bạn muốn quay lại thêm lần nữa?",
+  "Một điều bất ngờ nho nhỏ bạn đang ấp ủ cho người yêu?",
+  "Mùi hương nào gợi bạn nhớ đến người ấy nhất?",
+  "Sáng nay lúc thức dậy bạn nghĩ đến điều gì đầu tiên?",
+  "Buổi hẹn hò lý tưởng trong mơ của bạn trông như thế nào?",
+  "Một lời hứa dễ thương bạn muốn hai đứa giữ trong năm nay?",
+  "Nếu đổi vai cho nhau một ngày, bạn sẽ làm gì đầu tiên?",
+  "Điều gì giúp bạn cảm thấy an toàn nhất khi ở cạnh đối phương?",
+  "Tháng này bạn muốn hai đứa chụp thêm ảnh ở đâu?",
+  "Một câu nói của người ấy mà bạn nhớ mãi đến tận bây giờ?",
+  "Tối nay bạn muốn ôm, trò chuyện hay cùng chơi một trò nhỏ?",
+  "Nếu đặt tên cho câu chuyện tình yêu của hai đứa, bạn sẽ đặt là gì?",
+];
+
+function getVnToday(): string {
+  return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function questionForDate(dateIso: string): string {
+  const num = Number(dateIso.replace(/-/g, "")) || 0;
+  return DAILY_QUESTIONS[num % DAILY_QUESTIONS.length];
+}
+
+async function buildDailyQuestionPayload(env: Env, couple: CoupleRow, userId: string) {
+  const today = getVnToday();
+  const qText = questionForDate(today);
+  const isUser1 = couple.user1_id === userId;
+
+  let row = await env.DB.prepare(
+    `SELECT * FROM daily_questions WHERE couple_id = ? AND question_date = ?`,
+  )
+    .bind(couple.id, today)
+    .first<Record<string, unknown>>();
+
+  if (!row) {
+    const id = generateId();
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO daily_questions (id, couple_id, question_date, question_text, user1_answer, user2_answer, updated_at)
+       VALUES (?, ?, ?, ?, '', '', ?)`,
+    )
+      .bind(id, couple.id, today, qText, now)
+      .run();
+    row = await env.DB.prepare(
+      `SELECT * FROM daily_questions WHERE couple_id = ? AND question_date = ?`,
+    )
+      .bind(couple.id, today)
+      .first<Record<string, unknown>>();
+  }
+
+  const u1Ans = String(row?.user1_answer || "");
+  const u2Ans = String(row?.user2_answer || "");
+  const myAnswer = isUser1 ? u1Ans : u2Ans;
+  const rawPartnerAnswer = isUser1 ? u2Ans : u1Ans;
+  const partnerAnswered = rawPartnerAnswer.trim().length > 0;
+  const bothAnswered = myAnswer.trim().length > 0 && partnerAnswered;
+
+  const { results: histRows } = await env.DB.prepare(
+    `SELECT * FROM daily_questions WHERE couple_id = ? AND question_date != ? AND user1_answer != '' AND user2_answer != '' ORDER BY question_date DESC LIMIT 30`,
+  )
+    .bind(couple.id, today)
+    .all();
+
+  const history = (histRows || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    questionDate: String(r.question_date),
+    questionText: String(r.question_text),
+    myAnswer: isUser1 ? String(r.user1_answer || "") : String(r.user2_answer || ""),
+    partnerAnswer: isUser1 ? String(r.user2_answer || "") : String(r.user1_answer || ""),
+  }));
+
+  const streak = history.length + (bothAnswered ? 1 : 0);
+
+  return {
+    today: {
+      date: today,
+      questionText: String(row?.question_text || qText),
+      myAnswer,
+      partnerAnswer: bothAnswered ? rawPartnerAnswer : "",
+      partnerAnswered,
+      bothAnswered,
+    },
+    streak,
+    history,
+  };
+}
+
+app.get("/api/daily-question", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const couple = await c.env.DB.prepare("SELECT * FROM couples WHERE id = ?").bind(user.couple_id).first<CoupleRow>();
+  if (!couple) return c.json({ error: "Không tìm thấy cặp đôi" }, 404);
+  return c.json(await buildDailyQuestionPayload(c.env, couple, user.id));
+});
+
+app.post("/api/daily-question/answer", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const couple = await c.env.DB.prepare("SELECT * FROM couples WHERE id = ?").bind(user.couple_id).first<CoupleRow>();
+  if (!couple) return c.json({ error: "Không tìm thấy cặp đôi" }, 404);
+
+  const body = (await c.req.json().catch(() => ({}))) as { answer?: string };
+  const answer = (body.answer || "").trim().slice(0, 600);
+  if (!answer) return c.json({ error: "Câu trả lời không được để trống" }, 400);
+
+  const today = getVnToday();
+  const qText = questionForDate(today);
+  const isUser1 = couple.user1_id === user.id;
+  const now = Date.now();
+  const col = isUser1 ? "user1_answer" : "user2_answer";
+
+  await c.env.DB.prepare(
+    `INSERT OR IGNORE INTO daily_questions (id, couple_id, question_date, question_text, user1_answer, user2_answer, updated_at)
+     VALUES (?, ?, ?, ?, '', '', ?)`,
+  )
+    .bind(generateId(), couple.id, today, qText, now)
+    .run();
+
+  await c.env.DB.prepare(
+    `UPDATE daily_questions SET ${col} = ?, updated_at = ? WHERE couple_id = ? AND question_date = ?`,
+  )
+    .bind(answer, now, couple.id, today)
+    .run();
+
+  const payload = await buildDailyQuestionPayload(c.env, couple, user.id);
+
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, couple.id, {
+      type: "daily_question_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: {
+        questionDate: today,
+        bothAnswered: payload.today.bothAnswered,
+      },
+    }),
+  );
+
+  return c.json(payload);
+});
+
+// ---------- Locket Photos ----------
+function formatLocketPhoto(r: Record<string, unknown>) {
+  let reactions: Record<string, string> = {};
+  try {
+    reactions = JSON.parse(String(r.reactions_json || "{}"));
+  } catch {
+    reactions = {};
+  }
+  return {
+    id: String(r.id),
+    coupleId: String(r.couple_id),
+    senderId: String(r.sender_id),
+    imageKey: String(r.image_key),
+    caption: String(r.caption || ""),
+    reactions,
+    createdAt: Number(r.created_at),
+  };
+}
+
+app.get("/api/locket", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM locket_photos WHERE couple_id = ? ORDER BY created_at DESC LIMIT 30`,
+  )
+    .bind(user.couple_id)
+    .all();
+  return c.json({ items: (results || []).map((r) => formatLocketPhoto(r as Record<string, unknown>)) });
+});
+
+app.post("/api/locket", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as { imageBase64?: string; caption?: string };
+  if (!body.imageBase64) return c.json({ error: "Thiếu dữ liệu ảnh" }, 400);
+
+  const id = generateId();
+  const now = Date.now();
+  const imageKey = `locket_${user.couple_id}_${now}.jpg`;
+  await putMedia(c.env, imageKey, body.imageBase64, "image/jpeg");
+  const caption = (body.caption || "").trim().slice(0, 140);
+
+  await c.env.DB.prepare(
+    `INSERT INTO locket_photos (id, couple_id, sender_id, image_key, caption, reactions_json, created_at)
+     VALUES (?, ?, ?, ?, ?, '{}', ?)`,
+  )
+    .bind(id, user.couple_id, user.id, imageKey, caption, now)
+    .run();
+
+  const item = { id, coupleId: user.couple_id, senderId: user.id, imageKey, caption, reactions: {}, createdAt: now };
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "locket_photo",
+      senderId: user.id,
+      timestamp: now,
+      payload: item,
+    }),
+  );
+  return c.json({ item }, 201);
+});
+
+app.post("/api/locket/:id/react", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const id = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { emoji?: string };
+  const emoji = (body.emoji || "").trim();
+
+  const row = await c.env.DB.prepare("SELECT * FROM locket_photos WHERE id = ? AND couple_id = ?")
+    .bind(id, user.couple_id)
+    .first<Record<string, unknown>>();
+  if (!row) return c.json({ error: "Không tìm thấy ảnh" }, 404);
+
+  let reactions: Record<string, string> = {};
+  try {
+    reactions = JSON.parse(String(row.reactions_json || "{}"));
+  } catch {
+    reactions = {};
+  }
+  if (!emoji || reactions[user.id] === emoji) delete reactions[user.id];
+  else reactions[user.id] = emoji;
+
+  await c.env.DB.prepare("UPDATE locket_photos SET reactions_json = ? WHERE id = ?")
+    .bind(JSON.stringify(reactions), id)
+    .run();
+
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "locket_reaction",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id, emoji: reactions[user.id] || "", reactions },
+    }),
+  );
+  return c.json({ reactions });
+});
+
+// ---------- Shared Memory Album & Timeline ----------
+app.get("/api/memories", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM memories WHERE couple_id = ? ORDER BY memory_date DESC, created_at DESC LIMIT 100`,
+  )
+    .bind(user.couple_id)
+    .all();
+  const items = (results || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    coupleId: String(r.couple_id),
+    authorId: String(r.author_id),
+    title: String(r.title),
+    memoryDate: String(r.memory_date),
+    imageKey: String(r.image_key || ""),
+    note: String(r.note || ""),
+    createdAt: Number(r.created_at),
+  }));
+  return c.json({ items });
+});
+
+app.post("/api/memories", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    title?: string;
+    memoryDate?: string;
+    note?: string;
+    imageBase64?: string;
+  };
+  const title = (body.title || "").trim().slice(0, 120);
+  if (!title) return c.json({ error: "Tiêu đề kỷ niệm không được để trống" }, 400);
+
+  const id = generateId();
+  const now = Date.now();
+  const memoryDate = (body.memoryDate || getVnToday()).slice(0, 10);
+  const note = (body.note || "").trim().slice(0, 600);
+  let imageKey = "";
+  if (body.imageBase64) {
+    imageKey = `mem_${user.couple_id}_${now}.jpg`;
+    await putMedia(c.env, imageKey, body.imageBase64, "image/jpeg");
+  }
+
+  await c.env.DB.prepare(
+    `INSERT INTO memories (id, couple_id, author_id, title, memory_date, image_key, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(id, user.couple_id, user.id, title, memoryDate, imageKey, note, now)
+    .run();
+
+  const item = { id, coupleId: user.couple_id, authorId: user.id, title, memoryDate, imageKey, note, createdAt: now };
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "memory_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: item,
+    }),
+  );
+  return c.json({ item }, 201);
+});
+
+app.delete("/api/memories/:id", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const id = c.req.param("id");
+  await c.env.DB.prepare("DELETE FROM memories WHERE id = ? AND couple_id = ?").bind(id, user.couple_id).run();
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "memory_updated",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id, deleted: true },
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+// ---------- Shared Events & Countdown ----------
+app.get("/api/events", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM couple_events WHERE couple_id = ? ORDER BY event_date ASC LIMIT 100`,
+  )
+    .bind(user.couple_id)
+    .all();
+  const items = (results || []).map((r: Record<string, unknown>) => ({
+    id: String(r.id),
+    coupleId: String(r.couple_id),
+    authorId: String(r.author_id),
+    title: String(r.title),
+    eventDate: String(r.event_date),
+    eventType: String(r.event_type || "date"),
+    note: String(r.note || ""),
+    createdAt: Number(r.created_at),
+  }));
+  return c.json({ items });
+});
+
+app.post("/api/events", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    title?: string;
+    eventDate?: string;
+    eventType?: string;
+    note?: string;
+  };
+  const title = (body.title || "").trim().slice(0, 120);
+  if (!title) return c.json({ error: "Tên sự kiện không được để trống" }, 400);
+
+  const id = generateId();
+  const now = Date.now();
+  const eventDate = (body.eventDate || getVnToday()).slice(0, 10);
+  const eventType = ["birthday", "anniversary", "trip", "date"].includes(body.eventType || "")
+    ? String(body.eventType)
+    : "date";
+  const note = (body.note || "").trim().slice(0, 300);
+
+  await c.env.DB.prepare(
+    `INSERT INTO couple_events (id, couple_id, author_id, title, event_date, event_type, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(id, user.couple_id, user.id, title, eventDate, eventType, note, now)
+    .run();
+
+  const item = { id, coupleId: user.couple_id, authorId: user.id, title, eventDate, eventType, note, createdAt: now };
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "event_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: item,
+    }),
+  );
+  return c.json({ item }, 201);
+});
+
+app.delete("/api/events/:id", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const id = c.req.param("id");
+  await c.env.DB.prepare("DELETE FROM couple_events WHERE id = ? AND couple_id = ?").bind(id, user.couple_id).run();
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "event_updated",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id, deleted: true },
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+// ---------- Couple Virtual Pet / Plant ----------
+function formatPet(r: Record<string, unknown>) {
+  return {
+    coupleId: String(r.couple_id),
+    petName: String(r.pet_name || "Mochi"),
+    petType: String(r.pet_type || "cat"),
+    xp: Number(r.xp || 0),
+    level: Number(r.level || 1),
+    happiness: Number(r.happiness || 80),
+    lastFedBy: String(r.last_fed_by || ""),
+    lastFedAt: Number(r.last_fed_at || 0),
+    streakDays: Number(r.streak_days || 1),
+    updatedAt: Number(r.updated_at || 0),
+  };
+}
+
+async function getOrCreatePet(env: Env, coupleId: string) {
+  let row = await env.DB.prepare("SELECT * FROM couple_pet WHERE couple_id = ?")
+    .bind(coupleId)
+    .first<Record<string, unknown>>();
+  if (!row) {
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO couple_pet (couple_id, pet_name, pet_type, xp, level, happiness, last_fed_by, last_fed_at, streak_days, updated_at)
+       VALUES (?, 'Mochi', 'cat', 0, 1, 80, '', 0, 1, ?)`,
+    )
+      .bind(coupleId, now)
+      .run();
+    row = await env.DB.prepare("SELECT * FROM couple_pet WHERE couple_id = ?")
+      .bind(coupleId)
+      .first<Record<string, unknown>>();
+  }
+  return formatPet(row || { couple_id: coupleId });
+}
+
+app.get("/api/pet", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  return c.json({ pet: await getOrCreatePet(c.env, user.couple_id) });
+});
+
+app.post("/api/pet/interact", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    action?: string;
+    petName?: string;
+    petType?: string;
+  };
+  const current = await getOrCreatePet(c.env, user.couple_id);
+  const action = (body.action || "pet").trim().toLowerCase();
+  const now = Date.now();
+
+  let xp = current.xp;
+  let happiness = current.happiness;
+  let petName = current.petName;
+  let petType = current.petType;
+  let streakDays = current.streakDays;
+  let lastFedBy = current.lastFedBy;
+  let lastFedAt = current.lastFedAt;
+
+  if (action === "rename") {
+    if (body.petName && body.petName.trim()) petName = body.petName.trim().slice(0, 24);
+    if (body.petType && ["cat", "dog", "chick", "plant"].includes(body.petType)) petType = body.petType;
+  } else {
+    const xpGain = action === "feed" ? 25 : action === "play" ? 20 : action === "water" ? 18 : 15;
+    const happyGain = action === "pet" ? 15 : action === "play" ? 18 : 12;
+    xp += xpGain;
+    happiness = Math.min(100, happiness + happyGain);
+    if (current.lastFedAt > 0) {
+      const prevDay = new Date(current.lastFedAt + 7 * 3600 * 1000).toISOString().slice(0, 10);
+      const todayVn = getVnToday();
+      if (prevDay !== todayVn) {
+        streakDays += 1;
+      }
+    }
+    lastFedBy = user.id;
+    lastFedAt = now;
+  }
+
+  const level = 1 + Math.floor(xp / 100);
+  await c.env.DB.prepare(
+    `UPDATE couple_pet SET pet_name = ?, pet_type = ?, xp = ?, level = ?, happiness = ?, last_fed_by = ?, last_fed_at = ?, streak_days = ?, updated_at = ?
+     WHERE couple_id = ?`,
+  )
+    .bind(petName, petType, xp, level, happiness, lastFedBy, lastFedAt, streakDays, now, user.couple_id)
+    .run();
+
+  const pet = {
+    coupleId: user.couple_id,
+    petName,
+    petType,
+    xp,
+    level,
+    happiness,
+    lastFedBy,
+    lastFedAt,
+    streakDays,
+    updatedAt: now,
+  };
+
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "pet_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: { ...pet, action },
+    }),
+  );
+  return c.json({ pet });
+});
+
+// ---------- Love Coupons ----------
+function formatCoupon(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    coupleId: String(r.couple_id),
+    creatorId: String(r.creator_id),
+    title: String(r.title),
+    description: String(r.description || ""),
+    emoji: String(r.emoji || "🎟️"),
+    isRedeemed: Number(r.is_redeemed) === 1,
+    redeemedBy: String(r.redeemed_by || ""),
+    redeemedAt: Number(r.redeemed_at || 0),
+    createdAt: Number(r.created_at || 0),
+  };
+}
+
+app.get("/api/coupons", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const { results } = await c.env.DB.prepare(
+    `SELECT * FROM love_coupons WHERE couple_id = ? ORDER BY is_redeemed ASC, created_at DESC LIMIT 80`,
+  )
+    .bind(user.couple_id)
+    .all();
+  return c.json({ items: (results || []).map((r) => formatCoupon(r as Record<string, unknown>)) });
+});
+
+app.post("/api/coupons", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    title?: string;
+    description?: string;
+    emoji?: string;
+  };
+  const title = (body.title || "").trim().slice(0, 80);
+  if (!title) return c.json({ error: "Tên phiếu không được để trống" }, 400);
+  const id = generateId();
+  const now = Date.now();
+  const description = (body.description || "").trim().slice(0, 240);
+  const emoji = (body.emoji || "🎟️").trim().slice(0, 8);
+
+  await c.env.DB.prepare(
+    `INSERT INTO love_coupons (id, couple_id, creator_id, title, description, emoji, is_redeemed, redeemed_by, redeemed_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, '', 0, ?)`,
+  )
+    .bind(id, user.couple_id, user.id, title, description, emoji, now)
+    .run();
+
+  const item = {
+    id,
+    coupleId: user.couple_id,
+    creatorId: user.id,
+    title,
+    description,
+    emoji,
+    isRedeemed: false,
+    redeemedBy: "",
+    redeemedAt: 0,
+    createdAt: now,
+  };
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "coupon_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: { ...item, action: "created" },
+    }),
+  );
+  return c.json({ item }, 201);
+});
+
+app.post("/api/coupons/:id/redeem", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT * FROM love_coupons WHERE id = ? AND couple_id = ?")
+    .bind(id, user.couple_id)
+    .first<Record<string, unknown>>();
+  if (!row) return c.json({ error: "Không tìm thấy phiếu" }, 404);
+  if (Number(row.is_redeemed) === 1) return c.json({ error: "Phiếu này đã được sử dụng rồi" }, 409);
+
+  const now = Date.now();
+  await c.env.DB.prepare("UPDATE love_coupons SET is_redeemed = 1, redeemed_by = ?, redeemed_at = ? WHERE id = ?")
+    .bind(user.id, now, id)
+    .run();
+
+  const item = formatCoupon({ ...row, is_redeemed: 1, redeemed_by: user.id, redeemed_at: now });
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "coupon_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: { ...item, action: "redeemed" },
+    }),
+  );
+  return c.json({ item });
+});
+
+app.delete("/api/coupons/:id", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  const id = c.req.param("id");
+  await c.env.DB.prepare("DELETE FROM love_coupons WHERE id = ? AND couple_id = ?").bind(id, user.couple_id).run();
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "coupon_updated",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id, deleted: true },
+    }),
+  );
+  return c.json({ ok: true });
 });
 
 export default app;

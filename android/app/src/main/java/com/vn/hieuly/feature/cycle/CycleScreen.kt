@@ -2,6 +2,7 @@ package com.vn.hieuly.feature.cycle
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,14 +25,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -39,7 +45,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -91,16 +99,21 @@ fun CycleScreen(
                 cycleLength = 28,
                 periodLength = 5,
                 lutealLength = 14,
-                partnerReminders = true
+                partnerReminders = true,
+                shareSymptoms = true
             )
         )
     }
     var month by remember { mutableStateOf(YearMonth.now()) }
     var logs by remember { mutableStateOf<List<CycleLog>>(emptyList()) }
     var showConfigDialog by remember { mutableStateOf(false) }
+    var inspectedDate by remember { mutableStateOf<LocalDate?>(null) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
+    var careMsg by remember { mutableStateOf<String?>(null) }
+    val checklistState = remember { mutableStateMapOf<String, Boolean>() }
+
     val selectedSymptoms = remember { mutableStateListOf<String>() }
-    val symptomOptions = listOf("Đau bụng", "Mệt mỏi", "Đau đầu", "Thèm đồ ngọt", "Nhạy cảm", "Căng ngực", "Khó ngủ")
+    val symptomOptions = listOf("Đau bụng", "Mệt mỏi", "Đau đầu", "Thèm đồ ngọt", "Nhạy cảm", "Căng ngực", "Khó ngủ", "Chóng mặt")
     val partnerNick = couple.partnerCoupleNickname(user.id)
     val canEditCycle = user.isFemale
 
@@ -125,6 +138,16 @@ fun CycleScreen(
 
     val prediction = remember(profile) { CycleCalculator.predict(profile) }
     val phaseColor = Color(prediction.phase.colorHex)
+    val logsByDate = remember(logs) { logs.groupBy { it.logDate } }
+    val topSymptoms = remember(logs) {
+        logs.flatMap { it.symptoms }
+            .filter { !it.startsWith("Đau ") || it == "Đau bụng" || it == "Đau đầu" }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(3)
+    }
 
     val scrollState = rememberScrollState()
     ObserveScrollForGlass(scrollState)
@@ -135,7 +158,8 @@ fun CycleScreen(
             .navigationBarsPadding()
             .verticalScroll(scrollState)
             .padding(bottom = 104.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         HieulyTopBar(
             title = "Chu kỳ & Nhắc chăm sóc",
@@ -149,14 +173,12 @@ fun CycleScreen(
             }
         )
 
-        // Flo-style Cycle Ring Card
+        // 1. Cycle Ring Card
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            cornerRadius = 28.dp,
-            tintAlpha = 0.72f,
-            useShader = true
+            cornerRadius = 28.dp
         ) {
             Column(
                 modifier = Modifier
@@ -192,15 +214,29 @@ fun CycleScreen(
                             color = palette.textPrimary
                         )
                         Text(
-                            text = "Còn ${prediction.daysUntilNextPeriod} ngày tới kỳ",
-                            fontSize = 13.sp,
-                            color = palette.textSecondary
+                            text = if (prediction.isLate) "Trễ dự kiến ${prediction.lateDays} ngày" else "Còn ${prediction.daysUntilNextPeriod} ngày tới kỳ",
+                            fontSize = 12.5.sp,
+                            color = if (prediction.isLate) Color(0xFFF59E0B) else palette.textSecondary,
+                            fontWeight = if (prediction.isLate) FontWeight.Bold else FontWeight.Normal
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
+                if (prediction.isLate) {
+                    Row(
+                        modifier = Modifier
+                            .background(Color(0xFFF59E0B).copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
+                        Text("Kỳ kinh đang trễ khoảng ${prediction.lateDays} ngày", fontSize = 12.sp, color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 Text(
-                    text = "Kỳ tiếp theo dự kiến: ${prediction.nextPeriodStart}  •  Rụng trứng: ${prediction.ovulationDay}",
+                    text = "Kỳ tiếp theo dự kiến: ${prediction.nextPeriodStart} • Rụng trứng: ${prediction.ovulationDay}",
                     fontSize = 12.sp,
                     color = palette.textSecondary,
                     textAlign = TextAlign.Center
@@ -208,44 +244,142 @@ fun CycleScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Partner Care Reminder Card
+        // 2. Quick Care 1-tap buttons (especially for male partner, visible to send warmth anytime)
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            cornerRadius = 22.dp,
-            tintAlpha = 0.72f
+            cornerRadius = 22.dp
         ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier.size(40.dp).background(Color(0xFFF43F5E).copy(alpha = 0.14f), CircleShape),
-                    contentAlignment = Alignment.Center
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFF43F5E))
+                    Box(
+                        modifier = Modifier.size(38.dp).background(Color(0xFFF43F5E).copy(alpha = 0.16f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFF43F5E), modifier = Modifier.size(20.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (canEditCycle) "Lời khuyên hôm nay dành cho bạn" else "Lời nhắc dành cho bạn",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = if (canEditCycle) prediction.dailyTipForHer else prediction.partnerCareTip,
+                            fontSize = 12.5.sp,
+                            color = palette.textSecondary
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Lời nhắc dành cho người yêu", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
-                    Spacer(Modifier.height(2.dp))
-                    Text(prediction.partnerCareTip, fontSize = 13.sp, color = palette.textSecondary)
+                if (!canEditCycle) {
+                    Text("Gửi quan tâm nhanh (1 chạm)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                    val careActions = listOf(
+                        Triple("tea", "🍵 Trà ấm", "Anh vừa nhắc em uống trà gừng ấm giữ bụng nhé ❤️"),
+                        Triple("heatpack", "🔥 Túi chườm", "Đừng quên chườm ấm bụng cho đỡ đau nha em!"),
+                        Triple("sweet", "🍫 Đồ ngọt", "Tối nay anh mua socola/đồ ngọt em thích nha 💕"),
+                        Triple("hug", "🤗 Ôm em", "Thương em nhiều lắm, nghỉ ngơi nhé — luôn có anh ở đây!")
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        careActions.forEach { (actionKey, label, message) ->
+                            OutlinedButton(
+                                shape = RoundedCornerShape(18.dp),
+                                onClick = {
+                                    scope.launch {
+                                        container.api.sendCycleCare(actionKey, message)
+                                            .onSuccess { careMsg = "Đã gửi thông báo quan tâm tới $partnerNick!" }
+                                            .onFailure { careMsg = it.message }
+                                    }
+                                }
+                            ) {
+                                Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    if (careMsg != null) {
+                        Text(careMsg!!, fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Interactive Monthly Calendar
+        // 3. Phase Care Guide & Interactive Checklist (Nên làm / Tránh làm / Đồ ăn ấm)
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            cornerRadius = 24.dp,
-            tintAlpha = 0.74f
+            cornerRadius = 24.dp
+        ) {
+            val guide = prediction.careGuide
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Cẩm nang chăm sóc • ${prediction.phase.titleVi}",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.5.sp,
+                    color = palette.textPrimary
+                )
+                Text("✅ Nên làm", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0E9F6E))
+                guide.doList.forEach { item ->
+                    Text("• $item", fontSize = 12.sp, color = palette.textSecondary)
+                }
+                Text("🚫 Nên tránh", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF43F5E))
+                guide.dontList.forEach { item ->
+                    Text("• $item", fontSize = 12.sp, color = palette.textSecondary)
+                }
+                Text("🍵 Gợi ý đồ ăn & thức uống", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = palette.accent)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    guide.foodTips.forEach { food ->
+                        Box(
+                            modifier = Modifier
+                                .background(palette.accent.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(food, fontSize = 11.5.sp, color = palette.textPrimary)
+                        }
+                    }
+                }
+                if (guide.checklistItems.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text("📋 Checklist quan tâm", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    guide.checklistItems.forEach { task ->
+                        val checked = checklistState[task] == true
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { checklistState[task] = !checked }
+                                .padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (checked) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (checked) Color(0xFF10B981) else palette.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(task, fontSize = 12.5.sp, color = if (checked) palette.textSecondary else palette.textPrimary)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Interactive Monthly Calendar (Tap any day to log / view details!)
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            cornerRadius = 24.dp
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
@@ -256,7 +390,14 @@ fun CycleScreen(
                     IconButton(onClick = { month = month.minusMonths(1) }) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Tháng trước")
                     }
-                    Text("Tháng ${month.monthValue}, ${month.year}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Tháng ${month.monthValue}, ${month.year}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
+                        Text(
+                            text = if (canEditCycle) "Chạm vào từng ngày để ghi chi tiết" else "Chạm vào từng ngày để xem",
+                            fontSize = 11.sp,
+                            color = palette.textSecondary
+                        )
+                    }
                     IconButton(onClick = { month = month.plusMonths(1) }) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Tháng sau")
                     }
@@ -282,6 +423,7 @@ fun CycleScreen(
                             } else {
                                 val date = month.atDay(idx)
                                 val kind = CycleCalculator.dayKind(date, profile)
+                                val hasLog = logsByDate[date.toString()]?.isNotEmpty() == true
                                 val bg = when (kind) {
                                     CycleDayKind.ACTUAL_PERIOD -> Color(0xFFF43F5E)
                                     CycleDayKind.PREDICTED_PERIOD -> Color(0xFFF43F5E).copy(alpha = 0.25f)
@@ -300,16 +442,26 @@ fun CycleScreen(
                                         .padding(2.dp)
                                         .background(bg, CircleShape)
                                         .then(
-                                            if (date == today) Modifier.background(palette.accent.copy(alpha = 0.18f), CircleShape) else Modifier
-                                        ),
+                                            if (date == today) Modifier.border(1.5.dp, palette.accent, CircleShape) else Modifier
+                                        )
+                                        .clickable { inspectedDate = date },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = idx.toString(),
-                                        fontSize = 12.sp,
-                                        fontWeight = if (date == today || kind != CycleDayKind.NORMAL) FontWeight.Bold else FontWeight.Normal,
-                                        color = fg
-                                    )
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = idx.toString(),
+                                            fontSize = 12.sp,
+                                            fontWeight = if (date == today || kind != CycleDayKind.NORMAL) FontWeight.Bold else FontWeight.Normal,
+                                            color = fg
+                                        )
+                                        if (hasLog) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(4.dp)
+                                                    .background(if (fg == Color.White) Color.White else palette.accent, CircleShape)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -327,19 +479,50 @@ fun CycleScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        // 5. Cycle Stats & Insights
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            cornerRadius = 24.dp
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Thống kê & phân tích chu kỳ", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.textPrimary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatMiniBox("Chu kỳ TB", "${profile.cycleLength} ngày", Modifier.weight(1f))
+                    StatMiniBox("Hành kinh", "${profile.periodLength} ngày", Modifier.weight(1f))
+                    StatMiniBox("Đã ghi", "${logs.size} lần", Modifier.weight(1f))
+                }
+                if (topSymptoms.isNotEmpty() && (canEditCycle || profile.shareSymptoms)) {
+                    Text("Triệu chứng hay gặp nhất:", fontSize = 12.sp, color = palette.textSecondary)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        topSymptoms.forEach { (sym, count) ->
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0xFFF43F5E).copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("$sym ($count)", fontSize = 11.5.sp, color = palette.textPrimary, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
-        // Female-only symptom logger OR Male/unset read-only viewer
+        // 6. Quick Today Symptom Logger (Female only)
         if (canEditCycle) {
             LiquidGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                cornerRadius = 24.dp,
-                tintAlpha = 0.72f
+                cornerRadius = 24.dp
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Ghi nhận triệu chứng hôm nay", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
+                    Text("Ghi nhận nhanh triệu chứng hôm nay", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
                     Spacer(Modifier.height(8.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -380,16 +563,14 @@ fun CycleScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
 
-        // Shared read-only symptom history (visible to both partners)
+        // 7. Symptom History (Respects Clue-Connect privacy setting!)
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            cornerRadius = 24.dp,
-            tintAlpha = 0.72f
+            cornerRadius = 24.dp
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -398,30 +579,57 @@ fun CycleScreen(
                     fontSize = 14.sp,
                     color = palette.textPrimary
                 )
-                if (!canEditCycle) {
-                    Text(
-                        text = if (user.gender.isBlank()) {
-                            "Chế độ chỉ xem — bạn hãy chọn Giới tính trong Cài đặt (chỉ bạn nữ mới nhập ngày đến tháng & triệu chứng)."
-                        } else {
-                            "Chế độ chỉ xem — chỉ bạn nữ mới có thể nhập dữ liệu ngày đến tháng và triệu chứng."
-                        },
-                        fontSize = 12.sp,
-                        color = palette.textSecondary
-                    )
-                }
-                if (logs.isEmpty()) {
-                    Text("Chưa có triệu chứng nào được ghi nhận.", fontSize = 13.sp, color = palette.textSecondary)
+                if (!canEditCycle && !profile.shareSymptoms) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "$partnerNick đang bật chế độ riêng tư — chỉ hiển thị giai đoạn chu kỳ & ngày dự kiến.",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary
+                        )
+                    }
                 } else {
-                    logs.take(10).forEach { log ->
-                        LiquidGlassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 16.dp
-                        ) {
+                    if (!canEditCycle) {
+                        Text(
+                            text = "Chế độ chỉ xem — chỉ bạn nữ mới có thể nhập dữ liệu ngày đến tháng và triệu chứng.",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary
+                        )
+                    }
+                    if (logs.isEmpty()) {
+                        Text("Chưa có triệu chứng nào được ghi nhận.", fontSize = 13.sp, color = palette.textSecondary)
+                    } else {
+                        logs.take(12).forEach { log ->
+                            val flowLabel = when (log.flowLevel) {
+                                1 -> "Ít"
+                                2 -> "Vừa"
+                                3 -> "Nhiều"
+                                4 -> "Rất nhiều"
+                                else -> ""
+                            }
                             Column(
-                                modifier = Modifier.padding(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.36f), RoundedCornerShape(16.dp))
+                                    .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(log.logDate, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.accent)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(log.logDate, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.accent)
+                                    if (flowLabel.isNotBlank()) {
+                                        Text("Lượng kinh: $flowLabel", fontSize = 11.sp, color = Color(0xFFF43F5E), fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                                 if (log.symptoms.isNotEmpty()) {
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -430,7 +638,7 @@ fun CycleScreen(
                                         log.symptoms.forEach { sym ->
                                             Box(
                                                 modifier = Modifier
-                                                    .background(Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.42f), RoundedCornerShape(12.dp))
+                                                    .background(Color.White.copy(alpha = if (palette.isDark) 0.16f else 0.50f), RoundedCornerShape(12.dp))
                                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                                             ) {
                                                 Text(sym, fontSize = 11.sp, color = palette.textPrimary)
@@ -449,11 +657,101 @@ fun CycleScreen(
         }
     }
 
+    // Per-day Detail & Log Dialog
+    inspectedDate?.let { d ->
+        val dayLogs = logsByDate[d.toString()].orEmpty()
+        var flow by remember(d) { mutableIntStateOf(dayLogs.firstOrNull()?.flowLevel ?: 0) }
+        var painLevel by remember(d) { mutableIntStateOf(0) }
+        val daySymptoms = remember(d) { mutableStateListOf<String>().apply { dayLogs.firstOrNull()?.symptoms?.let(::addAll) } }
+        var note by remember(d) { mutableStateOf(dayLogs.firstOrNull()?.note.orEmpty()) }
+
+        AlertDialog(
+            onDismissRequest = { inspectedDate = null },
+            title = { Text("Ngày $d", fontWeight = FontWeight.Bold) },
+            text = {
+                if (!canEditCycle) {
+                    if (!profile.shareSymptoms) {
+                        Text("$partnerNick đang bật chế độ riêng tư cho triệu chứng chi tiết ngày này.")
+                    } else if (dayLogs.isEmpty()) {
+                        Text("Chưa có dữ liệu ghi nhận trong ngày này.")
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            dayLogs.forEach { log ->
+                                Text("• Lượng kinh: ${log.flowLevel}/4", fontSize = 13.sp)
+                                if (log.symptoms.isNotEmpty()) Text("Triệu chứng: ${log.symptoms.joinToString(", ")}", fontSize = 13.sp)
+                                if (log.note.isNotBlank()) Text("Ghi chú: ${log.note}", fontSize = 13.sp)
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Lượng kinh (0 – 4):", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0 to "Không", 1 to "Ít", 2 to "Vừa", 3 to "Nhiều", 4 to "Rất nhiều").forEach { (lv, lbl) ->
+                                FilterChip(selected = flow == lv, onClick = { flow = lv }, label = { Text(lbl, fontSize = 11.sp) })
+                            }
+                        }
+                        Text("Mức đau bụng (0 – 3):", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0 to "Không đau", 1 to "Nhẹ", 2 to "Vừa", 3 to "Nhiều").forEach { (lv, lbl) ->
+                                FilterChip(selected = painLevel == lv, onClick = { painLevel = lv }, label = { Text(lbl, fontSize = 11.sp) })
+                            }
+                        }
+                        Text("Triệu chứng & tâm trạng:", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            symptomOptions.forEach { s ->
+                                val active = s in daySymptoms
+                                FilterChip(
+                                    selected = active,
+                                    onClick = { if (active) daySymptoms.remove(s) else daySymptoms.add(s) },
+                                    label = { Text(s, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = note,
+                            onValueChange = { note = it },
+                            label = { Text("Ghi chú thêm") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (canEditCycle) {
+                    TextButton(onClick = {
+                        val finalSymptoms = daySymptoms.toMutableList()
+                        if (painLevel > 0) finalSymptoms.add("Đau bụng mức $painLevel/3")
+                        scope.launch {
+                            container.api.addCycleLog(d.toString(), flow, finalSymptoms.distinct(), note.trim())
+                                .onSuccess {
+                                    savedMsg = "Đã lưu chi tiết ngày $d!"
+                                    inspectedDate = null
+                                    refreshCycle()
+                                }
+                                .onFailure { savedMsg = it.message }
+                        }
+                    }) { Text("Lưu") }
+                } else {
+                    TextButton(onClick = { inspectedDate = null }) { Text("Đóng") }
+                }
+            },
+            dismissButton = if (canEditCycle) {
+                { TextButton(onClick = { inspectedDate = null }) { Text("Hủy") } }
+            } else null
+        )
+    }
+
+    // Cycle Config Dialog (with Clue-Connect privacy toggle!)
     if (canEditCycle && showConfigDialog) {
         var lastStart by remember { mutableStateOf(profile.lastPeriodStart) }
         var cycleLen by remember { mutableStateOf(profile.cycleLength.toString()) }
         var periodLen by remember { mutableStateOf(profile.periodLength.toString()) }
         var remind by remember { mutableStateOf(profile.partnerReminders) }
+        var shareDetails by remember { mutableStateOf(profile.shareSymptoms) }
 
         AlertDialog(
             onDismissRequest = { showConfigDialog = false },
@@ -471,6 +769,17 @@ fun CycleScreen(
                         Text("Nhắc tự động cho người yêu", fontSize = 13.sp)
                         Switch(checked = remind, onCheckedChange = { remind = it })
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Chia sẻ triệu chứng chi tiết", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Tắt nếu chỉ muốn hiện giai đoạn & ngày dự kiến", fontSize = 11.sp, color = palette.textSecondary)
+                        }
+                        Switch(checked = shareDetails, onCheckedChange = { shareDetails = it })
+                    }
                 }
             },
             confirmButton = {
@@ -480,7 +789,8 @@ fun CycleScreen(
                             lastPeriodStart = lastStart,
                             cycleLength = cycleLen.toIntOrNull() ?: 28,
                             periodLength = periodLen.toIntOrNull() ?: 5,
-                            partnerReminders = remind
+                            partnerReminders = remind,
+                            shareSymptoms = shareDetails
                         ).onSuccess { saved ->
                             profile = saved
                             container.sessionStore.saveCycleProfile(saved)
@@ -492,6 +802,20 @@ fun CycleScreen(
             },
             dismissButton = { TextButton(onClick = { showConfigDialog = false }) { Text("Hủy") } }
         )
+    }
+}
+
+@Composable
+private fun StatMiniBox(label: String, value: String, modifier: Modifier = Modifier) {
+    val palette = LocalHlyPalette.current
+    Column(
+        modifier = modifier
+            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.40f), RoundedCornerShape(16.dp))
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(value, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = palette.accent)
+        Text(label, fontSize = 11.sp, color = palette.textSecondary)
     }
 }
 
