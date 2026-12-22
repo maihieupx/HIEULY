@@ -153,7 +153,6 @@ fun MoodJarScreen(
     val dateFmt = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy") }
     val monthFmt = remember { DateTimeFormatter.ofPattern("yyyy-MM") }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Hũ của mình, 1 = Hũ của người yêu
     var viewMode by remember { mutableStateOf("day") } // "day" = Theo ngày, "month" = Cả tháng
     var selectedDate by remember { mutableStateOf(today) }
     var entries by remember { mutableStateOf<List<MoodEntry>>(emptyList()) }
@@ -212,16 +211,13 @@ fun MoodJarScreen(
         }
     }
 
-    val ownerEntries = remember(entries, selectedTab, user.id) {
-        if (selectedTab == 0) entries.filter { it.userId == user.id }
-        else entries.filter { it.userId != user.id }
-    }
-    val visibleEntries = remember(ownerEntries, viewMode, selectedDate) {
+    // 1 shared jar containing BOTH partners' mood entries!
+    val visibleEntries = remember(entries, viewMode, selectedDate) {
         if (viewMode == "day") {
             val iso = selectedDate.toString()
-            ownerEntries.filter { it.entryDate == iso }
+            entries.filter { it.entryDate == iso }
         } else {
-            ownerEntries
+            entries
         }
     }
 
@@ -258,11 +254,11 @@ fun MoodJarScreen(
         physicsTick++
     }
 
-    // Sync bodies when switching tab/date/mode or receiving remote entries
-    LaunchedEffect(visibleEntries, selectedTab, viewMode, selectedDate, canvasSize) {
+    // Sync bodies when switching date/mode or receiving remote entries
+    LaunchedEffect(visibleEntries, viewMode, selectedDate, canvasSize) {
         if (canvasSize.width <= 0 || canvasSize.height <= 0) return@LaunchedEffect
         val bounds = computeJarBounds(canvasSize.width.toFloat(), canvasSize.height.toFloat(), density)
-        val viewSig = "$selectedTab|$viewMode|$selectedDate|${canvasSize.width}x${canvasSize.height}"
+        val viewSig = "$viewMode|$selectedDate|${canvasSize.width}x${canvasSize.height}"
 
         if (viewSig != lastViewSignature) {
             lastViewSignature = viewSig
@@ -571,7 +567,6 @@ fun MoodJarScreen(
 
         // Instant UI + Physics spawn on the VERY SAME FRAME (0ms lag!)
         selectedMood = mood
-        selectedTab = 0
         if (selectedDate != today) selectedDate = today
         entries = entries + tempEntry
         if (canvasSize.width > 0 && canvasSize.height > 0) {
@@ -629,28 +624,29 @@ fun MoodJarScreen(
         Spacer(Modifier.height(6.dp))
 
         // 3 Daily Slot Pills (Liquid Glass container)
+        // Once a mood is dropped for a slot, display the dropped mood icon right there instead of "Sáng/Trưa/Tối"!
         LiquidGlassCard(
             modifier = Modifier.padding(horizontal = 16.dp),
             cornerRadius = 22.dp
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MoodSlot.entries.forEach { slot ->
-                    val done = slot in completedSlots
+                    val droppedEntry = myTodayEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
+                    val done = droppedEntry != null
                     val unlocked = slot.isUnlocked(currentHour)
-                    val active = selectedSlot == slot
+                    val active = selectedSlot == slot && !done
                     val bg = when {
+                        done -> moodColor(MoodType.fromKey(droppedEntry.moodType)).copy(alpha = 0.22f)
                         active && unlocked -> palette.accent
                         active && !unlocked -> palette.textSecondary.copy(alpha = 0.22f)
-                        done -> Color(0xFF10B981).copy(alpha = 0.20f)
                         else -> Color.Transparent
                     }
                     val fg = when {
                         active && unlocked -> Color.White
-                        done -> Color(0xFF0E9F6E)
                         !unlocked -> palette.textSecondary
                         else -> palette.textPrimary
                     }
@@ -661,20 +657,29 @@ fun MoodJarScreen(
                                 currentHour = java.time.LocalTime.now().hour
                                 selectedSlot = slot
                                 when {
-                                    done -> statusText = "Buổi ${slot.labelVi} bạn đã thả rồi!"
+                                    done -> {
+                                        val m = MoodType.fromKey(droppedEntry.moodType)
+                                        statusText = "Buổi ${slot.labelVi} bạn đã thả ${m.labelVi}!"
+                                    }
                                     !slot.isUnlocked(currentHour) -> statusText = "Buổi ${slot.labelVi} chỉ được thả sau ${slot.minHour}:00!"
                                 }
                             }
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                            .padding(horizontal = if (done) 14.dp else 12.dp, vertical = if (done) 4.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        when {
-                            done -> Icon(Icons.Default.Check, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
-                            !unlocked -> Icon(Icons.Default.Lock, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
+                        if (done) {
+                            val droppedMood = MoodType.fromKey(droppedEntry.moodType)
+                            Canvas(modifier = Modifier.size(26.dp)) {
+                                drawMoodBlob(droppedMood, center, size.minDimension * 0.44f, true, tempPath)
+                            }
+                        } else {
+                            if (!unlocked) {
+                                Icon(Icons.Default.Lock, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
+                            }
+                            val label = if (!unlocked) "${slot.labelVi} (${slot.minHour}h)" else slot.labelVi
+                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg)
                         }
-                        val label = if (!unlocked && !done) "${slot.labelVi} (${slot.minHour}h)" else slot.labelVi
-                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg)
                     }
                 }
             }
@@ -730,7 +735,7 @@ fun MoodJarScreen(
 
         Spacer(Modifier.height(6.dp))
 
-        // Tabs: Hũ của mình | Hũ của [Partner] + Day/Month Mode toggle
+        // Shared Jar Label + Day/Month Mode toggle
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -738,10 +743,12 @@ fun MoodJarScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                MoodTab("Của mình", selected = selectedTab == 0, onClick = { selectedTab = 0 })
-                MoodTab(partnerNick, selected = selectedTab == 1, onClick = { selectedTab = 1 })
-            }
+            Text(
+                text = "💞 Hũ chung của hai đứa (${visibleEntries.size})",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.textPrimary
+            )
             LiquidGlassCard(cornerRadius = 16.dp) {
                 Row(modifier = Modifier.padding(2.dp)) {
                     ModeChip("Ngày", selected = viewMode == "day") { viewMode = "day" }
@@ -939,7 +946,7 @@ fun MoodJarScreen(
                         shareMoodJarBitmap(
                             context,
                             if (viewMode == "day") dateTitle else monthTitle,
-                            if (selectedTab == 0) "Mình" else partnerNick,
+                            "Hũ chung hai đứa",
                             visibleEntries
                         )
                     }
@@ -955,24 +962,25 @@ fun MoodJarScreen(
         val mood = MoodType.fromKey(entry.moodType)
         val slot = MoodSlot.fromKey(entry.slot)
         val timeText = if (entry.createdAt > 0L) timeFmt.format(Date(entry.createdAt)) else "--:--"
+        val ownerName = if (entry.userId == user.id) "Mình" else partnerNick
         AlertDialog(
             onDismissRequest = { inspectedEntry = null },
             title = { Text("Cảm xúc: ${mood.labelVi}") },
-            text = { Text("Ngày: ${entry.entryDate}\nBuổi: ${slot.labelVi} • Lúc $timeText\n${entry.note.ifBlank { "Không có ghi chú thêm" }}") },
+            text = { Text("Người thả: $ownerName\nNgày: ${entry.entryDate}\nBuổi: ${slot.labelVi} • Lúc $timeText\n${entry.note.ifBlank { "Không có ghi chú thêm" }}") },
             confirmButton = { TextButton(onClick = { inspectedEntry = null }) { Text("Đóng") } }
         )
     }
 
     // Daily History Dialog — review every day's Sáng / Trưa / Tối moods with full text & drop time
     if (showHistoryDialog) {
-        val grouped = remember(ownerEntries) {
-            ownerEntries.groupBy { it.entryDate }.entries.sortedByDescending { it.key }
+        val grouped = remember(entries) {
+            entries.groupBy { it.entryDate }.entries.sortedByDescending { it.key }
         }
         AlertDialog(
             onDismissRequest = { showHistoryDialog = false },
             title = {
                 Text(
-                    "Lịch sử • ${if (selectedTab == 0) "Của mình" else partnerNick} ($monthTitle)",
+                    "Lịch sử hũ chung ($monthTitle)",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
