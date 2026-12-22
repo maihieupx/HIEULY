@@ -125,6 +125,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
     var showWardrobe by remember { mutableStateOf(false) }
     var showBirthdays by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var sleepBlockedRoom by remember { mutableStateOf<TomRoom?>(null) }
 
     val petScaleState = animateFloatAsState(
         targetValue = if (bounce) 1.08f else 1f,
@@ -242,6 +243,12 @@ fun CouplePetScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(pet.isSleeping) {
+        if (pet.isSleeping) {
+            activeRoom = TomRoom.BEDROOM
+            activeMiniGame = null
+        }
+    }
     LaunchedEffect(Unit) {
         container.realtime.events.collect { env ->
             if (env.type == "pet_updated" && System.currentTimeMillis() - lastLocalActionMs > 1800L) {
@@ -587,14 +594,21 @@ fun CouplePetScreen(onBack: () -> Unit) {
             ) {
                 TomRoom.entries.forEach { room ->
                     val selected = activeRoom == room
+                    val lockedBySleep = pet.isSleeping && room != TomRoom.BEDROOM
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .alpha(if (lockedBySleep) 0.45f else 1f)
                             .clip(RoundedCornerShape(16.dp))
                             .background(if (selected) palette.accent else Color.Transparent)
                             .clickable {
-                                activeRoom = room
-                                activeMiniGame = null
+                                if (lockedBySleep) {
+                                    sleepBlockedRoom = room
+                                    status = "${pet.petName} đang ngủ! Hãy bật đèn gọi bé dậy trước nhé."
+                                } else {
+                                    activeRoom = room
+                                    activeMiniGame = null
+                                }
                             }
                             .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center
@@ -769,6 +783,38 @@ fun CouplePetScreen(onBack: () -> Unit) {
                 )
             }
         }
+    }
+
+    // Sleep Lock Reminder Dialog (shown when user tries to leave Bedroom while light is OFF!)
+    sleepBlockedRoom?.let { targetRoom ->
+        AlertDialog(
+            onDismissRequest = { sleepBlockedRoom = null },
+            title = { Text("${pet.petName} đang ngủ say 😴", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Đèn phòng ngủ đang tắt nên bạn chưa thể chuyển sang ${if (targetRoom == TomRoom.GAME) "Khu Game" else "Phòng ${targetRoom.labelVi}"}.\n\nHãy bật lại đèn để gọi ${pet.petName} dậy trước nhé!",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                    onClick = {
+                        sleepBlockedRoom = null
+                        activeRoom = targetRoom
+                        activeMiniGame = null
+                        performAction(
+                            action = "sleep_toggle",
+                            emoji = "☀️",
+                            successMsg = "Đã bật đèn gọi ${pet.petName} dậy và chuyển phòng!"
+                        )
+                    }
+                ) { Text("Bật đèn gọi dậy") }
+            },
+            dismissButton = {
+                TextButton(onClick = { sleepBlockedRoom = null }) { Text("Để bé ngủ") }
+            }
+        )
     }
 
     // Care Log Dialog (top-right corner icon button)
