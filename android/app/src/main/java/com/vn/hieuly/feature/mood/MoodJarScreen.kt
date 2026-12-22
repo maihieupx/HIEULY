@@ -182,6 +182,9 @@ fun MoodJarScreen(
     val myTodayEntries = remember(entries, user.id, todayIso) {
         entries.filter { it.userId == user.id && it.entryDate == todayIso }
     }
+    val partnerTodayEntries = remember(entries, user.id, todayIso) {
+        entries.filter { it.userId != user.id && it.entryDate == todayIso }
+    }
     val completedSlots = remember(myTodayEntries) {
         myTodayEntries.map { MoodSlot.fromKey(it.slot) }.toSet()
     }
@@ -615,70 +618,144 @@ fun MoodJarScreen(
             }
         )
 
-        Text(
-            text = if (remainingToday > 0) "Sáng sau 10h • Trưa sau 14h • Tối sau 21h (còn $remainingToday/3 lần)" else "Bạn đã thả đủ 3 lần hôm nay ❤️",
-            fontSize = 11.5.sp,
-            color = palette.textSecondary,
-            fontWeight = FontWeight.Medium
-        )
-        Spacer(Modifier.height(6.dp))
-
-        // 3 Daily Slot Pills (Liquid Glass container)
+        // 2 Daily Slot Bars (Liquid Glass): Row 1 = Mình, Row 2 = Người yêu
         // Once a mood is dropped for a slot, display the dropped mood icon right there instead of "Sáng/Trưa/Tối"!
+        val myNick = couple.myCoupleNickname(user.id)
         LiquidGlassCard(
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             cornerRadius = 22.dp
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                MoodSlot.entries.forEach { slot ->
-                    val droppedEntry = myTodayEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
-                    val done = droppedEntry != null
-                    val unlocked = slot.isUnlocked(currentHour)
-                    val active = selectedSlot == slot && !done
-                    val bg = when {
-                        done -> moodColor(MoodType.fromKey(droppedEntry.moodType)).copy(alpha = 0.22f)
-                        active && unlocked -> palette.accent
-                        active && !unlocked -> palette.textSecondary.copy(alpha = 0.22f)
-                        else -> Color.Transparent
-                    }
-                    val fg = when {
-                        active && unlocked -> Color.White
-                        !unlocked -> palette.textSecondary
-                        else -> palette.textPrimary
-                    }
-                    Row(
-                        modifier = Modifier
-                            .background(bg, RoundedCornerShape(16.dp))
-                            .clickable {
-                                currentHour = java.time.LocalTime.now().hour
-                                selectedSlot = slot
-                                when {
-                                    done -> {
-                                        val m = MoodType.fromKey(droppedEntry.moodType)
-                                        statusText = "Buổi ${slot.labelVi} bạn đã thả ${m.labelVi}!"
+                // Row 1: Mình
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = myNick,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.width(68.dp)
+                    )
+                    MoodSlot.entries.forEach { slot ->
+                        val droppedEntry = myTodayEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
+                        val done = droppedEntry != null
+                        val unlocked = slot.isUnlocked(currentHour)
+                        val active = selectedSlot == slot && !done
+                        val bg = when {
+                            done -> moodColor(MoodType.fromKey(droppedEntry.moodType)).copy(alpha = 0.22f)
+                            active && unlocked -> palette.accent
+                            active && !unlocked -> palette.textSecondary.copy(alpha = 0.22f)
+                            else -> Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.45f)
+                        }
+                        val fg = when {
+                            active && unlocked -> Color.White
+                            !unlocked -> palette.textSecondary
+                            else -> palette.textPrimary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .background(bg, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    currentHour = java.time.LocalTime.now().hour
+                                    selectedSlot = slot
+                                    when {
+                                        done -> {
+                                            val m = MoodType.fromKey(droppedEntry.moodType)
+                                            statusText = "Buổi ${slot.labelVi} bạn đã thả ${m.labelVi}!"
+                                        }
+                                        !slot.isUnlocked(currentHour) -> statusText = "Buổi ${slot.labelVi} chỉ được thả sau ${slot.minHour}:00!"
                                     }
-                                    !slot.isUnlocked(currentHour) -> statusText = "Buổi ${slot.labelVi} chỉ được thả sau ${slot.minHour}:00!"
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (done) {
+                                val droppedMood = MoodType.fromKey(droppedEntry.moodType)
+                                Canvas(modifier = Modifier.size(26.dp)) {
+                                    drawMoodBlob(droppedMood, center, size.minDimension * 0.44f, true, tempPath)
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    if (!unlocked) {
+                                        Icon(Icons.Default.Lock, contentDescription = null, tint = fg, modifier = Modifier.size(11.dp))
+                                    }
+                                    val label = if (!unlocked) "${slot.labelVi} (${slot.minHour}h)" else slot.labelVi
+                                    Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = fg, maxLines = 1, softWrap = false)
                                 }
                             }
-                            .padding(horizontal = if (done) 14.dp else 12.dp, vertical = if (done) 4.dp else 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (done) {
-                            val droppedMood = MoodType.fromKey(droppedEntry.moodType)
-                            Canvas(modifier = Modifier.size(26.dp)) {
-                                drawMoodBlob(droppedMood, center, size.minDimension * 0.44f, true, tempPath)
-                            }
+                        }
+                    }
+                }
+
+                // Row 2: Người yêu
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = partnerNick,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.width(68.dp)
+                    )
+                    MoodSlot.entries.forEach { slot ->
+                        val droppedEntry = partnerTodayEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
+                        val done = droppedEntry != null
+                        val bg = if (done) {
+                            moodColor(MoodType.fromKey(droppedEntry.moodType)).copy(alpha = 0.20f)
                         } else {
-                            if (!unlocked) {
-                                Icon(Icons.Default.Lock, contentDescription = null, tint = fg, modifier = Modifier.size(12.dp))
+                            Color.White.copy(alpha = if (palette.isDark) 0.06f else 0.32f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .background(bg, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    if (done) {
+                                        val m = MoodType.fromKey(droppedEntry.moodType)
+                                        statusText = "Buổi ${slot.labelVi} $partnerNick đã thả ${m.labelVi}!"
+                                    } else {
+                                        statusText = "Buổi ${slot.labelVi} $partnerNick chưa thả tâm trạng."
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (done) {
+                                val droppedMood = MoodType.fromKey(droppedEntry.moodType)
+                                Canvas(modifier = Modifier.size(26.dp)) {
+                                    drawMoodBlob(droppedMood, center, size.minDimension * 0.44f, true, tempPath)
+                                }
+                            } else {
+                                Text(
+                                    text = slot.labelVi,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.textSecondary.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
-                            val label = if (!unlocked) "${slot.labelVi} (${slot.minHour}h)" else slot.labelVi
-                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg)
                         }
                     }
                 }
