@@ -182,8 +182,13 @@ fun MoodJarScreen(
     val myTodayEntries = remember(entries, user.id, todayIso) {
         entries.filter { it.userId == user.id && it.entryDate == todayIso }
     }
-    val partnerTodayEntries = remember(entries, user.id, todayIso) {
-        entries.filter { it.userId != user.id && it.entryDate == todayIso }
+    val selectedDateIso = remember(selectedDate) { selectedDate.toString() }
+    val isViewingToday = selectedDate == today
+    val displayedMyEntries = remember(entries, user.id, selectedDateIso) {
+        entries.filter { it.userId == user.id && it.entryDate == selectedDateIso }
+    }
+    val displayedPartnerEntries = remember(entries, user.id, selectedDateIso) {
+        entries.filter { it.userId != user.id && it.entryDate == selectedDateIso }
     }
     val completedSlots = remember(myTodayEntries) {
         myTodayEntries.map { MoodSlot.fromKey(it.slot) }.toSet()
@@ -649,10 +654,11 @@ fun MoodJarScreen(
                         modifier = Modifier.width(68.dp)
                     )
                     MoodSlot.entries.forEach { slot ->
-                        val droppedEntry = myTodayEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
+                        val droppedEntry = displayedMyEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
                         val done = droppedEntry != null
-                        val unlocked = slot.isUnlocked(currentHour)
-                        val active = selectedSlot == slot && !done
+                        val unlocked = isViewingToday && slot.isUnlocked(currentHour)
+                        val showLock = isViewingToday && !slot.isUnlocked(currentHour) && !done
+                        val active = isViewingToday && selectedSlot == slot && !done
                         val bg = when {
                             done -> moodColor(MoodType.fromKey(droppedEntry.moodType)).copy(alpha = 0.22f)
                             active && unlocked -> palette.accent
@@ -661,7 +667,7 @@ fun MoodJarScreen(
                         }
                         val fg = when {
                             active && unlocked -> Color.White
-                            !unlocked -> palette.textSecondary
+                            showLock || !isViewingToday -> palette.textSecondary
                             else -> palette.textPrimary
                         }
                         Box(
@@ -671,13 +677,22 @@ fun MoodJarScreen(
                                 .background(bg, RoundedCornerShape(14.dp))
                                 .clickable {
                                     currentHour = java.time.LocalTime.now().hour
-                                    selectedSlot = slot
-                                    when {
-                                        done -> {
-                                            val m = MoodType.fromKey(droppedEntry.moodType)
-                                            statusText = "Buổi ${slot.labelVi} bạn đã thả ${m.labelVi}!"
+                                    if (isViewingToday) {
+                                        selectedSlot = slot
+                                        when {
+                                            done -> {
+                                                val m = MoodType.fromKey(droppedEntry.moodType)
+                                                statusText = "Buổi ${slot.labelVi} bạn đã thả ${m.labelVi}!"
+                                            }
+                                            !slot.isUnlocked(currentHour) -> statusText = "Buổi ${slot.labelVi} chỉ được thả sau ${slot.minHour}:00!"
                                         }
-                                        !slot.isUnlocked(currentHour) -> statusText = "Buổi ${slot.labelVi} chỉ được thả sau ${slot.minHour}:00!"
+                                    } else {
+                                        statusText = if (done) {
+                                            val m = MoodType.fromKey(droppedEntry.moodType)
+                                            "${selectedDate.format(dateFmt)} • ${slot.labelVi}: bạn đã thả ${m.labelVi}!"
+                                        } else {
+                                            "${selectedDate.format(dateFmt)} • ${slot.labelVi}: bạn chưa thả."
+                                        }
                                     }
                                 },
                             contentAlignment = Alignment.Center
@@ -692,10 +707,10 @@ fun MoodJarScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    if (!unlocked) {
+                                    if (showLock) {
                                         Icon(Icons.Default.Lock, contentDescription = null, tint = fg, modifier = Modifier.size(11.dp))
                                     }
-                                    val label = if (!unlocked) "${slot.labelVi} (${slot.minHour}h)" else slot.labelVi
+                                    val label = if (showLock) "${slot.labelVi} (${slot.minHour}h)" else slot.labelVi
                                     Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = fg, maxLines = 1, softWrap = false)
                                 }
                             }
@@ -719,7 +734,7 @@ fun MoodJarScreen(
                         modifier = Modifier.width(68.dp)
                     )
                     MoodSlot.entries.forEach { slot ->
-                        val droppedEntry = partnerTodayEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
+                        val droppedEntry = displayedPartnerEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
                         val done = droppedEntry != null
                         val bg = if (done) {
                             moodColor(MoodType.fromKey(droppedEntry.moodType)).copy(alpha = 0.20f)
@@ -732,11 +747,12 @@ fun MoodJarScreen(
                                 .height(34.dp)
                                 .background(bg, RoundedCornerShape(14.dp))
                                 .clickable {
+                                    val prefix = if (isViewingToday) "" else "${selectedDate.format(dateFmt)} • "
                                     if (done) {
                                         val m = MoodType.fromKey(droppedEntry.moodType)
-                                        statusText = "Buổi ${slot.labelVi} $partnerNick đã thả ${m.labelVi}!"
+                                        statusText = "${prefix}Buổi ${slot.labelVi} $partnerNick đã thả ${m.labelVi}!"
                                     } else {
-                                        statusText = "Buổi ${slot.labelVi} $partnerNick chưa thả tâm trạng."
+                                        statusText = "${prefix}Buổi ${slot.labelVi} $partnerNick chưa thả tâm trạng."
                                     }
                                 },
                             contentAlignment = Alignment.Center
