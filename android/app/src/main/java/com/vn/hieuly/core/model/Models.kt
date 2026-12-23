@@ -83,8 +83,8 @@ data class UserResponse(
 )
 
 enum class MoodType(val apiKey: String, val labelVi: String) {
-    GREAT("great", "Tuyệt vời"),
     KISS("kiss", "Kiss"),
+    GREAT("great", "Tuyệt vời"),
     NORMAL("normal", "Bình thường"),
     TIRED("tired", "Mệt mỏi"),
     ANGRY("angry", "Giận dữ");
