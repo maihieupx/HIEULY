@@ -159,33 +159,36 @@ class AppContainer(val context: Context) {
                         )
                     }
 
-                    "mood_dropped" -> if (isFromPartner) {
-                        val moodLabel = when (payload.str("moodType")) {
-                            "great" -> "Tuyệt vời ✨"
-                            "kiss" -> "Hôn gió 😘"
-                            "normal" -> "Bình thường 🙂"
-                            "tired" -> "Mệt mỏi 😔"
-                            "angry" -> "Giận dỗi 😠"
-                            else -> "tâm trạng mới"
+                    "mood_dropped" -> {
+                        appScope.launch { syncTodayMoodsForWidget() }
+                        if (isFromPartner) {
+                            val moodLabel = when (payload.str("moodType")) {
+                                "great" -> "Tuyệt vời ✨"
+                                "kiss" -> "Hôn gió 😘"
+                                "normal" -> "Bình thường 🙂"
+                                "tired" -> "Mệt mỏi 😔"
+                                "angry" -> "Giận dỗi 😠"
+                                else -> "tâm trạng mới"
+                            }
+                            val slotLabel = when (payload.str("slot")) {
+                                "morning" -> "buổi sáng"
+                                "noon" -> "buổi trưa"
+                                "evening" -> "buổi tối"
+                                else -> ""
+                            }
+                            val note = payload.str("note")
+                            val body = buildString {
+                                append("Đã thả $moodLabel")
+                                if (slotLabel.isNotBlank()) append(" ($slotLabel)")
+                                if (note.isNotBlank()) append("\n\"$note\"")
+                            }
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "$partnerName vừa cập nhật Hũ tâm trạng",
+                                body = body,
+                                route = "mood"
+                            )
                         }
-                        val slotLabel = when (payload.str("slot")) {
-                            "morning" -> "buổi sáng"
-                            "noon" -> "buổi trưa"
-                            "evening" -> "buổi tối"
-                            else -> ""
-                        }
-                        val note = payload.str("note")
-                        val body = buildString {
-                            append("Đã thả $moodLabel")
-                            if (slotLabel.isNotBlank()) append(" ($slotLabel)")
-                            if (note.isNotBlank()) append("\n\"$note\"")
-                        }
-                        HieulyNotificationManager.showUpdateNotification(
-                            context = context,
-                            title = "$partnerName vừa cập nhật Hũ tâm trạng",
-                            body = body,
-                            route = "mood"
-                        )
                     }
 
                     "wishlist_updated" -> if (isFromPartner) {
@@ -622,6 +625,17 @@ class AppContainer(val context: Context) {
                 }
                 runCatching { ScreenNoteWidget().updateAll(context) }
             }
+        }
+    }
+
+    /** Syncs today's shared mood jar entries to the home-screen MoodJarWidget in realtime. */
+    suspend fun syncTodayMoodsForWidget() {
+        val today = java.time.LocalDate.now()
+        val monthKey = today.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM"))
+        val todayIso = today.toString()
+        api.getMoods(monthKey).onSuccess { list ->
+            WidgetStore.saveTodayMoods(context, todayIso, list)
+            runCatching { com.vn.hieuly.feature.extras.MoodJarWidget().updateAll(context) }
         }
     }
 }

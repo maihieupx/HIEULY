@@ -15,9 +15,13 @@ import androidx.glance.appwidget.updateAll
 import com.vn.hieuly.core.cycle.CycleCalculator
 import com.vn.hieuly.core.cycle.CycleDayKind
 import com.vn.hieuly.core.model.CycleProfile
+import com.vn.hieuly.core.model.MoodEntry
+import com.vn.hieuly.core.model.MoodType
 import com.vn.hieuly.feature.screennote.ScreenNoteWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -34,6 +38,9 @@ object WidgetStore {
     private const val KEY_PET_STREAK = "pet_streak"
     private const val KEY_CYCLE_TITLE = "cycle_title"
     private const val KEY_CYCLE_SUB = "cycle_sub"
+    private const val KEY_TODAY_MOODS = "today_moods_json"
+    private const val KEY_TODAY_MOODS_DATE = "today_moods_date"
+    private val jsonCodec = Json { ignoreUnknownKeys = true }
     private const val BG_FILE = "widget_bg_love_days.jpg"
     private const val AVATAR_ME_FILE = "widget_avatar_me.png"
     private const val AVATAR_PARTNER_FILE = "widget_avatar_partner.png"
@@ -175,11 +182,116 @@ object WidgetStore {
         }
     }
 
+    fun saveTodayMoods(context: Context, dateIso: String, entries: List<MoodEntry>) {
+        val clean = entries.filter { it.entryDate == dateIso }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_TODAY_MOODS_DATE, dateIso)
+            .putString(KEY_TODAY_MOODS, jsonCodec.encodeToString(clean))
+            .apply()
+    }
+
+    fun getTodayMoods(context: Context, dateIso: String = LocalDate.now().toString()): List<MoodEntry> {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getString(KEY_TODAY_MOODS_DATE, "") != dateIso) return emptyList()
+        val raw = p.getString(KEY_TODAY_MOODS, "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching { jsonCodec.decodeFromString<List<MoodEntry>>(raw) }.getOrDefault(emptyList())
+    }
+
+    /** Renders a cute translucent glass jar containing today's mood blobs from both partners. */
+    fun renderMoodJarBitmap(
+        entries: List<MoodEntry>,
+        hasBg: Boolean,
+        outW: Int = 210,
+        outH: Int = 210,
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val jarLeft = outW * 0.16f
+        val jarRight = outW * 0.84f
+        val jarTop = outH * 0.20f
+        val jarBottom = outH * 0.90f
+        val jarRect = RectF(jarLeft, jarTop, jarRight, jarBottom)
+
+        // Jar body fill (frosted glass)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (hasBg) Color.argb(68, 255, 255, 255) else Color.argb(175, 255, 255, 255)
+        }
+        canvas.drawRoundRect(jarRect, 34f, 34f, fillPaint)
+
+        // Draw mood blobs inside the jar (up to 6: 2 partners x 3 slots)
+        val blobPositions = listOf(
+            Pair(0.36f, 0.77f),
+            Pair(0.64f, 0.77f),
+            Pair(0.50f, 0.62f),
+            Pair(0.34f, 0.50f),
+            Pair(0.66f, 0.50f),
+            Pair(0.50f, 0.36f),
+        )
+        val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(62, 50, 82)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.8f
+            strokeCap = Paint.Cap.ROUND
+        }
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(62, 50, 82)
+        }
+        val blobR = outW * 0.105f
+        entries.take(6).forEachIndexed { idx, entry ->
+            val (px, py) = blobPositions[idx]
+            val cx = outW * px
+            val cy = outH * py
+            val mood = MoodType.fromKey(entry.moodType)
+            blobPaint.color = when (mood) {
+                MoodType.KISS -> Color.rgb(249, 198, 212)
+                MoodType.GREAT -> Color.rgb(251, 200, 234)
+                MoodType.NORMAL -> Color.rgb(245, 222, 168)
+                MoodType.TIRED -> Color.rgb(145, 212, 250)
+                MoodType.ANGRY -> Color.rgb(248, 160, 174)
+            }
+            canvas.drawCircle(cx, cy, blobR, blobPaint)
+            // Simple cute face
+            canvas.drawCircle(cx - blobR * 0.32f, cy - blobR * 0.14f, 2.4f, dotPaint)
+            canvas.drawCircle(cx + blobR * 0.32f, cy - blobR * 0.14f, 2.4f, dotPaint)
+            val mouthY = cy + blobR * 0.22f
+            when (mood) {
+                MoodType.GREAT, MoodType.KISS -> {
+                    val mRect = RectF(cx - blobR * 0.28f, cy, cx + blobR * 0.28f, cy + blobR * 0.38f)
+                    canvas.drawArc(mRect, 15f, 150f, false, facePaint)
+                }
+                MoodType.NORMAL -> canvas.drawLine(cx - blobR * 0.24f, mouthY, cx + blobR * 0.24f, mouthY, facePaint)
+                MoodType.TIRED, MoodType.ANGRY -> {
+                    val mRect = RectF(cx - blobR * 0.26f, cy + blobR * 0.16f, cx + blobR * 0.26f, cy + blobR * 0.50f)
+                    canvas.drawArc(mRect, 200f, 140f, false, facePaint)
+                }
+            }
+        }
+
+        // Jar specular rim & lid
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f
+            color = if (hasBg) Color.argb(190, 255, 255, 255) else Color.argb(180, 150, 130, 210)
+        }
+        canvas.drawRoundRect(jarRect, 34f, 34f, rimPaint)
+        val lidRect = RectF(outW * 0.22f, outH * 0.11f, outW * 0.78f, outH * 0.21f)
+        val lidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(236, 152, 174)
+        }
+        canvas.drawRoundRect(lidRect, 12f, 12f, lidPaint)
+        val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        canvas.drawCircle(outW * 0.50f, outH * 0.10f, 8f, knobPaint)
+        return bmp
+    }
+
     suspend fun refreshAllWidgets(context: Context) {
         runCatching { LoveDaysWidget().updateAll(context) }
         runCatching { CycleSummaryWidget().updateAll(context) }
         runCatching { PetStatusWidget().updateAll(context) }
         runCatching { ScreenNoteWidget().updateAll(context) }
+        runCatching { MoodJarWidget().updateAll(context) }
     }
 
     /**

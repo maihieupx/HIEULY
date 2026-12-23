@@ -267,6 +267,12 @@ fun WidgetStudioScreen(
             desc = "Xem tuổi và chuỗi ngày chăm sóc Mèo Tom.",
             onPin = { pinWidget(PetStatusWidgetReceiver::class.java, "Mèo Tom") }
         )
+        WidgetPinCard(
+            emoji = "🫙",
+            title = "Hũ tâm trạng chung",
+            desc = "Xem nhanh tâm trạng Sáng / Trưa / Tối của hai đứa.",
+            onPin = { pinWidget(MoodJarWidgetReceiver::class.java, "Hũ tâm trạng") }
+        )
     }
 
     pendingCropBitmap?.let { src ->

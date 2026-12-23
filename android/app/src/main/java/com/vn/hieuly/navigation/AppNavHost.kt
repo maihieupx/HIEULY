@@ -136,6 +136,7 @@ fun AppNavHost(
                 container.sessionStore.saveCouple(resp.couple)
             }
             container.syncPartnerScreenNotesForWidget()
+            container.syncTodayMoodsForWidget()
         }
     }
 

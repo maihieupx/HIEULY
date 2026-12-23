@@ -49,6 +49,8 @@ import com.vn.hieuly.core.cycle.CycleCalculator
 import com.vn.hieuly.core.cycle.CyclePhase
 import com.vn.hieuly.core.data.SessionStore
 import com.vn.hieuly.core.data.SettingsRepository
+import com.vn.hieuly.core.model.MoodSlot
+import com.vn.hieuly.core.model.MoodType
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.YearMonth
@@ -591,4 +593,173 @@ class PetStatusWidget : GlanceAppWidget() {
 
 class PetStatusWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PetStatusWidget()
+}
+
+// ---------- 4. Shared Mood Jar Widget (4x2: Mini Jar Left + Today's Sáng/Trưa/Tối Both Partners Right) ----------
+class MoodJarWidget : GlanceAppWidget() {
+
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val session = SessionStore(context).current()
+        val user = session.user
+        val couple = session.couple
+        val myId = user?.id.orEmpty()
+        val partnerName = if (couple != null && user != null) {
+            couple.partnerCoupleNickname(myId).ifBlank { "Người yêu" }
+        } else "Người yêu"
+
+        val app = SettingsRepository(context).appearance.first()
+        val dimAlpha = WidgetStore.getBgDim(context)
+        val bg = WidgetStore.loadLiquidGlassBgBitmap(
+            context = context,
+            glassEnabled = app.glassEnabled,
+            glassBlurDp = app.glassBlurDp,
+            glassOpacity = app.glassOpacity,
+            dimAlpha = dimAlpha,
+        )
+        val hasBg = bg != null
+
+        provideContent {
+            val todayIso = LocalDate.now().toString()
+            val todayEntries = WidgetStore.getTodayMoods(context, todayIso)
+            val jarBitmap = WidgetStore.renderMoodJarBitmap(todayEntries, hasBg)
+            val myEntries = todayEntries.filter { it.userId == myId }
+            val partnerEntries = todayEntries.filter { it.userId != myId }
+            val totalCount = todayEntries.size.coerceAtMost(6)
+
+            fun emojiFor(entries: List<com.vn.hieuly.core.model.MoodEntry>, slot: MoodSlot): String {
+                val e = entries.firstOrNull { MoodSlot.fromKey(it.slot) == slot } ?: return "○"
+                return when (MoodType.fromKey(e.moodType)) {
+                    MoodType.KISS -> "😘"
+                    MoodType.GREAT -> "😊"
+                    MoodType.NORMAL -> "🙂"
+                    MoodType.TIRED -> "😔"
+                    MoodType.ANGRY -> "😠"
+                }
+            }
+
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .cornerRadius(24.dp)
+                    .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFF3EEFF))
+                    .clickable(actionStartActivity<MainActivity>()),
+                contentAlignment = Alignment.Center
+            ) {
+                if (bg != null) {
+                    Image(
+                        provider = ImageProvider(bg),
+                        contentDescription = "Nền kính lỏng widget hũ tâm trạng",
+                        contentScale = ContentScale.Crop,
+                        modifier = GlanceModifier.fillMaxSize()
+                    )
+                }
+
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left: Mini Glass Mood Jar
+                    Image(
+                        provider = ImageProvider(jarBitmap),
+                        contentDescription = "Hũ tâm trạng hôm nay",
+                        contentScale = ContentScale.Fit,
+                        modifier = GlanceModifier
+                            .size(96.dp)
+                    )
+
+                    Spacer(GlanceModifier.width(10.dp))
+
+                    // Right: Both partners' Sáng / Trưa / Tối slots
+                    Column(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "🫙 Hũ tâm trạng",
+                                maxLines = 1,
+                                modifier = GlanceModifier.defaultWeight(),
+                                style = TextStyle(
+                                    color = ColorProvider(if (hasBg) Color.White else Color(0xFF4C1D95)),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            Text(
+                                text = "$totalCount/6",
+                                style = TextStyle(
+                                    color = ColorProvider(if (hasBg) Color(0xFFE9D5FF) else Color(0xFF6D28D9)),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                        Spacer(GlanceModifier.height(6.dp))
+                        // My row
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(10.dp)
+                                .background(if (hasBg) Color(0x46FFFFFF) else Color(0xB8FFFFFF))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Bạn:   ${emojiFor(myEntries, MoodSlot.MORNING)}  ${emojiFor(myEntries, MoodSlot.NOON)}  ${emojiFor(myEntries, MoodSlot.EVENING)}",
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = ColorProvider(if (hasBg) Color.White else Color(0xFF2B2242)),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                        Spacer(GlanceModifier.height(5.dp))
+                        // Partner row
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(10.dp)
+                                .background(if (hasBg) Color(0x46FFFFFF) else Color(0xB8FFFFFF))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            val shortPartner = partnerName.take(8)
+                            Text(
+                                text = "$shortPartner:   ${emojiFor(partnerEntries, MoodSlot.MORNING)}  ${emojiFor(partnerEntries, MoodSlot.NOON)}  ${emojiFor(partnerEntries, MoodSlot.EVENING)}",
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = ColorProvider(if (hasBg) Color.White else Color(0xFF2B2242)),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                        Spacer(GlanceModifier.height(4.dp))
+                        Text(
+                            text = "Sáng • Trưa • Tối (hôm nay)",
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(if (hasBg) Color(0xFFE9D5FF) else Color(0xFF6B5F8A)),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+class MoodJarWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = MoodJarWidget()
 }

@@ -204,6 +204,8 @@ fun MoodJarScreen(
                 entries = list + temps.filter { t -> list.none { it.entryDate == t.entryDate && it.slot == t.slot && it.userId == t.userId } }
                 val todayDone = entries.filter { it.userId == user.id && it.entryDate == todayIso }
                 MoodJarReminder.syncDoneSlotsFromServerList(context, user.id, todayIso, entries)
+                com.vn.hieuly.feature.extras.WidgetStore.saveTodayMoods(context, todayIso, entries)
+                container.appScope.launch { com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context) }
                 val doneSet = todayDone.map { MoodSlot.fromKey(it.slot) }.toSet()
                 if (selectedSlot in doneSet) {
                     MoodSlot.entries.firstOrNull { it !in doneSet && it.isUnlocked(currentHour) }?.let { selectedSlot = it }
@@ -598,6 +600,8 @@ fun MoodJarScreen(
                     }
                     entries = entries.map { if (it.id == tempId) serverEntry else it }
                     MoodJarReminder.markSlotDone(context, user.id, todayIso, targetSlot.apiKey)
+                    com.vn.hieuly.feature.extras.WidgetStore.saveTodayMoods(context, todayIso, entries)
+                    container.appScope.launch { com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context) }
                 }
                 .onFailure { err ->
                     bodies.removeAll { it.id == tempId }
