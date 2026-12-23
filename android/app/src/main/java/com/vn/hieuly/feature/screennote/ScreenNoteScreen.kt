@@ -230,11 +230,10 @@ fun ScreenNoteScreen(
                         scope.launch {
                             sending = true
                             statusMsg = null
-                            val b64 = renderNoteBitmapBase64(strokes, bgColor, 800, 800)
+                            val b64 = renderNoteBitmapBase64(strokes, bgColor, 960, 540)
                             container.api.sendScreenNote(b64, caption, bgStyle)
-                                .onSuccess { note ->
-                                    statusMsg = "Đã gửi realtime lên màn hình khóa $partnerNick! ❤️"
-                                    container.handleIncomingScreenNote(note, user.id, partnerNick, autoLockWallpaper = false, showNotif = false)
+                                .onSuccess {
+                                    statusMsg = "Đã gửi realtime lên màn hình $partnerNick! ❤️"
                                 }
                                 .onFailure { statusMsg = it.message }
                             sending = false
@@ -262,22 +261,32 @@ private fun renderNoteBitmapBase64(strokes: List<NoteStroke>, bgColor: Color, w:
     val c = AndroidCanvas(bmp)
     c.drawColor(bgColor.toArgb())
 
-    val maxX = strokes.flatMap { it.points }.maxOfOrNull { it.x }?.coerceAtLeast(1f) ?: w.toFloat()
-    val maxY = strokes.flatMap { it.points }.maxOfOrNull { it.y }?.coerceAtLeast(1f) ?: h.toFloat()
-    val scale = minOf((w - 60f) / maxX, (h - 60f) / maxY, 1.2f)
+    val allPts = strokes.flatMap { it.points }
+    if (allPts.isNotEmpty()) {
+        val minX = allPts.minOf { it.x }
+        val maxX = allPts.maxOf { it.x }
+        val minY = allPts.minOf { it.y }
+        val maxY = allPts.maxOf { it.y }
+        val contentW = (maxX - minX).coerceAtLeast(1f)
+        val contentH = (maxY - minY).coerceAtLeast(1f)
+        val pad = 56f
+        val scale = minOf((w - pad * 2f) / contentW, (h - pad * 2f) / contentH, 2.0f)
+        val offsetX = (w - contentW * scale) / 2f - minX * scale
+        val offsetY = (h - contentH * scale) / 2f - minY * scale
 
-    strokes.forEach { s ->
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = s.color.toArgb()
-            style = Paint.Style.STROKE
-            strokeWidth = (s.width * scale).coerceAtLeast(5f)
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
+        strokes.forEach { s ->
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = s.color.toArgb()
+                style = Paint.Style.STROKE
+                strokeWidth = (s.width * scale).coerceAtLeast(6f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            val path = AndroidPath()
+            s.points.firstOrNull()?.let { path.moveTo(offsetX + it.x * scale, offsetY + it.y * scale) }
+            s.points.drop(1).forEach { path.lineTo(offsetX + it.x * scale, offsetY + it.y * scale) }
+            c.drawPath(path, p)
         }
-        val path = AndroidPath()
-        s.points.firstOrNull()?.let { path.moveTo(30f + it.x * scale, 30f + it.y * scale) }
-        s.points.drop(1).forEach { path.lineTo(30f + it.x * scale, 30f + it.y * scale) }
-        c.drawPath(path, p)
     }
     val out = ByteArrayOutputStream()
     bmp.compress(Bitmap.CompressFormat.PNG, 92, out)

@@ -384,21 +384,24 @@ class AppContainer(val context: Context) {
         autoLockWallpaper: Boolean,
         showNotif: Boolean,
     ) {
+        // Screen notes are strictly one-way: only display notes drawn by the partner, never our own.
+        if (myId.isBlank() || note.authorId == myId) return
+
         val url = api.mediaUrl(note.imageKey)
         val bytes = api.downloadBytes(url).getOrNull() ?: return
         val dir = File(context.filesDir, "screen_notes").apply { mkdirs() }
         val file = File(dir, "latest_note.png")
         file.writeBytes(bytes)
 
-        val resolvedAuthor = if (note.authorId == myId) "Bạn" else authorName
+        val resolvedAuthor = authorName.ifBlank { "Người yêu" }
         sessionStore.saveLatestScreenNote(file.absolutePath, note.caption, resolvedAuthor, note.createdAt)
         runCatching { ScreenNoteWidget().updateAll(context) }
 
         val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
-        if (note.authorId != myId && showNotif) {
+        if (showNotif) {
             HieulyNotificationManager.showScreenNoteNotification(context, resolvedAuthor, note.caption, bitmap)
         }
-        if (note.authorId != myId && autoLockWallpaper && bitmap != null) {
+        if (autoLockWallpaper && bitmap != null) {
             HieulyNotificationManager.applyLockScreenWallpaper(context, bitmap)
         }
     }

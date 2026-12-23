@@ -29,6 +29,7 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.vn.hieuly.MainActivity
@@ -42,19 +43,30 @@ class ScreenNoteWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val session = SessionStore(context).current()
-        val noteFile = session.latestNotePath.takeIf { it.isNotBlank() }?.let { File(it) }
+        val myId = session.user?.id.orEmpty()
+        val partnerName = session.couple?.partnerCoupleNickname(myId)?.takeIf { it.isNotBlank() } ?: "Người yêu"
+
+        // Never display our own drawing on our own widget (clears legacy cached "Bạn" notes).
+        val isPartnerNote = session.latestNoteAuthor.isNotBlank() &&
+            !session.latestNoteAuthor.equals("Bạn", ignoreCase = true)
+
+        val noteFile = if (isPartnerNote) {
+            session.latestNotePath.takeIf { it.isNotBlank() }?.let { File(it) }
+        } else null
+
         val bitmap = if (noteFile != null && noteFile.exists()) {
             runCatching { BitmapFactory.decodeFile(noteFile.absolutePath) }.getOrNull()
         } else null
 
-        val timeText = if (session.latestNoteTime > 0L) {
+        val timeText = if (bitmap != null && session.latestNoteTime > 0L) {
             SimpleDateFormat("HH:mm • dd/MM", Locale.getDefault()).format(Date(session.latestNoteTime))
-        } else "Chưa có nét vẽ"
+        } else ""
 
         provideContent {
             ScreenNoteWidgetContent(
-                author = session.latestNoteAuthor.ifBlank { "HIEULY" },
-                caption = session.latestNoteCaption.ifBlank { "Chạm để vẽ lời nhắc lên màn hình người yêu" },
+                partnerName = partnerName,
+                author = if (bitmap != null) session.latestNoteAuthor.ifBlank { partnerName } else partnerName,
+                caption = if (bitmap != null) session.latestNoteCaption.trim() else "",
                 timeText = timeText,
                 bitmap = bitmap
             )
@@ -64,6 +76,7 @@ class ScreenNoteWidget : GlanceAppWidget() {
 
 @Composable
 private fun ScreenNoteWidgetContent(
+    partnerName: String,
     author: String,
     caption: String,
     timeText: String,
@@ -72,53 +85,103 @@ private fun ScreenNoteWidgetContent(
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(22.dp)
+            .cornerRadius(24.dp)
             .background(Color(0xFFF3EEFF))
             .clickable(actionStartActivity<MainActivity>()),
         contentAlignment = Alignment.Center
     ) {
         if (bitmap != null) {
+            // Fit drawing cleanly without cropping strokes on any widget aspect ratio
             Image(
                 provider = ImageProvider(bitmap),
-                contentDescription = "Lời nhắc vẽ",
-                contentScale = ContentScale.Crop,
-                modifier = GlanceModifier.fillMaxSize()
-            )
-        }
-        Column(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Row(
+                contentDescription = "Lời nhắc vẽ từ $author",
+                contentScale = ContentScale.Fit,
                 modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .cornerRadius(12.dp)
-                    .background(Color(0xCCFFFFFF))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .padding(6.dp)
+            )
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(
-                        text = "$author • $timeText",
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFF5B4BB7)),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .cornerRadius(14.dp)
+                        .background(Color(0xD8FFFFFF))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text(
+                            text = if (timeText.isNotBlank()) "$author • $timeText" else author,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(Color(0xFF5B4BB7)),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
-                    Spacer(modifier = GlanceModifier.height(1.dp))
+                        if (caption.isNotBlank()) {
+                            Spacer(modifier = GlanceModifier.height(1.dp))
+                            Text(
+                                text = caption,
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = ColorProvider(Color(0xFF1F1635)),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // Balanced, centered empty state waiting for partner's drawing
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .cornerRadius(18.dp)
+                        .background(Color(0xFFE4DAFF))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = caption,
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFF1F1635)),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        text = "💌",
+                        style = TextStyle(fontSize = 18.sp)
                     )
                 }
+                Spacer(modifier = GlanceModifier.height(8.dp))
+                Text(
+                    text = "Chưa có lời nhắc từ $partnerName",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(Color(0xFF2D2150)),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                )
+                Spacer(modifier = GlanceModifier.height(3.dp))
+                Text(
+                    text = "Nét vẽ $partnerName gửi sẽ hiện ở đây • Chạm để vẽ tặng",
+                    maxLines = 2,
+                    style = TextStyle(
+                        color = ColorProvider(Color(0xFF6B5F8A)),
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center
+                    )
+                )
             }
         }
     }
