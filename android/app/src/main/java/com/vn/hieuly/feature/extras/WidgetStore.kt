@@ -349,7 +349,7 @@ object WidgetStore {
 
     /**
      * Renders a bigger translucent glass jar containing smaller exact in-app mood blobs.
-     * bounceFrame: 0 = resting, 1..17 = smooth damped bounce arc (~28 FPS, restored from v1.6.31).
+     * bounceFrame: 0 = resting, 1..6 = animated gravity parabola (launch up -> peak -> fall -> mini rebound -> settle).
      * shuffleSeed: changes on each tap so the blobs truly reshuffle into a new pile & rotations when landing!
      */
     fun renderMoodJarBitmap(
@@ -479,18 +479,12 @@ object WidgetStore {
         runCatching { CycleSummaryWidget().updateAll(context) }
         runCatching { PetStatusWidget().updateAll(context) }
         runCatching { ScreenNoteWidget().updateAll(context) }
-        runCatching { MoodJarWidgetReceiver.updateAll(context) }
+        runCatching { MoodJarWidget().updateAll(context) }
     }
-
-    @Volatile
-    private var cachedGlassBgKey: String = ""
-    @Volatile
-    private var cachedGlassBgBitmap: Bitmap? = null
 
     /**
      * Renders a Liquid Glass frosted + blurred + specular-bordered widget background bitmap
      * directly from the user's custom widget wallpaper and live AppearanceSettings.
-     * Cached in memory so widget animations & rapid updates stay silky fast!
      */
     fun loadLiquidGlassBgBitmap(
         context: Context,
@@ -502,14 +496,8 @@ object WidgetStore {
         outH: Int = 360,
         cornerRadiusPx: Float = 44f,
     ): Bitmap? {
-        val f = bgFile(context)
-        if (!f.exists()) return null
-        val key = "${f.lastModified()}_${f.length()}_${glassEnabled}_${glassBlurDp}_${glassOpacity}_${dimAlpha}_${outW}x$outH"
-        cachedGlassBgBitmap?.let { bmp ->
-            if (!bmp.isRecycled && cachedGlassBgKey == key) return bmp
-        }
         val raw = loadBgBitmap(context) ?: return null
-        val rendered = runCatching {
+        return runCatching {
             val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(out)
 
@@ -579,11 +567,6 @@ object WidgetStore {
             }
             out
         }.getOrNull()
-        if (rendered != null) {
-            cachedGlassBgKey = key
-            cachedGlassBgBitmap = rendered
-        }
-        return rendered
     }
 
     /** Renders a crisp Monday-first monthly cycle calendar bitmap for CycleSummaryWidget. */

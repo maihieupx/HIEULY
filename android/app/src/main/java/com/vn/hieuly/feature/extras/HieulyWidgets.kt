@@ -52,7 +52,6 @@ import com.vn.hieuly.core.data.SettingsRepository
 import com.vn.hieuly.core.model.MoodSlot
 import com.vn.hieuly.core.model.MoodType
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -596,304 +595,300 @@ class PetStatusWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PetStatusWidget()
 }
 
-// ---------- 4. Shared Mood Jar Widget (Native RemoteViews + ViewFlipper @ ~22 FPS directly inside Launcher!) ----------
-object MoodJarWidgetPrefs {
-    private const val PREF_NAME = "hieuly_mood_jar_native_widget"
-    private const val KEY_MODE_PREFIX = "mode_"
-    private const val KEY_SHUFFLE_PREFIX = "shuffle_"
+private val KEY_MOOD_JAR_MODE = intPreferencesKey("mood_jar_mode") // 0 = Hôm nay, 1 = Tháng
+private val KEY_MOOD_JAR_BOUNCE = intPreferencesKey("mood_jar_bounce")
+private val KEY_MOOD_JAR_SHUFFLE = intPreferencesKey("mood_jar_shuffle")
 
-    fun isMonthMode(context: Context, appWidgetId: Int): Boolean =
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getBoolean("$KEY_MODE_PREFIX$appWidgetId", false)
+// ---------- 4. Shared Mood Jar Widget (4x2: Bigger Interactive Jar Left + Hiếu/Ly 3-Icon Bars Right) ----------
+class MoodJarWidget : GlanceAppWidget() {
 
-    fun toggleMonthMode(context: Context, appWidgetId: Int): Boolean {
-        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        val next = !prefs.getBoolean("$KEY_MODE_PREFIX$appWidgetId", false)
-        prefs.edit().putBoolean("$KEY_MODE_PREFIX$appWidgetId", next).apply()
-        return next
-    }
+    override val stateDefinition = PreferencesGlanceStateDefinition
 
-    fun getShuffleSeed(context: Context, appWidgetId: Int): Int =
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getInt("$KEY_SHUFFLE_PREFIX$appWidgetId", 0)
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val session = SessionStore(context).current()
+        val user = session.user
+        val myId = user?.id.orEmpty()
+        val isMale = user?.isMale == true
+        val isFemale = user?.isFemale == true
 
-    fun nextShuffleSeed(context: Context, appWidgetId: Int): Int {
-        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        val next = prefs.getInt("$KEY_SHUFFLE_PREFIX$appWidgetId", 0) + 1
-        prefs.edit().putInt("$KEY_SHUFFLE_PREFIX$appWidgetId", next).apply()
-        return next
-    }
-}
-
-class MoodJarWidgetReceiver : android.appwidget.AppWidgetProvider() {
-
-    companion object {
-        const val ACTION_TOGGLE_MODE = "com.vn.hieuly.ACTION_MOOD_JAR_TOGGLE_MODE"
-        const val ACTION_BOUNCE = "com.vn.hieuly.ACTION_MOOD_JAR_BOUNCE"
-        private const val EXTRA_WIDGET_ID = "extra_widget_id"
-        private val activeBounceSeq = java.util.concurrent.atomic.AtomicInteger(0)
-
-        private val FRAME_VIEW_IDS = intArrayOf(
-            com.vn.hieuly.R.id.jar_frame_0,
-            com.vn.hieuly.R.id.jar_frame_1,
-            com.vn.hieuly.R.id.jar_frame_2,
-            com.vn.hieuly.R.id.jar_frame_3,
-            com.vn.hieuly.R.id.jar_frame_4,
-            com.vn.hieuly.R.id.jar_frame_5,
-            com.vn.hieuly.R.id.jar_frame_6,
-            com.vn.hieuly.R.id.jar_frame_7,
-            com.vn.hieuly.R.id.jar_frame_8,
-            com.vn.hieuly.R.id.jar_frame_9,
-            com.vn.hieuly.R.id.jar_frame_10,
-            com.vn.hieuly.R.id.jar_frame_11,
-        )
-
-        private fun toCompactRgb565(src: android.graphics.Bitmap, w: Int = 320, h: Int = 160): android.graphics.Bitmap {
-            val scaled = android.graphics.Bitmap.createScaledBitmap(src, w, h, true)
-            val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.RGB_565)
-            android.graphics.Canvas(out).drawBitmap(scaled, 0f, 0f, null)
-            if (scaled !== src) scaled.recycle()
-            return out
+        val myLabel = when {
+            isMale -> "Hiếu"
+            isFemale -> "Ly"
+            else -> "Bạn"
+        }
+        val partnerLabel = when {
+            isMale -> "Ly"
+            isFemale -> "Hiếu"
+            else -> "Người yêu"
         }
 
-        private suspend fun bindCommonHeaderAndRows(
-            context: Context,
-            appWidgetId: Int,
-            rv: android.widget.RemoteViews,
-            compactBg: Boolean,
-        ): Triple<Boolean, Boolean, List<com.vn.hieuly.core.model.MoodEntry>> {
-            val session = SessionStore(context).current()
-            val user = session.user
-            val myId = user?.id.orEmpty()
-            val isMale = user?.isMale == true
-            val isFemale = user?.isFemale == true
-            val myLabel = when {
-                isMale -> "Hiếu"
-                isFemale -> "Ly"
-                else -> "Bạn"
-            }
-            val partnerLabel = when {
-                isMale -> "Ly"
-                isFemale -> "Hiếu"
-                else -> "Người yêu"
-            }
+        val app = SettingsRepository(context).appearance.first()
+        val dimAlpha = WidgetStore.getBgDim(context)
+        val bg = WidgetStore.loadLiquidGlassBgBitmap(
+            context = context,
+            glassEnabled = app.glassEnabled,
+            glassBlurDp = app.glassBlurDp,
+            glassOpacity = app.glassOpacity,
+            dimAlpha = dimAlpha,
+        )
+        val hasBg = bg != null
+        val glassPillBg = if (hasBg) Color(0x46FFFFFF) else Color(0xB8FFFFFF)
+        val glassActiveBg = if (hasBg) Color(0x78FFFFFF) else Color(0xFFFFFFFF)
+        val primaryText = if (hasBg) Color.White else Color(0xFF2B2242)
+        val subtleText = if (hasBg) Color(0xFFE9D5FF) else Color(0xFF6D28D9)
 
-            val app = SettingsRepository(context).appearance.first()
-            val dimAlpha = WidgetStore.getBgDim(context)
-            val bg = WidgetStore.loadLiquidGlassBgBitmap(
-                context = context,
-                glassEnabled = app.glassEnabled,
-                glassBlurDp = app.glassBlurDp,
-                glassOpacity = app.glassOpacity,
-                dimAlpha = dimAlpha,
-            )
-            val hasBg = bg != null
-            val isMonthMode = MoodJarWidgetPrefs.isMonthMode(context, appWidgetId)
-
-            val primaryText = if (hasBg) android.graphics.Color.WHITE else android.graphics.Color.rgb(43, 34, 66)
-            val subtleText = if (hasBg) android.graphics.Color.rgb(233, 213, 255) else android.graphics.Color.rgb(109, 40, 217)
-            val activeText = if (hasBg) android.graphics.Color.rgb(59, 36, 117) else android.graphics.Color.rgb(76, 29, 149)
-
-            val rootBgRes = if (hasBg) com.vn.hieuly.R.drawable.widget_mood_root_dark else com.vn.hieuly.R.drawable.widget_mood_root_light
-            val pillBgRes = if (hasBg) com.vn.hieuly.R.drawable.widget_mood_pill_bg_dark else com.vn.hieuly.R.drawable.widget_mood_pill_bg_light
-            val activeBgRes = if (hasBg) com.vn.hieuly.R.drawable.widget_mood_pill_active_dark else com.vn.hieuly.R.drawable.widget_mood_pill_active_light
-
-            rv.setInt(com.vn.hieuly.R.id.mood_root, "setBackgroundResource", rootBgRes)
-            if (bg != null) {
-                rv.setViewVisibility(com.vn.hieuly.R.id.mood_bg_image, android.view.View.VISIBLE)
-                rv.setImageViewBitmap(
-                    com.vn.hieuly.R.id.mood_bg_image,
-                    if (compactBg) toCompactRgb565(bg) else bg,
-                )
-            } else {
-                rv.setViewVisibility(com.vn.hieuly.R.id.mood_bg_image, android.view.View.GONE)
-            }
-
-            rv.setInt(com.vn.hieuly.R.id.mood_mode_toggle, "setBackgroundResource", pillBgRes)
-            rv.setInt(com.vn.hieuly.R.id.mood_row_me, "setBackgroundResource", pillBgRes)
-            rv.setInt(com.vn.hieuly.R.id.mood_row_partner, "setBackgroundResource", pillBgRes)
-
-            rv.setInt(com.vn.hieuly.R.id.mood_tab_today, "setBackgroundResource", if (!isMonthMode) activeBgRes else 0)
-            rv.setTextColor(com.vn.hieuly.R.id.mood_tab_today, if (!isMonthMode) activeText else primaryText)
-            rv.setInt(com.vn.hieuly.R.id.mood_tab_month, "setBackgroundResource", if (isMonthMode) activeBgRes else 0)
-            rv.setTextColor(com.vn.hieuly.R.id.mood_tab_month, if (isMonthMode) activeText else primaryText)
-
-            rv.setTextColor(com.vn.hieuly.R.id.mood_title, primaryText)
-            rv.setTextViewText(com.vn.hieuly.R.id.mood_label_me, myLabel)
-            rv.setTextColor(com.vn.hieuly.R.id.mood_label_me, primaryText)
-            rv.setTextViewText(com.vn.hieuly.R.id.mood_label_partner, partnerLabel)
-            rv.setTextColor(com.vn.hieuly.R.id.mood_label_partner, subtleText)
+        provideContent {
+            val prefs = currentState<Preferences>()
+            val isMonthMode = (prefs[KEY_MOOD_JAR_MODE] ?: 0) == 1
+            val bounceFrame = prefs[KEY_MOOD_JAR_BOUNCE] ?: 0
+            val shuffleSeed = prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0
 
             val todayIso = LocalDate.now().toString()
             val monthKey = YearMonth.now().toString()
             val todayEntries = WidgetStore.getTodayMoods(context, todayIso)
-            val jarEntries = if (isMonthMode) WidgetStore.getMonthMoods(context, monthKey) else todayEntries
-
-            val myEntries = todayEntries.filter { it.userId == myId }
-            val partnerEntries = todayEntries.filter { it.userId != myId }
-            val barW = if (compactBg) 140 else 220
-            val barH = if (compactBg) 38 else 60
-            rv.setImageViewBitmap(com.vn.hieuly.R.id.mood_bar_me, WidgetStore.renderMoodSlotRowBitmap(myEntries, hasBg, barW, barH))
-            rv.setImageViewBitmap(com.vn.hieuly.R.id.mood_bar_partner, WidgetStore.renderMoodSlotRowBitmap(partnerEntries, hasBg, barW, barH))
-
-            // Click intents
-            val toggleIntent = android.content.Intent(context, MoodJarWidgetReceiver::class.java).apply {
-                action = ACTION_TOGGLE_MODE
-                putExtra(EXTRA_WIDGET_ID, appWidgetId)
+            val jarEntries = if (isMonthMode) {
+                WidgetStore.getMonthMoods(context, monthKey)
+            } else {
+                todayEntries
             }
-            val togglePending = android.app.PendingIntent.getBroadcast(
-                context,
-                appWidgetId * 10 + 1,
-                toggleIntent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
-            )
-            rv.setOnClickPendingIntent(com.vn.hieuly.R.id.mood_mode_toggle, togglePending)
 
-            val openIntent = android.content.Intent(context, MainActivity::class.java).apply {
-                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("open_route", "mood")
-            }
-            val openPending = android.app.PendingIntent.getActivity(
-                context,
-                appWidgetId * 10 + 2,
-                openIntent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
-            )
-            rv.setOnClickPendingIntent(com.vn.hieuly.R.id.mood_right_panel, openPending)
-
-            return Triple(hasBg, isMonthMode, jarEntries)
-        }
-
-        private suspend fun updateWidgetResting(context: Context, appWidgetId: Int) {
-            val mgr = android.appwidget.AppWidgetManager.getInstance(context)
-            val rv = android.widget.RemoteViews(context.packageName, com.vn.hieuly.R.layout.widget_mood_jar)
-            val (hasBg, isMonthMode, jarEntries) = bindCommonHeaderAndRows(context, appWidgetId, rv, compactBg = false)
-            val shuffleSeed = MoodJarWidgetPrefs.getShuffleSeed(context, appWidgetId)
             val jarBitmap = WidgetStore.renderMoodJarBitmap(
                 entries = jarEntries,
                 hasBg = hasBg,
                 isMonthMode = isMonthMode,
-                bounceFrame = 0,
+                bounceFrame = bounceFrame,
                 shuffleSeed = shuffleSeed,
             )
-            rv.setImageViewBitmap(com.vn.hieuly.R.id.mood_jar_image, jarBitmap)
+            val myEntries = todayEntries.filter { it.userId == myId }
+            val partnerEntries = todayEntries.filter { it.userId != myId }
+            val myBarBmp = WidgetStore.renderMoodSlotRowBitmap(myEntries, hasBg)
+            val partnerBarBmp = WidgetStore.renderMoodSlotRowBitmap(partnerEntries, hasBg)
 
-            val bounceIntent = android.content.Intent(context, MoodJarWidgetReceiver::class.java).apply {
-                action = ACTION_BOUNCE
-                putExtra(EXTRA_WIDGET_ID, appWidgetId)
-            }
-            val bouncePending = android.app.PendingIntent.getBroadcast(
-                context,
-                appWidgetId * 10 + 3,
-                bounceIntent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
-            )
-            rv.setOnClickPendingIntent(com.vn.hieuly.R.id.mood_jar_image, bouncePending)
-            mgr.updateAppWidget(appWidgetId, rv)
-        }
-
-        private suspend fun playWidgetBounceFlipper(context: Context, appWidgetId: Int, mySeq: Int) {
-            val mgr = android.appwidget.AppWidgetManager.getInstance(context)
-            val newSeed = MoodJarWidgetPrefs.nextShuffleSeed(context, appWidgetId)
-            val rv = android.widget.RemoteViews(context.packageName, com.vn.hieuly.R.layout.widget_mood_jar_bounce)
-            val (hasBg, isMonthMode, jarEntries) = bindCommonHeaderAndRows(context, appWidgetId, rv, compactBg = true)
-
-            // 12 pre-rendered frames played natively inside Launcher's ViewFlipper at ~22 FPS (46ms/frame = ZERO IPC lag!)
-            // Sized at 116x106 (~49KB/frame) + RGB_565 bg (~100KB) so total parcel stays safely under 1 MB Binder ceiling!
-            for (i in FRAME_VIEW_IDS.indices) {
-                val frameIdx = if (i == FRAME_VIEW_IDS.lastIndex) 0 else ((i + 1) * 17f / 11f).toInt().coerceIn(1, 17)
-                val frameBmp = WidgetStore.renderMoodJarBitmap(
-                    entries = jarEntries,
-                    hasBg = hasBg,
-                    isMonthMode = isMonthMode,
-                    bounceFrame = frameIdx,
-                    shuffleSeed = newSeed,
-                    outW = 116,
-                    outH = 106,
-                )
-                rv.setImageViewBitmap(FRAME_VIEW_IDS[i], frameBmp)
-            }
-
-            val bounceIntent = android.content.Intent(context, MoodJarWidgetReceiver::class.java).apply {
-                action = ACTION_BOUNCE
-                putExtra(EXTRA_WIDGET_ID, appWidgetId)
-            }
-            val bouncePending = android.app.PendingIntent.getBroadcast(
-                context,
-                appWidgetId * 10 + 3,
-                bounceIntent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
-            )
-            rv.setOnClickPendingIntent(com.vn.hieuly.R.id.mood_jar_flipper, bouncePending)
-
-            if (activeBounceSeq.get() != mySeq) return
-            mgr.updateAppWidget(appWidgetId, rv)
-
-            // Let Launcher play the full 12-frame animation (12 * 46ms = 552ms), then swap back to crisp static resting jar!
-            kotlinx.coroutines.delay(580L)
-            if (activeBounceSeq.get() == mySeq) {
-                updateWidgetResting(context, appWidgetId)
-            }
-        }
-
-        suspend fun updateAll(context: Context) {
-            val mgr = android.appwidget.AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(android.content.ComponentName(context, MoodJarWidgetReceiver::class.java))
-            for (id in ids) {
-                runCatching { updateWidgetResting(context, id) }
-            }
-        }
-    }
-
-    override fun onUpdate(
-        context: Context,
-        appWidgetManager: android.appwidget.AppWidgetManager,
-        appWidgetIds: IntArray,
-    ) {
-        val pending = goAsync()
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            try {
-                for (id in appWidgetIds) {
-                    runCatching { updateWidgetResting(context, id) }
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .cornerRadius(24.dp)
+                    .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFF3EEFF)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (bg != null) {
+                    Image(
+                        provider = ImageProvider(bg),
+                        contentDescription = "Nền kính lỏng widget hũ tâm trạng",
+                        contentScale = ContentScale.Crop,
+                        modifier = GlanceModifier.fillMaxSize()
+                    )
                 }
-            } finally {
-                pending.finish()
-            }
-        }
-    }
 
-    override fun onReceive(context: Context, intent: android.content.Intent) {
-        when (intent.action) {
-            ACTION_TOGGLE_MODE -> {
-                val widgetId = intent.getIntExtra(EXTRA_WIDGET_ID, android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID)
-                if (widgetId != android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    val pending = goAsync()
-                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                        try {
-                            activeBounceSeq.incrementAndGet()
-                            MoodJarWidgetPrefs.toggleMonthMode(context, widgetId)
-                            updateWidgetResting(context, widgetId)
-                        } finally {
-                            pending.finish()
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left: Today/Month Liquid Glass toggle + Bigger Bouncing Jar
+                    Column(
+                        modifier = GlanceModifier
+                            .width(126.dp)
+                            .fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(10.dp)
+                                .background(glassPillBg)
+                                .padding(2.dp)
+                                .clickable(actionRunCallback<ToggleMoodJarModeAction>()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .cornerRadius(8.dp)
+                                    .background(if (!isMonthMode) glassActiveBg else Color.Transparent)
+                                    .padding(vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Hôm nay",
+                                    maxLines = 1,
+                                    style = TextStyle(
+                                        color = ColorProvider(if (!isMonthMode) (if (hasBg) Color(0xFF3B2475) else Color(0xFF4C1D95)) else primaryText),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                            Box(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .cornerRadius(8.dp)
+                                    .background(if (isMonthMode) glassActiveBg else Color.Transparent)
+                                    .padding(vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Tháng",
+                                    maxLines = 1,
+                                    style = TextStyle(
+                                        color = ColorProvider(if (isMonthMode) (if (hasBg) Color(0xFF3B2475) else Color(0xFF4C1D95)) else primaryText),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                        Spacer(GlanceModifier.height(2.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .fillMaxWidth()
+                                .clickable(actionRunCallback<BounceMoodJarAction>()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                provider = ImageProvider(jarBitmap),
+                                contentDescription = "Chạm để nảy cảm xúc trong hũ",
+                                contentScale = ContentScale.Fit,
+                                modifier = GlanceModifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    Spacer(GlanceModifier.width(10.dp))
+
+                    // Right: Centered "Hũ tâm trạng" + 2 balanced Hiếu/Ly rows with centered 3 mood icons
+                    Column(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .fillMaxHeight()
+                            .clickable(actionStartActivity<MainActivity>()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Hũ tâm trạng",
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(primaryText),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                        )
+                        Spacer(GlanceModifier.height(10.dp))
+
+                        // Row 1: Current user (Hiếu for male, Ly for female)
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(12.dp)
+                                .background(glassPillBg)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = myLabel,
+                                maxLines = 1,
+                                modifier = GlanceModifier.width(46.dp),
+                                style = TextStyle(
+                                    color = ColorProvider(primaryText),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            Box(
+                                modifier = GlanceModifier.defaultWeight(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    provider = ImageProvider(myBarBmp),
+                                    contentDescription = "Tâm trạng của $myLabel",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = GlanceModifier.height(28.dp).fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        Spacer(GlanceModifier.height(8.dp))
+
+                        // Row 2: Partner (Ly for male, Hiếu for female)
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(12.dp)
+                                .background(glassPillBg)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = partnerLabel,
+                                maxLines = 1,
+                                modifier = GlanceModifier.width(46.dp),
+                                style = TextStyle(
+                                    color = ColorProvider(subtleText),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            Box(
+                                modifier = GlanceModifier.defaultWeight(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    provider = ImageProvider(partnerBarBmp),
+                                    contentDescription = "Tâm trạng của $partnerLabel",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = GlanceModifier.height(28.dp).fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
             }
-            ACTION_BOUNCE -> {
-                val widgetId = intent.getIntExtra(EXTRA_WIDGET_ID, android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID)
-                if (widgetId != android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    val mySeq = activeBounceSeq.incrementAndGet()
-                    val pending = goAsync()
-                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                        try {
-                            playWidgetBounceFlipper(context, widgetId, mySeq)
-                        } finally {
-                            pending.finish()
-                        }
-                    }
-                }
-            }
-            else -> super.onReceive(context, intent)
         }
     }
+}
+
+class ToggleMoodJarModeAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            val cur = prefs[KEY_MOOD_JAR_MODE] ?: 0
+            prefs.toMutablePreferences().apply {
+                this[KEY_MOOD_JAR_MODE] = if (cur == 0) 1 else 0
+            }
+        }
+        MoodJarWidget().update(context, glanceId)
+    }
+}
+
+class BounceMoodJarAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        // Bump shuffle seed so every tap reshuffles the pile & rotations, then play real gravity bounce!
+        var newSeed = 1
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            newSeed = (prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0) + 1
+            prefs.toMutablePreferences().apply {
+                this[KEY_MOOD_JAR_SHUFFLE] = newSeed
+            }
+        }
+        val frames = (1..17).toList() + listOf(0)
+        for (frame in frames) {
+            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                prefs.toMutablePreferences().apply {
+                    this[KEY_MOOD_JAR_BOUNCE] = frame
+                    this[KEY_MOOD_JAR_SHUFFLE] = newSeed
+                }
+            }
+            MoodJarWidget().update(context, glanceId)
+            if (frame != 0) {
+                kotlinx.coroutines.delay(35L)
+            }
+        }
+    }
+}
+
+class MoodJarWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = MoodJarWidget()
 }

@@ -698,7 +698,7 @@ class AppContainer(val context: Context) {
         val todayIso = today.toString()
         api.getMoods(monthKey).onSuccess { list ->
             WidgetStore.saveTodayMoods(context, todayIso, list)
-            runCatching { com.vn.hieuly.feature.extras.MoodJarWidgetReceiver.updateAll(context) }
+            runCatching { com.vn.hieuly.feature.extras.MoodJarWidget().updateAll(context) }
         }
     }
 }
