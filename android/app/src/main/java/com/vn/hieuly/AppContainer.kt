@@ -2,9 +2,13 @@ package com.vn.hieuly
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.glance.appwidget.updateAll
+import com.vn.hieuly.core.data.AppearanceSettings
 import com.vn.hieuly.core.data.SessionStore
 import com.vn.hieuly.core.data.SettingsRepository
+import com.vn.hieuly.core.data.WallpaperStore
+import com.vn.hieuly.core.model.CloudAppearanceDto
 import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.core.model.ScreenNote
@@ -12,10 +16,13 @@ import com.vn.hieuly.core.network.HieulyApiClient
 import com.vn.hieuly.core.network.RealtimeClient
 import com.vn.hieuly.core.notifications.HieulyNotificationManager
 import com.vn.hieuly.core.notifications.MoodJarReminder
+import com.vn.hieuly.feature.extras.WidgetStore
 import com.vn.hieuly.feature.screennote.ScreenNoteWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -52,11 +59,22 @@ class AppContainer(val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    @Volatile
+    private var settingsRestoredForToken: String = ""
+
+    @Volatile
+    private var applyingCloudSettings: Boolean = false
+
+    private var cloudPushJob: Job? = null
+
     init {
         HieulyNotificationManager.ensureChannels(context)
         appScope.launch {
             settings.appearance.collect { app ->
                 cachedBaseUrl = app.serverUrl
+                if (cachedToken.isNotBlank() && settingsRestoredForToken == cachedToken && !applyingCloudSettings) {
+                    scheduleCloudSettingsPush(app)
+                }
             }
         }
         appScope.launch {
@@ -403,6 +421,135 @@ class AppContainer(val context: Context) {
         }
         if (autoLockWallpaper && bitmap != null) {
             HieulyNotificationManager.applyLockScreenWallpaper(context, bitmap)
+        }
+    }
+
+    private fun toCloudDto(app: AppearanceSettings): CloudAppearanceDto = CloudAppearanceDto(
+        themeMode = app.themeMode.name,
+        themeId = app.themeId,
+        glassEnabled = app.glassEnabled,
+        glassBlurDp = app.glassBlurDp,
+        glassOpacity = app.glassOpacity,
+        glassRefraction = app.glassRefraction,
+        glassDispersion = app.glassDispersion,
+        wallpaperDimAlpha = app.wallpaperDimAlpha,
+        autoLockWallpaper = app.autoLockWallpaper,
+        lockScreenNotifEnabled = app.lockScreenNotifEnabled,
+        chatBorderEffect = app.chatBorderEffect,
+        widgetBgDim = WidgetStore.getBgDim(context),
+    )
+
+    private fun scheduleCloudSettingsPush(app: AppearanceSettings) {
+        cloudPushJob?.cancel()
+        cloudPushJob = appScope.launch {
+            delay(1200)
+            if (cachedToken.isBlank() || applyingCloudSettings) return@launch
+            api.saveMySettings(appearance = toCloudDto(app))
+        }
+    }
+
+    suspend fun pushSettingsToCloudNow() {
+        if (cachedToken.isBlank()) return
+        val app = settings.appearance.first()
+        api.saveMySettings(appearance = toCloudDto(app))
+    }
+
+    suspend fun uploadAndSyncWallpaper(localPath: String) {
+        if (cachedToken.isBlank()) return
+        val file = File(localPath)
+        if (!file.exists()) return
+        val b64 = runCatching { Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) }.getOrNull() ?: return
+        val ct = if (file.name.lowercase().endsWith(".png")) "image/png" else "image/jpeg"
+        api.uploadMediaBase64(b64, contentType = ct, prefix = "wallpaper").onSuccess { res ->
+            settings.setCloudWallpaperKeySync(res.key)
+            val app = settings.appearance.first()
+            api.saveMySettings(appearance = toCloudDto(app), wallpaperKey = res.key)
+        }
+    }
+
+    suspend fun clearCloudWallpaper() {
+        settings.setCloudWallpaperKeySync("")
+        if (cachedToken.isBlank()) return
+        val app = settings.appearance.first()
+        api.saveMySettings(appearance = toCloudDto(app), wallpaperKey = "")
+    }
+
+    suspend fun uploadAndSyncWidgetBg() {
+        if (cachedToken.isBlank()) return
+        val file = WidgetStore.bgFile(context)
+        if (!file.exists()) return
+        val b64 = runCatching { Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) }.getOrNull() ?: return
+        api.uploadMediaBase64(b64, contentType = "image/jpeg", prefix = "widget_bg").onSuccess { res ->
+            settings.setCloudWidgetBgKeySync(res.key)
+            val app = settings.appearance.first()
+            api.saveMySettings(appearance = toCloudDto(app), widgetBgKey = res.key)
+        }
+    }
+
+    suspend fun clearCloudWidgetBg() {
+        settings.setCloudWidgetBgKeySync("")
+        if (cachedToken.isBlank()) return
+        val app = settings.appearance.first()
+        api.saveMySettings(appearance = toCloudDto(app), widgetBgKey = "")
+    }
+
+    /** Restores this Google account's saved wallpaper, widget bg, and liquid glass settings (e.g. after reinstall). */
+    suspend fun restoreSettingsFromCloud() {
+        val token = cachedToken
+        if (token.isBlank() || settingsRestoredForToken == token) return
+        api.getMySettings().onSuccess { resp ->
+            if (!resp.exists) {
+                // First time for this account: seed cloud from current local preferences
+                settingsRestoredForToken = token
+                pushSettingsToCloudNow()
+                return@onSuccess
+            }
+            applyingCloudSettings = true
+            try {
+                val localApp = settings.appearance.first()
+                var restoredWallpaperPath: String? = null
+                if (resp.wallpaperKey.isNotBlank() && resp.wallpaperUrl.isNotBlank()) {
+                    val localFile = localApp.wallpaperPath.takeIf { it.isNotBlank() }?.let { File(it) }
+                    val needsDownload = localFile == null || !localFile.exists() ||
+                        settings.getCloudWallpaperKeySync() != resp.wallpaperKey
+                    if (needsDownload) {
+                        val bytes = api.downloadBytes(api.mediaUrl(resp.wallpaperUrl)).getOrNull()
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                            if (bmp != null) {
+                                restoredWallpaperPath = WallpaperStore.saveWallpaperBitmap(context, bmp)
+                                bmp.recycle()
+                            }
+                        }
+                    }
+                    settings.setCloudWallpaperKeySync(resp.wallpaperKey)
+                }
+
+                if (resp.widgetBgKey.isNotBlank() && resp.widgetBgUrl.isNotBlank()) {
+                    val bgFile = WidgetStore.bgFile(context)
+                    val needsBgDownload = !bgFile.exists() ||
+                        settings.getCloudWidgetBgKeySync() != resp.widgetBgKey
+                    if (needsBgDownload) {
+                        val bytes = api.downloadBytes(api.mediaUrl(resp.widgetBgUrl)).getOrNull()
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            runCatching { bgFile.writeBytes(bytes) }
+                        }
+                    }
+                    settings.setCloudWidgetBgKeySync(resp.widgetBgKey)
+                }
+
+                resp.appearance.widgetBgDim?.let { WidgetStore.setBgDim(context, it) }
+                settings.applyCloudAppearance(
+                    dto = resp.appearance,
+                    wallpaperPath = restoredWallpaperPath,
+                    wallpaperKey = resp.wallpaperKey.ifBlank { null },
+                    widgetBgKey = resp.widgetBgKey.ifBlank { null },
+                )
+                runCatching { WidgetStore.refreshAllWidgets(context) }
+                settingsRestoredForToken = token
+            } finally {
+                applyingCloudSettings = false
+            }
         }
     }
 }

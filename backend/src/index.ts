@@ -535,6 +535,108 @@ app.get("/api/me", async (c) => {
   });
 });
 
+// ---------- Per-User Appearance Settings (Cloud Sync across Reinstalls) ----------
+app.get("/api/me/settings", async (c) => {
+  const user = c.get("user");
+  const row = await c.env.DB.prepare(
+    "SELECT appearance_json, wallpaper_key, widget_bg_key, updated_at FROM user_settings WHERE user_id = ?"
+  )
+    .bind(user.id)
+    .first<{
+      appearance_json: string;
+      wallpaper_key: string;
+      widget_bg_key: string;
+      updated_at: number;
+    }>();
+
+  if (!row) {
+    return c.json({
+      exists: false,
+      appearance: {},
+      wallpaperKey: "",
+      wallpaperUrl: "",
+      widgetBgKey: "",
+      widgetBgUrl: "",
+      updatedAt: 0,
+    });
+  }
+
+  let appearance: Record<string, unknown> = {};
+  try {
+    appearance = JSON.parse(row.appearance_json || "{}");
+  } catch {
+    appearance = {};
+  }
+
+  return c.json({
+    exists: true,
+    appearance,
+    wallpaperKey: row.wallpaper_key || "",
+    wallpaperUrl: row.wallpaper_key ? `/api/media/${row.wallpaper_key}` : "",
+    widgetBgKey: row.widget_bg_key || "",
+    widgetBgUrl: row.widget_bg_key ? `/api/media/${row.widget_bg_key}` : "",
+    updatedAt: row.updated_at || 0,
+  });
+});
+
+app.put("/api/me/settings", async (c) => {
+  const user = c.get("user");
+  const body = (await c.req.json().catch(() => ({}))) as {
+    appearance?: Record<string, unknown>;
+    wallpaperKey?: string;
+    widgetBgKey?: string;
+  };
+
+  const existing = await c.env.DB.prepare(
+    "SELECT appearance_json, wallpaper_key, widget_bg_key FROM user_settings WHERE user_id = ?"
+  )
+    .bind(user.id)
+    .first<{ appearance_json: string; wallpaper_key: string; widget_bg_key: string }>();
+
+  const appearanceJson =
+    body.appearance !== undefined
+      ? JSON.stringify(body.appearance)
+      : existing?.appearance_json || "{}";
+  const wallpaperKey =
+    body.wallpaperKey !== undefined
+      ? body.wallpaperKey.trim()
+      : existing?.wallpaper_key || "";
+  const widgetBgKey =
+    body.widgetBgKey !== undefined
+      ? body.widgetBgKey.trim()
+      : existing?.widget_bg_key || "";
+  const now = Date.now();
+
+  await c.env.DB.prepare(
+    `INSERT INTO user_settings (user_id, appearance_json, wallpaper_key, widget_bg_key, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       appearance_json = excluded.appearance_json,
+       wallpaper_key = excluded.wallpaper_key,
+       widget_bg_key = excluded.widget_bg_key,
+       updated_at = excluded.updated_at`
+  )
+    .bind(user.id, appearanceJson, wallpaperKey, widgetBgKey, now)
+    .run();
+
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = JSON.parse(appearanceJson);
+  } catch {
+    parsed = {};
+  }
+
+  return c.json({
+    exists: true,
+    appearance: parsed,
+    wallpaperKey,
+    wallpaperUrl: wallpaperKey ? `/api/media/${wallpaperKey}` : "",
+    widgetBgKey,
+    widgetBgUrl: widgetBgKey ? `/api/media/${widgetBgKey}` : "",
+    updatedAt: now,
+  });
+});
+
 app.delete("/api/me", async (c) => {
   const user = c.get("user");
   const coupleId = user.couple_id;
@@ -1740,21 +1842,22 @@ app.post("/api/screen-notes", async (c) => {
 // ---------- Generic Media Upload to R2 (for Chat drawings / photos) ----------
 app.post("/api/media/upload", async (c) => {
   const user = c.get("user");
-  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
-
   const body = (await c.req.json().catch(() => ({}))) as {
     base64?: string;
     contentType?: string;
     prefix?: string;
   };
+  const prefix = (body.prefix || "chat").replace(/[^a-z0-9_-]/gi, "") || "chat";
+  const isPersonalSetting = prefix === "wallpaper" || prefix === "widget_bg" || prefix === "avatar";
+  if (!user.couple_id && !isPersonalSetting) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
   if (!body.base64) {
     return c.json({ error: "Thiếu dữ liệu tệp" }, 400);
   }
 
   const contentType = body.contentType || "image/png";
   const ext = contentType.includes("jpeg") || contentType.includes("jpg") ? "jpg" : "png";
-  const prefix = (body.prefix || "chat").replace(/[^a-z0-9_-]/gi, "");
-  const key = `${prefix}_${user.couple_id}_${Date.now()}_${Math.floor(Math.random() * 1000)}.${ext}`;
+  const ownerScope = isPersonalSetting ? user.id : user.couple_id!;
+  const key = `${prefix}_${ownerScope}_${Date.now()}_${Math.floor(Math.random() * 1000)}.${ext}`;
   await putMedia(c.env, key, body.base64, contentType);
 
   return c.json({ key, url: `/api/media/${key}` }, 201);

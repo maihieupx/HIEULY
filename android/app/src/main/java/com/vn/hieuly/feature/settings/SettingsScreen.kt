@@ -491,7 +491,10 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = {
                             WallpaperStore.clearWallpaper(context, appearance.wallpaperPath)
-                            scope.launch { container.settings.setWallpaperPath("") }
+                            scope.launch {
+                                container.settings.setWallpaperPath("")
+                                container.clearCloudWallpaper()
+                            }
                             msg = "Đã đặt lại nền mây tím mặc định"
                         },
                         shape = RoundedCornerShape(20.dp)
@@ -668,6 +671,7 @@ fun SettingsScreen(
                     if (path != null) {
                         container.settings.setWallpaperPath(path)
                         msg = "Đã cập nhật hình nền!"
+                        container.appScope.launch { container.uploadAndSyncWallpaper(path) }
                     } else {
                         msg = "Không lưu được hình nền đã cắt"
                     }

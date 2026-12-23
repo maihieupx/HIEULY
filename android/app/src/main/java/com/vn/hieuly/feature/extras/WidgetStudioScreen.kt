@@ -206,7 +206,10 @@ fun WidgetStudioScreen(
                             onClick = {
                                 WidgetStore.clearBg(context)
                                 bgBitmap = null
-                                scope.launch { WidgetStore.refreshAllWidgets(context) }
+                                scope.launch {
+                                    WidgetStore.refreshAllWidgets(context)
+                                    container.clearCloudWidgetBg()
+                                }
                                 status = "Đã xóa ảnh nền widget."
                             }
                         ) {
@@ -224,7 +227,10 @@ fun WidgetStudioScreen(
                             valueRange = 0f..0.65f,
                             onValueChangeFinished = {
                                 WidgetStore.setBgDim(context, bgDim)
-                                scope.launch { WidgetStore.refreshAllWidgets(context) }
+                                scope.launch {
+                                    WidgetStore.refreshAllWidgets(context)
+                                    container.pushSettingsToCloudNow()
+                                }
                             }
                         )
                     }
@@ -295,6 +301,7 @@ fun WidgetStudioScreen(
                     bgBitmap = cropped
                     WidgetStore.refreshAllWidgets(context)
                     status = "Đã cập nhật ảnh nền Widget thành công!"
+                    container.appScope.launch { container.uploadAndSyncWidgetBg() }
                 }
             }
         )

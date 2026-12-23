@@ -52,6 +52,8 @@ class SettingsRepository(private val context: Context) {
         val LOCK_NOTIF = booleanPreferencesKey("lock_screen_notif")
         val CHAT_BORDER_EFFECT = stringPreferencesKey("chat_border_effect")
         val SERVER_URL = stringPreferencesKey("server_url")
+        val CLOUD_WALLPAPER_KEY = stringPreferencesKey("cloud_wallpaper_key")
+        val CLOUD_WIDGET_BG_KEY = stringPreferencesKey("cloud_widget_bg_key")
     }
 
     private val data: Flow<Preferences> = context.settingsStore.data
@@ -128,5 +130,57 @@ class SettingsRepository(private val context: Context) {
         if (cleaned.isNotBlank()) {
             context.settingsStore.edit { it[Keys.SERVER_URL] = cleaned }
         }
+    }
+
+    suspend fun setCloudWallpaperKey(key: String) {
+        context.settingsStore.edit { it[Keys.CLOUD_WALLPAPER_KEY] = key }
+    }
+
+    suspend fun setCloudWidgetBgKey(key: String) {
+        context.settingsStore.edit { it[Keys.CLOUD_WIDGET_BG_KEY] = key }
+    }
+
+    suspend fun applyCloudAppearance(
+        dto: com.vn.hieuly.core.model.CloudAppearanceDto,
+        wallpaperPath: String? = null,
+        wallpaperKey: String? = null,
+        widgetBgKey: String? = null,
+    ) {
+        context.settingsStore.edit { p ->
+            dto.themeMode?.let { mode ->
+                runCatching { ThemeMode.valueOf(mode) }.getOrNull()?.let { p[Keys.THEME] = it.name }
+            }
+            dto.themeId?.takeIf { it.isNotBlank() }?.let { p[Keys.THEME_ID] = it }
+            dto.glassEnabled?.let { p[Keys.GLASS_ENABLED] = it }
+            dto.glassBlurDp?.let { p[Keys.GLASS_BLUR] = it.coerceIn(0f, 16f) }
+            dto.glassOpacity?.let { p[Keys.GLASS_OPACITY] = it.coerceIn(0f, 0.45f) }
+            dto.glassRefraction?.let { p[Keys.GLASS_REFRACTION] = it.coerceIn(0.4f, 2.2f) }
+            dto.glassDispersion?.let { p[Keys.GLASS_DISPERSION] = it.coerceIn(0f, 2.6f) }
+            dto.wallpaperDimAlpha?.let { p[Keys.WALLPAPER_DIM] = it.coerceIn(0f, 0.70f) }
+            dto.autoLockWallpaper?.let { p[Keys.AUTO_LOCK_WALLPAPER] = it }
+            dto.lockScreenNotifEnabled?.let { p[Keys.LOCK_NOTIF] = it }
+            dto.chatBorderEffect?.takeIf { it.isNotBlank() }?.let { p[Keys.CHAT_BORDER_EFFECT] = it }
+            wallpaperPath?.let { p[Keys.WALLPAPER_PATH] = it }
+            wallpaperKey?.let { p[Keys.CLOUD_WALLPAPER_KEY] = it }
+            widgetBgKey?.let { p[Keys.CLOUD_WIDGET_BG_KEY] = it }
+        }
+    }
+
+    fun getCloudWallpaperKeySync(): String =
+        context.getSharedPreferences("hieuly_cloud_keys", Context.MODE_PRIVATE)
+            .getString("wallpaper_key", "").orEmpty()
+
+    fun setCloudWallpaperKeySync(key: String) {
+        context.getSharedPreferences("hieuly_cloud_keys", Context.MODE_PRIVATE)
+            .edit().putString("wallpaper_key", key).apply()
+    }
+
+    fun getCloudWidgetBgKeySync(): String =
+        context.getSharedPreferences("hieuly_cloud_keys", Context.MODE_PRIVATE)
+            .getString("widget_bg_key", "").orEmpty()
+
+    fun setCloudWidgetBgKeySync(key: String) {
+        context.getSharedPreferences("hieuly_cloud_keys", Context.MODE_PRIVATE)
+            .edit().putString("widget_bg_key", key).apply()
     }
 }

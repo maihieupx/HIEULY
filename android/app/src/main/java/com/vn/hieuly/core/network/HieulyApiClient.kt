@@ -632,4 +632,42 @@ class HieulyApiClient(
 
     suspend fun deleteCoupon(id: String): Result<Unit> =
         execute("DELETE", "/api/coupons/$id").map { }
+
+    // Per-user Appearance Settings Cloud Sync
+    suspend fun getMySettings(): Result<com.vn.hieuly.core.model.CloudUserSettingsResponse> =
+        execute("GET", "/api/me/settings")
+            .mapCatching { json.decodeFromString<com.vn.hieuly.core.model.CloudUserSettingsResponse>(it) }
+
+    suspend fun saveMySettings(
+        appearance: com.vn.hieuly.core.model.CloudAppearanceDto? = null,
+        wallpaperKey: String? = null,
+        widgetBgKey: String? = null,
+    ): Result<com.vn.hieuly.core.model.CloudUserSettingsResponse> =
+        execute(
+            "PUT",
+            "/api/me/settings",
+            buildJsonObject {
+                appearance?.let { a ->
+                    put(
+                        "appearance",
+                        buildJsonObject {
+                            a.themeMode?.let { put("themeMode", it) }
+                            a.themeId?.let { put("themeId", it) }
+                            a.glassEnabled?.let { put("glassEnabled", it) }
+                            a.glassBlurDp?.let { put("glassBlurDp", it) }
+                            a.glassOpacity?.let { put("glassOpacity", it) }
+                            a.glassRefraction?.let { put("glassRefraction", it) }
+                            a.glassDispersion?.let { put("glassDispersion", it) }
+                            a.wallpaperDimAlpha?.let { put("wallpaperDimAlpha", it) }
+                            a.autoLockWallpaper?.let { put("autoLockWallpaper", it) }
+                            a.lockScreenNotifEnabled?.let { put("lockScreenNotifEnabled", it) }
+                            a.chatBorderEffect?.let { put("chatBorderEffect", it) }
+                            a.widgetBgDim?.let { put("widgetBgDim", it) }
+                        }
+                    )
+                }
+                wallpaperKey?.let { put("wallpaperKey", it) }
+                widgetBgKey?.let { put("widgetBgKey", it) }
+            }
+        ).mapCatching { json.decodeFromString<com.vn.hieuly.core.model.CloudUserSettingsResponse>(it) }
 }

@@ -452,3 +452,30 @@ data class CycleAiResponse(
     val phase: String = "",
     val source: String = "",
 )
+
+@Serializable
+data class CloudAppearanceDto(
+    val themeMode: String? = null,
+    val themeId: String? = null,
+    val glassEnabled: Boolean? = null,
+    val glassBlurDp: Float? = null,
+    val glassOpacity: Float? = null,
+    val glassRefraction: Float? = null,
+    val glassDispersion: Float? = null,
+    val wallpaperDimAlpha: Float? = null,
+    val autoLockWallpaper: Boolean? = null,
+    val lockScreenNotifEnabled: Boolean? = null,
+    val chatBorderEffect: String? = null,
+    val widgetBgDim: Float? = null,
+)
+
+@Serializable
+data class CloudUserSettingsResponse(
+    val exists: Boolean = false,
+    val appearance: CloudAppearanceDto = CloudAppearanceDto(),
+    val wallpaperKey: String = "",
+    val wallpaperUrl: String = "",
+    val widgetBgKey: String = "",
+    val widgetBgUrl: String = "",
+    val updatedAt: Long = 0L,
+)
