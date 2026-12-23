@@ -212,40 +212,109 @@ object WidgetStore {
         return runCatching { jsonCodec.decodeFromString<List<MoodEntry>>(raw) }.getOrDefault(emptyList())
     }
 
-    private fun drawMoodBlob(canvas: Canvas, cx: Float, cy: Float, r: Float, mood: MoodType) {
-        val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(62, 50, 82)
+    /** Exact pixel-matched port of MoodJarScreen's drawMoodBlob (heart kiss, cushion normal, rosy cheeks & exact faces). */
+    private fun drawMoodBlob(canvas: Canvas, cx: Float, cy: Float, r: Float, mood: MoodType, angleDeg: Float = 0f) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        if (angleDeg != 0f) canvas.rotate(angleDeg)
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = when (mood) {
+                MoodType.GREAT -> Color.rgb(251, 211, 238)  // #FBD3EE
+                MoodType.KISS -> Color.rgb(249, 213, 216)   // #F9D5D8
+                MoodType.NORMAL -> Color.rgb(245, 226, 184) // #F5E2B8
+                MoodType.TIRED -> Color.rgb(145, 212, 250)  // #91D4FA
+                MoodType.ANGRY -> Color.rgb(240, 141, 154)  // #F08D9A
+            }
+            style = Paint.Style.FILL
+        }
+
+        when (mood) {
+            MoodType.KISS -> {
+                val p = android.graphics.Path().apply {
+                    moveTo(0f, r * 0.78f)
+                    cubicTo(-r * 1.15f, r * 0.10f, -r * 1.05f, -r * 0.85f, 0f, -r * 0.30f)
+                    cubicTo(r * 1.05f, -r * 0.85f, r * 1.15f, r * 0.10f, 0f, r * 0.78f)
+                    close()
+                }
+                canvas.drawPath(p, fillPaint)
+            }
+            MoodType.NORMAL -> {
+                val rr = RectF(-r * 0.92f, -r * 0.88f, r * 0.92f, r * 0.88f)
+                canvas.drawRoundRect(rr, r * 0.62f, r * 0.62f, fillPaint)
+            }
+            else -> canvas.drawCircle(0f, 0f, r, fillPaint)
+        }
+
+        // Rosy cheeks
+        val cheekPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(115, 255, 139, 167) // #FF8BA7 @ 45%
+        }
+        canvas.drawCircle(-r * 0.46f, r * 0.14f, r * 0.16f, cheekPaint)
+        canvas.drawCircle(r * 0.46f, r * 0.14f, r * 0.16f, cheekPaint)
+
+        // Exact facial ink strokes
+        val inkColor = Color.rgb(62, 53, 80) // #3E3550
+        val strokeW = (r * 0.13f).coerceAtLeast(1.6f)
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkColor
             style = Paint.Style.STROKE
-            strokeWidth = (r * 0.13f).coerceAtLeast(1.8f)
+            strokeWidth = strokeW
             strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
         }
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(62, 50, 82)
+            color = inkColor
+            style = Paint.Style.FILL
         }
-        blobPaint.color = when (mood) {
-            MoodType.KISS -> Color.rgb(249, 198, 212)
-            MoodType.GREAT -> Color.rgb(251, 200, 234)
-            MoodType.NORMAL -> Color.rgb(245, 222, 168)
-            MoodType.TIRED -> Color.rgb(145, 212, 250)
-            MoodType.ANGRY -> Color.rgb(248, 160, 174)
-        }
-        canvas.drawCircle(cx, cy, r, blobPaint)
-        val eyeR = (r * 0.11f).coerceAtLeast(1.5f)
-        canvas.drawCircle(cx - r * 0.30f, cy - r * 0.14f, eyeR, dotPaint)
-        canvas.drawCircle(cx + r * 0.30f, cy - r * 0.14f, eyeR, dotPaint)
-        val mouthY = cy + r * 0.22f
+
         when (mood) {
-            MoodType.GREAT, MoodType.KISS -> {
-                val mRect = RectF(cx - r * 0.28f, cy, cx + r * 0.28f, cy + r * 0.38f)
-                canvas.drawArc(mRect, 15f, 150f, false, facePaint)
+            MoodType.GREAT -> {
+                canvas.drawLine(-r * 0.42f, -r * 0.16f, -r * 0.22f, -r * 0.04f, strokePaint)
+                canvas.drawLine(-r * 0.42f, r * 0.08f, -r * 0.22f, -r * 0.04f, strokePaint)
+                canvas.drawLine(r * 0.42f, -r * 0.16f, r * 0.22f, -r * 0.04f, strokePaint)
+                canvas.drawLine(r * 0.42f, r * 0.08f, r * 0.22f, -r * 0.04f, strokePaint)
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.20f, r * 0.20f)
+                    quadTo(0f, r * 0.48f, r * 0.20f, r * 0.20f)
+                }
+                canvas.drawPath(m, strokePaint)
             }
-            MoodType.NORMAL -> canvas.drawLine(cx - r * 0.24f, mouthY, cx + r * 0.24f, mouthY, facePaint)
-            MoodType.TIRED, MoodType.ANGRY -> {
-                val mRect = RectF(cx - r * 0.26f, cy + r * 0.16f, cx + r * 0.26f, cy + r * 0.50f)
-                canvas.drawArc(mRect, 200f, 140f, false, facePaint)
+            MoodType.KISS -> {
+                canvas.drawCircle(-r * 0.28f, -r * 0.10f, r * 0.09f, dotPaint)
+                canvas.drawCircle(r * 0.28f, -r * 0.10f, r * 0.09f, dotPaint)
+                val m = android.graphics.Path().apply {
+                    moveTo(0f, r * 0.08f)
+                    quadTo(r * 0.20f, r * 0.16f, 0f, r * 0.24f)
+                    quadTo(r * 0.20f, r * 0.32f, 0f, r * 0.40f)
+                }
+                canvas.drawPath(m, strokePaint)
+            }
+            MoodType.NORMAL -> {
+                canvas.drawCircle(-r * 0.26f, -r * 0.08f, r * 0.085f, dotPaint)
+                canvas.drawCircle(r * 0.26f, -r * 0.08f, r * 0.085f, dotPaint)
+                canvas.drawLine(-r * 0.12f, r * 0.24f, r * 0.12f, r * 0.24f, strokePaint)
+            }
+            MoodType.TIRED -> {
+                canvas.drawLine(-r * 0.42f, -r * 0.06f, -r * 0.18f, -r * 0.14f, strokePaint)
+                canvas.drawLine(r * 0.18f, -r * 0.14f, r * 0.42f, -r * 0.06f, strokePaint)
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.20f, r * 0.34f)
+                    quadTo(0f, r * 0.12f, r * 0.20f, r * 0.34f)
+                }
+                canvas.drawPath(m, strokePaint)
+            }
+            MoodType.ANGRY -> {
+                canvas.drawLine(-r * 0.44f, -r * 0.20f, -r * 0.16f, -r * 0.02f, strokePaint)
+                canvas.drawLine(r * 0.44f, -r * 0.20f, r * 0.16f, -r * 0.02f, strokePaint)
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.18f, r * 0.34f)
+                    quadTo(0f, r * 0.16f, r * 0.18f, r * 0.34f)
+                }
+                canvas.drawPath(m, strokePaint)
             }
         }
+        canvas.restore()
     }
 
     /** Renders the 3 Sáng/Trưa/Tối mood slot icons centered cleanly inside a compact bar. */
@@ -278,12 +347,15 @@ object WidgetStore {
         return bmp
     }
 
-    /** Renders a bigger translucent glass jar containing mood blobs (supports bounce animation offsets!). */
+    /**
+     * Renders a bigger translucent glass jar containing exact in-app mood blobs.
+     * bounceFrame: 0 = resting, 1..6 = animated gravity parabola (launch up -> peak -> fall -> mini rebound -> settle).
+     */
     fun renderMoodJarBitmap(
         entries: List<MoodEntry>,
         hasBg: Boolean,
         isMonthMode: Boolean = false,
-        bounceSeed: Int = 0,
+        bounceFrame: Int = 0,
         outW: Int = 240,
         outH: Int = 220,
     ): Bitmap {
@@ -301,13 +373,23 @@ object WidgetStore {
         }
         canvas.drawRoundRect(jarRect, 36f, 36f, fillPaint)
 
+        // Gravity bounce curve (height multiplier 0f..1f across frames 1..6)
+        val heightCurve = when (bounceFrame) {
+            1 -> 0.52f  // launch upward!
+            2 -> 0.95f  // high peak
+            3 -> 0.62f  // falling back down
+            4 -> 0.08f  // impact near floor
+            5 -> 0.34f  // cute secondary rebound
+            6 -> 0.10f  // settling
+            else -> 0f  // resting at bottom
+        }
+
         // Clip blobs inside the jar body
         canvas.save()
         val clipPath = android.graphics.Path().apply { addRoundRect(jarRect, 34f, 34f, android.graphics.Path.Direction.CW) }
         canvas.clipPath(clipPath)
 
-        val rng = java.util.Random((bounceSeed * 9973 + 42).toLong())
-        val isBouncing = bounceSeed > 0
+        val maxLift = (jarBottom - jarTop) * 0.42f
         if (!isMonthMode) {
             val blobPositions = listOf(
                 Pair(0.32f, 0.78f),
@@ -317,17 +399,20 @@ object WidgetStore {
                 Pair(0.70f, 0.48f),
                 Pair(0.50f, 0.34f),
             )
-            val blobR = outW * 0.12f
+            val blobR = outW * 0.125f
             entries.take(6).forEachIndexed { idx, entry ->
                 val (px, py) = blobPositions[idx]
-                val jitterX = if (isBouncing) (rng.nextFloat() - 0.5f) * outW * 0.16f else 0f
-                val jumpY = if (isBouncing) -outH * (0.06f + rng.nextFloat() * 0.18f) else 0f
-                val cx = (outW * px + jitterX).coerceIn(jarLeft + blobR + 6f, jarRight - blobR - 6f)
-                val cy = (outH * py + jumpY).coerceIn(jarTop + blobR + 6f, jarBottom - blobR - 6f)
-                drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType))
+                // Slight per-blob phase stagger & tilt so it feels like real physics!
+                val factor = 0.75f + (idx % 3) * 0.18f
+                val swayX = if (heightCurve > 0f) kotlin.math.sin((bounceFrame * 1.4 + idx * 1.9)).toFloat() * 14f * heightCurve else 0f
+                val liftY = -maxLift * heightCurve * factor
+                val angle = if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 28f * heightCurve else 0f
+                val cx = (outW * px + swayX).coerceIn(jarLeft + blobR + 5f, jarRight - blobR - 5f)
+                val cy = (outH * py + liftY).coerceIn(jarTop + blobR + 5f, jarBottom - blobR - 5f)
+                drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType), angleDeg = angle)
             }
         } else {
-            val blobR = (outW * 0.065f).coerceAtLeast(11f)
+            val blobR = (outW * 0.068f).coerceAtLeast(11.5f)
             val usableW = (jarRight - jarLeft) - blobR * 2f - 12f
             val stepX = blobR * 2.08f
             val cols = (usableW / stepX).toInt().coerceAtLeast(4)
@@ -335,13 +420,15 @@ object WidgetStore {
                 val row = idx / cols
                 val col = idx % cols
                 val stagger = if (row % 2 == 1) blobR * 0.65f else 0f
-                val jitterX = if (isBouncing) (rng.nextFloat() - 0.5f) * blobR * 1.4f else 0f
-                val jumpY = if (isBouncing) -blobR * (0.6f + rng.nextFloat() * 1.8f) else 0f
-                val cx = (jarLeft + blobR + 8f + col * stepX + stagger + jitterX)
+                val factor = 0.65f + (idx % 4) * 0.14f
+                val swayX = if (heightCurve > 0f) kotlin.math.sin((bounceFrame * 1.3 + idx * 1.7)).toFloat() * 8f * heightCurve else 0f
+                val liftY = -maxLift * 0.65f * heightCurve * factor
+                val angle = if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 22f * heightCurve else 0f
+                val cx = (jarLeft + blobR + 8f + col * stepX + stagger + swayX)
                     .coerceIn(jarLeft + blobR + 4f, jarRight - blobR - 4f)
-                val cy = (jarBottom - blobR - 8f - row * blobR * 1.9f + jumpY)
+                val cy = (jarBottom - blobR - 8f - row * blobR * 1.9f + liftY)
                     .coerceIn(jarTop + blobR + 4f, jarBottom - blobR - 4f)
-                drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType))
+                drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType), angleDeg = angle)
             }
         }
         canvas.restore()

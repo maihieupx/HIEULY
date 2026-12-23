@@ -639,7 +639,7 @@ class MoodJarWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val isMonthMode = (prefs[KEY_MOOD_JAR_MODE] ?: 0) == 1
-            val bounceSeed = prefs[KEY_MOOD_JAR_BOUNCE] ?: 0
+            val bounceFrame = prefs[KEY_MOOD_JAR_BOUNCE] ?: 0
 
             val todayIso = LocalDate.now().toString()
             val monthKey = YearMonth.now().toString()
@@ -654,7 +654,7 @@ class MoodJarWidget : GlanceAppWidget() {
                 entries = jarEntries,
                 hasBg = hasBg,
                 isMonthMode = isMonthMode,
-                bounceSeed = bounceSeed,
+                bounceFrame = bounceFrame,
             )
             val myEntries = todayEntries.filter { it.userId == myId }
             val partnerEntries = todayEntries.filter { it.userId != myId }
@@ -862,12 +862,19 @@ class ToggleMoodJarModeAction : ActionCallback {
 
 class BounceMoodJarAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-            prefs.toMutablePreferences().apply {
-                this[KEY_MOOD_JAR_BOUNCE] = (prefs[KEY_MOOD_JAR_BOUNCE] ?: 0) + 1
+        // Real gravity parabola animation: launch up -> peak -> fall down -> mini rebound -> settle at rest (0)
+        val frames = listOf(1, 2, 3, 4, 5, 6, 0)
+        for (frame in frames) {
+            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                prefs.toMutablePreferences().apply {
+                    this[KEY_MOOD_JAR_BOUNCE] = frame
+                }
+            }
+            MoodJarWidget().update(context, glanceId)
+            if (frame != 0) {
+                kotlinx.coroutines.delay(85L)
             }
         }
-        MoodJarWidget().update(context, glanceId)
     }
 }
 
