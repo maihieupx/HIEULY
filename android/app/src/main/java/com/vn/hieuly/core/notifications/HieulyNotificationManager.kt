@@ -137,13 +137,16 @@ object HieulyNotificationManager {
         caption: String,
         bitmap: Bitmap?,
     ) {
+        val title = "$authorName vừa vẽ lên màn hình của bạn ❤️"
+        val body = caption.ifBlank { "Chạm để xem và vẽ lại cho người ấy" }
+        UnreadActivityStore.add(context, title, body, "screen_note")
         if (!canPostNotifications(context)) return
         ensureChannels(context)
         runCatching {
             val builder = NotificationCompat.Builder(context, CHANNEL_SCREEN_NOTE)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle("$authorName vừa vẽ lên màn hình của bạn ❤️")
-                .setContentText(caption.ifBlank { "Chạm để xem và vẽ lại cho người ấy" })
+                .setContentTitle(title)
+                .setContentText(body)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setSound(defaultSoundUri())
@@ -166,6 +169,7 @@ object HieulyNotificationManager {
     }
 
     fun showChatNotification(context: Context, senderName: String, message: String) {
+        UnreadActivityStore.add(context, senderName, message, "chat")
         if (!canPostNotifications(context)) return
         ensureChannels(context)
         runCatching {
@@ -193,6 +197,7 @@ object HieulyNotificationManager {
         body: String,
         route: String,
     ) {
+        UnreadActivityStore.add(context, title, body, route)
         if (!canPostNotifications(context)) return
         ensureChannels(context)
         runCatching {
@@ -214,7 +219,13 @@ object HieulyNotificationManager {
         }
     }
 
-    fun showMoodReminderNotification(context: Context, title: String, body: String) {
+    fun showMoodReminderNotification(
+        context: Context,
+        title: String,
+        body: String,
+        stableId: String? = null,
+    ) {
+        UnreadActivityStore.add(context, title, body, "mood", stableId = stableId, isTask = true)
         if (!canPostNotifications(context)) return
         ensureChannels(context)
         runCatching {

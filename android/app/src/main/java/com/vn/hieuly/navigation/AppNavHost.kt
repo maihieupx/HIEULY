@@ -109,6 +109,12 @@ fun AppNavHost(
         }
     }
 
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != "home") {
+            com.vn.hieuly.core.notifications.UnreadActivityStore.dismissByRoute(context, currentRoute)
+        }
+    }
+
     LaunchedEffect(Unit) {
         AppUpdater.checkForUpdate(
             okHttp = container.api.okHttp,

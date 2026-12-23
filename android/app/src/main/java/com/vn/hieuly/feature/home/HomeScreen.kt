@@ -1,6 +1,7 @@
 package com.vn.hieuly.feature.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +24,13 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -36,10 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,22 +51,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.cycle.CycleCalculator
 import com.vn.hieuly.core.data.CachedSession
 import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.UserProfile
-import com.vn.hieuly.core.model.WishlistItem
+import com.vn.hieuly.core.notifications.PendingNotice
+import com.vn.hieuly.core.notifications.UnreadActivityStore
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.AvatarBadge
 import com.vn.hieuly.ui.GlassCircleIconButton
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.Period
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -77,8 +84,11 @@ fun HomeScreen(
         initialValue = CachedSession()
     )
     val wsConnected by container.realtime.connected.collectAsStateWithLifecycle()
+    val pendingNotices by UnreadActivityStore.items.collectAsStateWithLifecycle()
 
-    var recentWishlists by remember { mutableStateOf<List<WishlistItem>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        UnreadActivityStore.ensureLoaded(context)
+    }
 
     val startDate = remember(couple.loveStartDate) {
         runCatching { LocalDate.parse(couple.loveStartDate.take(10)) }.getOrElse { LocalDate.now() }
@@ -95,9 +105,6 @@ fun HomeScreen(
     }
 
     LaunchedEffect(couple.id) {
-        container.api.getWishlist().onSuccess { list ->
-            recentWishlists = list.take(3)
-        }
         container.api.getCycle().onSuccess { resp ->
             resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
         }
@@ -105,14 +112,9 @@ fun HomeScreen(
 
     LaunchedEffect(Unit) {
         container.realtime.events.collect { env ->
-            when (env.type) {
-                "wishlist_updated" -> {
-                    container.api.getWishlist().onSuccess { recentWishlists = it.take(3) }
-                }
-                "cycle_updated" -> {
-                    container.api.getCycle().onSuccess { resp ->
-                        resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
-                    }
+            if (env.type == "cycle_updated") {
+                container.api.getCycle().onSuccess { resp ->
+                    resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
                 }
             }
         }
@@ -369,11 +371,11 @@ fun HomeScreen(
             }
         }
 
-        // 3. Các Wishlist mới (Recent Wishlist Items)
+        // 3. Thông báo mới chưa xem & việc chưa hoàn thành
+        val noticeTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 24.dp,
-            onClick = { onNavigate("wishlist") }
+            cornerRadius = 24.dp
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -384,23 +386,64 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                        Text("Wishlist mới", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (pendingNotices.isNotEmpty()) Icons.Default.Notifications else Icons.Default.NotificationsNone,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = "Thông báo chưa xem",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = palette.textPrimary
+                        )
+                        if (pendingNotices.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .background(Color(0xFFEC4899), CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${pendingNotices.size}",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
                     }
-                    Text("Xem tất cả →", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                    if (pendingNotices.any { !it.isTask }) {
+                        Text(
+                            text = "Đã xem hết",
+                            fontSize = 12.sp,
+                            color = palette.accent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable {
+                                UnreadActivityStore.clearAllNonTasks(context)
+                            }
+                        )
+                    }
                 }
 
-                if (recentWishlists.isEmpty()) {
+                if (pendingNotices.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(68.dp)
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.28f), RoundedCornerShape(16.dp)),
+                            .height(64.dp)
+                            .background(
+                                Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.28f),
+                                RoundedCornerShape(16.dp)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Chưa có wishlist nào — chạm để thêm mong muốn mới",
+                            text = "Bạn đã xem và hoàn thành hết thông báo rồi ✨",
                             fontSize = 12.5.sp,
                             color = palette.textSecondary,
                             textAlign = TextAlign.Center,
@@ -408,66 +451,87 @@ fun HomeScreen(
                         )
                     }
                 } else {
-                    recentWishlists.forEach { item ->
-                        val imgUrl = remember(item.imageUrl) { container.api.mediaUrl(item.imageUrl) }
-                        val ownerLabel = if (item.ownerId == user.id) "Của mình" else partnerNick
+                    pendingNotices.take(6).forEach { notice: PendingNotice ->
+                        val (icon, tint) = when (notice.route) {
+                            "chat" -> Icons.Default.ChatBubble to Color(0xFFEC4899)
+                            "screen_note" -> Icons.Default.Brush to Color(0xFF2563EB)
+                            "mood" -> Icons.Default.Mood to Color(0xFFF59E0B)
+                            "cycle" -> Icons.Default.CalendarMonth to Color(0xFFF43F5E)
+                            "wishlist" -> Icons.Default.CardGiftcard to Color(0xFF8B5CF6)
+                            "pet" -> Icons.Default.Pets to Color(0xFF10B981)
+                            else -> Icons.Default.Notifications to palette.accent
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.26f), RoundedCornerShape(16.dp))
-                                .padding(8.dp),
+                                .background(
+                                    Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.34f),
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    if (!notice.isTask) {
+                                        UnreadActivityStore.dismiss(context, notice.id)
+                                    }
+                                    onNavigate(notice.route)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            if (imgUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = imgUrl,
-                                    contentDescription = item.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(tint.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = notice.title,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                    )
+                                    Text(
+                                        text = if (notice.isTask) "Chưa xong" else noticeTimeFmt.format(Date(notice.createdAt)),
+                                        fontSize = 10.sp,
+                                        color = if (notice.isTask) Color(0xFFEA580C) else palette.textSecondary,
+                                        fontWeight = if (notice.isTask) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                                Text(
+                                    text = notice.body,
+                                    fontSize = 11.5.sp,
+                                    color = palette.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            } else {
+                            }
+                            if (!notice.isTask) {
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(palette.accentSoft.copy(alpha = 0.55f)),
+                                        .size(26.dp)
+                                        .background(palette.accent.copy(alpha = 0.12f), CircleShape)
+                                        .clickable { UnreadActivityStore.dismiss(context, notice.id) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Default.FavoriteBorder,
-                                        contentDescription = null,
+                                        Icons.Default.Check,
+                                        contentDescription = "Đánh dấu đã xem",
                                         tint = palette.accent,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = item.note.ifBlank { ownerLabel },
-                                    fontSize = 11.5.sp,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                text = ownerLabel,
-                                fontSize = 10.5.sp,
-                                color = palette.accent,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(end = 4.dp)
-                            )
                         }
                     }
                 }

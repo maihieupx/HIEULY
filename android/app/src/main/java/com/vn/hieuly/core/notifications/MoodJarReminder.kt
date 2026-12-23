@@ -49,6 +49,7 @@ object MoodJarReminder {
         val currentSlot = MoodSlot.currentSlot(LocalTime.now().hour)
         if (dateIso == todayIso && slotKey.equals(currentSlot.apiKey, ignoreCase = true)) {
             HieulyNotificationManager.cancelMoodReminder(context)
+            UnreadActivityStore.dismiss(context, "mood_pending_${dateIso}_${slotKey.lowercase()}")
             scheduleNextSlotStart(context)
         }
     }
@@ -175,7 +176,8 @@ object MoodJarReminder {
         // Not updated yet -> notify ONLY this user and repeat in 15 minutes!
         val title = "Đến giờ cập nhật Hũ tâm trạng (${activeSlot.labelVi})!"
         val body = "Bạn chưa thả cảm xúc buổi ${activeSlot.labelVi.lowercase()} hôm nay. Chạm để cập nhật ngay nhé (nhắc lại sau 15 phút)."
-        HieulyNotificationManager.showMoodReminderNotification(context, title, body)
+        val stableId = "mood_pending_${todayIso}_${activeSlot.apiKey.lowercase()}"
+        HieulyNotificationManager.showMoodReminderNotification(context, title, body, stableId = stableId)
         scheduleNextAlarm(context, System.currentTimeMillis() + REPEAT_INTERVAL_MS)
     }
 }
