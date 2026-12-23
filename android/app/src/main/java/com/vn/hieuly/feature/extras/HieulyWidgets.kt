@@ -652,7 +652,7 @@ class MoodJarWidget : GlanceAppWidget() {
                 todayEntries
             }
 
-            // Keyframed physics bounce tuned right at ColorOS AppWidget's non-throttled limit (~9 fps)
+            // 18-frame damped bounce animation restored from v1.6.31
             val jarBitmap = WidgetStore.renderMoodJarBitmap(
                 entries = jarEntries,
                 hasBg = hasBg,
@@ -883,12 +883,12 @@ class BounceMoodJarAction : ActionCallback {
         WidgetStore.liveMoodJarShuffleSeed = newSeed
         val widget = MoodJarWidget()
         try {
-            // 4 keyframe updates spaced at 110ms (~9 fps — right at ColorOS's non-throttled RemoteViews ceiling)
-            for (frame in 1..4) {
+            // 18-frame damped bounce arc (restored from v1.6.31, zero disk-write churn via RAM cache)
+            for (frame in 1..17) {
                 if (activeBounceSeq.get() != mySeq) return
                 WidgetStore.liveMoodJarBounceFrame = frame
                 widget.update(context, glanceId)
-                kotlinx.coroutines.delay(110L)
+                kotlinx.coroutines.delay(35L)
             }
         } finally {
             // Always guarantee blobs settle back cleanly to the bottom of the jar!
