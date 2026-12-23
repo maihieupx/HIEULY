@@ -23,6 +23,7 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
@@ -34,10 +35,13 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.vn.hieuly.MainActivity
 import com.vn.hieuly.appContainer
+import com.vn.hieuly.core.cycle.CycleCalculator
+import com.vn.hieuly.core.cycle.CyclePhase
 import com.vn.hieuly.core.data.SessionStore
 import com.vn.hieuly.core.data.SettingsRepository
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 private fun computeInclusiveLoveDays(startIso: String): Long {
@@ -208,10 +212,18 @@ class LoveDaysWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = LoveDaysWidget()
 }
 
-// ---------- 2. Cycle Summary Widget ----------
+// ---------- 2. Cycle Summary Widget (4x2: Mini Calendar Left + Gender-Aware Summary Right) ----------
 class CycleSummaryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val (title, subtitle) = WidgetStore.getCycleSummary(context)
+        val session = SessionStore(context).current()
+        val user = session.user
+        val couple = session.couple
+        val profile = session.cycleProfile
+        val isFemale = user?.isFemale == true
+        val partnerName = if (couple != null && user != null) {
+            couple.partnerCoupleNickname(user.id).ifBlank { "Người yêu" }
+        } else "Người yêu"
+
         val app = SettingsRepository(context).appearance.first()
         val dimAlpha = WidgetStore.getBgDim(context)
         val bg = WidgetStore.loadLiquidGlassBgBitmap(
@@ -222,6 +234,65 @@ class CycleSummaryWidget : GlanceAppWidget() {
             dimAlpha = dimAlpha,
         )
         val hasBg = bg != null
+        val calBitmap = WidgetStore.renderCycleCalendarBitmap(
+            profile = profile,
+            yearMonth = YearMonth.now(),
+            hasBg = hasBg,
+        )
+
+        val pred = profile?.let { CycleCalculator.predict(it) }
+        val phaseShort = when (pred?.phase) {
+            CyclePhase.MENSTRUAL -> "Đèn đỏ"
+            CyclePhase.FOLLICULAR -> "Nang trứng"
+            CyclePhase.FERTILE -> "Dễ thụ thai"
+            CyclePhase.OVULATION -> "Rụng trứng"
+            CyclePhase.LUTEAL -> "Hoàng thể"
+            CyclePhase.PMS -> "Tiền kỳ (PMS)"
+            null -> ""
+        }
+
+        val tagText = if (isFemale) "🌸 Chu kỳ của bạn" else "💗 $partnerName"
+        val heroText: String
+        val subLine: String
+        val tipLine: String
+        if (pred == null) {
+            heroText = "Chưa thiết lập"
+            subLine = "Mở app để xem"
+            tipLine = if (isFemale) "Cập nhật ngày kỳ gần nhất" else "Chờ người ấy cập nhật"
+        } else if (isFemale) {
+            heroText = "Ngày ${pred.currentDayOfCycle}"
+            subLine = when {
+                pred.phase == CyclePhase.MENSTRUAL -> "Đang trong kỳ kinh"
+                pred.isLate -> "Trễ ${pred.lateDays} ngày • $phaseShort"
+                else -> "Còn ${pred.daysUntilNextPeriod} ngày tới kỳ"
+            }
+            tipLine = when (pred.phase) {
+                CyclePhase.MENSTRUAL -> "Giữ ấm & nghỉ ngơi"
+                CyclePhase.FOLLICULAR -> "Năng lượng cao, ngủ đủ"
+                CyclePhase.FERTILE -> "Dễ thụ thai • Theo dõi nhé"
+                CyclePhase.OVULATION -> "Hôm nay rụng trứng"
+                CyclePhase.PMS -> "Sắp đến kỳ • Thư giãn nhé"
+                CyclePhase.LUTEAL -> "Uống đủ nước, ngủ sớm"
+            }
+        } else {
+            heroText = when {
+                pred.phase == CyclePhase.MENSTRUAL -> "Đang đến kỳ"
+                pred.isLate -> "Trễ ${pred.lateDays} ngày"
+                else -> "Còn ${pred.daysUntilNextPeriod} ngày"
+            }
+            subLine = "Ngày ${pred.currentDayOfCycle} • $phaseShort"
+            tipLine = when (pred.phase) {
+                CyclePhase.MENSTRUAL -> "Pha trà ấm, túi chườm"
+                CyclePhase.FOLLICULAR -> "Rủ đi ăn ngon, hẹn hò"
+                CyclePhase.FERTILE -> "Nhẹ nhàng & tinh tế hơn"
+                CyclePhase.OVULATION -> "Quan tâm, khen người ấy"
+                CyclePhase.PMS -> "Đồ ngọt nhỏ & hỏi thăm"
+                CyclePhase.LUTEAL -> "Lắng nghe, nhắc ngủ sớm"
+            }
+        }
+
+        val phaseColor = Color(pred?.phase?.colorHex ?: 0xFFF43F5E)
+
         provideContent {
             Box(
                 modifier = GlanceModifier
@@ -229,7 +300,7 @@ class CycleSummaryWidget : GlanceAppWidget() {
                     .cornerRadius(24.dp)
                     .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFFCE7F3))
                     .clickable(actionStartActivity<MainActivity>()),
-                contentAlignment = Alignment.CenterStart
+                contentAlignment = Alignment.Center
             ) {
                 if (bg != null) {
                     Image(
@@ -239,37 +310,85 @@ class CycleSummaryWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.fillMaxSize()
                     )
                 }
-                Column(
-                    modifier = GlanceModifier.fillMaxSize().padding(14.dp),
+
+                Row(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "🌸 Chu kỳ yêu thương",
-                        style = TextStyle(
-                            color = ColorProvider(if (hasBg) Color(0xFFFBCFE8) else Color(0xFFBE185D)),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                    // Left: Mini Monthly Cycle Calendar
+                    Box(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            provider = ImageProvider(calBitmap),
+                            contentDescription = "Lịch chu kỳ tháng này",
+                            contentScale = ContentScale.Fit,
+                            modifier = GlanceModifier.fillMaxSize()
                         )
-                    )
-                    Spacer(GlanceModifier.height(4.dp))
-                    Text(
-                        text = title,
-                        maxLines = 1,
-                        style = TextStyle(
-                            color = ColorProvider(if (hasBg) Color.White else Color(0xFF4A044E)),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                    }
+
+                    Spacer(GlanceModifier.width(10.dp))
+
+                    // Right: Short, balanced, gender-aware summary
+                    Column(
+                        modifier = GlanceModifier
+                            .width(136.dp)
+                            .padding(end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.Start
+                    ) {
+                        Text(
+                            text = tagText,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(if (hasBg) Color(0xFFFBCFE8) else Color(0xFFBE185D)),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
-                    Spacer(GlanceModifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        maxLines = 2,
-                        style = TextStyle(
-                            color = ColorProvider(if (hasBg) Color(0xFFF3E8FF) else Color(0xFF831843)),
-                            fontSize = 11.5.sp
+                        Spacer(GlanceModifier.height(4.dp))
+                        Text(
+                            text = heroText,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(if (hasBg) Color.White else Color(0xFF4A044E)),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
+                        Spacer(GlanceModifier.height(4.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(8.dp)
+                                .background(phaseColor.copy(alpha = if (hasBg) 0.36f else 0.18f))
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = subLine,
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = ColorProvider(if (hasBg) Color.White else Color(0xFF4A044E)),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                        Spacer(GlanceModifier.height(6.dp))
+                        Text(
+                            text = tipLine,
+                            maxLines = 2,
+                            style = TextStyle(
+                                color = ColorProvider(if (hasBg) Color(0xFFF3E8FF) else Color(0xFF831843)),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        )
+                    }
                 }
             }
         }

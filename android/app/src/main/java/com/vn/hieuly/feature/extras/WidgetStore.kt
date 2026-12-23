@@ -12,6 +12,9 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.glance.appwidget.updateAll
+import com.vn.hieuly.core.cycle.CycleCalculator
+import com.vn.hieuly.core.cycle.CycleDayKind
+import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.feature.screennote.ScreenNoteWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,6 +22,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.YearMonth
 
 object WidgetStore {
     private const val PREFS = "hieuly_widget_prefs"
@@ -262,6 +267,142 @@ object WidgetStore {
             }
             out
         }.getOrNull()
+    }
+
+    /** Renders a crisp Monday-first monthly cycle calendar bitmap for CycleSummaryWidget. */
+    fun renderCycleCalendarBitmap(
+        profile: CycleProfile?,
+        yearMonth: YearMonth = YearMonth.now(),
+        hasBg: Boolean = true,
+        outW: Int = 360,
+        outH: Int = 300,
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val rect = RectF(2f, 2f, outW - 2f, outH - 2f)
+
+        // Subtle frosted card surface behind the calendar grid
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (hasBg) Color.argb(66, 255, 255, 255) else Color.argb(175, 255, 255, 255)
+        }
+        canvas.drawRoundRect(rect, 28f, 28f, bgPaint)
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = if (hasBg) Color.argb(120, 255, 255, 255) else Color.argb(90, 190, 120, 155)
+        }
+        canvas.drawRoundRect(rect, 28f, 28f, rimPaint)
+
+        val primaryText = if (hasBg) Color.WHITE else Color.rgb(43, 34, 66)
+        val subText = if (hasBg) Color.argb(215, 245, 238, 255) else Color.rgb(95, 78, 120)
+
+        // Month header
+        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryText
+            textSize = 23f
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("Tháng ${yearMonth.monthValue}, ${yearMonth.year}", outW / 2f, 34f, headerPaint)
+
+        // Weekday labels (Monday first: T2..CN)
+        val daysHeader = arrayOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+        val padX = 16f
+        val cellW = (outW - padX * 2f) / 7f
+        val wdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = subText
+            textSize = 16f
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        daysHeader.forEachIndexed { i, label ->
+            canvas.drawText(label, padX + cellW * i + cellW / 2f, 59f, wdPaint)
+        }
+
+        // Day grid
+        val today = LocalDate.now()
+        val firstDay = yearMonth.atDay(1)
+        val startOffset = firstDay.dayOfWeek.value - 1 // Monday=0 .. Sunday=6
+        val daysInMonth = yearMonth.lengthOfMonth()
+        val totalRows = ((startOffset + daysInMonth + 6) / 7).coerceAtLeast(5)
+        val gridTop = 68f
+        val gridBottom = outH - 36f
+        val cellH = (gridBottom - gridTop) / totalRows.toFloat()
+        val radius = minOf(cellW, cellH) * 0.43f
+
+        val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = if (hasBg) Color.WHITE else Color.rgb(31, 22, 53)
+        }
+        val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 17.5f
+            textAlign = Paint.Align.CENTER
+        }
+        val fm = numPaint.fontMetrics
+        val textCenterOffset = -(fm.ascent + fm.descent) / 2f
+
+        for (day in 1..daysInMonth) {
+            val slot = startOffset + day - 1
+            val col = slot % 7
+            val row = slot / 7
+            val cx = padX + cellW * col + cellW / 2f
+            val cy = gridTop + cellH * row + cellH / 2f
+            val date = yearMonth.atDay(day)
+            val kind = profile?.let { CycleCalculator.dayKind(date, it) } ?: CycleDayKind.NORMAL
+            val isToday = date == today
+
+            when (kind) {
+                CycleDayKind.ACTUAL_PERIOD, CycleDayKind.PREDICTED_PERIOD -> {
+                    circlePaint.color = Color.rgb(244, 63, 94)
+                    canvas.drawCircle(cx, cy, radius, circlePaint)
+                    numPaint.color = Color.WHITE
+                    numPaint.isFakeBoldText = true
+                }
+                CycleDayKind.OVULATION -> {
+                    circlePaint.color = Color.rgb(6, 182, 212)
+                    canvas.drawCircle(cx, cy, radius, circlePaint)
+                    numPaint.color = Color.WHITE
+                    numPaint.isFakeBoldText = true
+                }
+                CycleDayKind.FERTILE -> {
+                    circlePaint.color = if (hasBg) Color.argb(145, 16, 185, 129) else Color.argb(105, 16, 185, 129)
+                    canvas.drawCircle(cx, cy, radius, circlePaint)
+                    numPaint.color = if (hasBg) Color.WHITE else Color.rgb(18, 66, 49)
+                    numPaint.isFakeBoldText = true
+                }
+                CycleDayKind.NORMAL -> {
+                    numPaint.color = primaryText
+                    numPaint.isFakeBoldText = isToday
+                }
+            }
+
+            if (isToday) {
+                canvas.drawCircle(cx, cy, radius, ringPaint)
+            }
+            canvas.drawText(day.toString(), cx, cy + textCenterOffset, numPaint)
+        }
+
+        // Compact legend at the bottom
+        val legendY = outH - 14f
+        val dotR = 5.5f
+        val legPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = subText
+            textSize = 13.5f
+            textAlign = Paint.Align.LEFT
+        }
+        val items = listOf(
+            Triple(Color.rgb(244, 63, 94), "Kỳ kinh", 26f),
+            Triple(Color.rgb(16, 185, 129), "Dễ thụ thai", 116f),
+            Triple(Color.rgb(6, 182, 212), "Rụng trứng", 230f),
+        )
+        items.forEach { (col, text, x) ->
+            circlePaint.color = col
+            canvas.drawCircle(x, legendY - 4f, dotR, circlePaint)
+            canvas.drawText(text, x + 10f, legendY, legPaint)
+        }
+        return bmp
     }
 }
 
