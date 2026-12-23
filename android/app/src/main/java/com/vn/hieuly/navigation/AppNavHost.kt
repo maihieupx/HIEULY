@@ -124,11 +124,11 @@ fun AppNavHost(
 
     LaunchedEffect(session.token) {
         if (session.token.isNotBlank()) {
+            container.restoreSettingsFromCloud(session.token)
             container.api.getMe().onSuccess { resp ->
                 container.sessionStore.saveUser(resp.user)
                 container.sessionStore.saveCouple(resp.couple)
             }
-            container.restoreSettingsFromCloud()
         }
     }
 

@@ -494,9 +494,11 @@ class AppContainer(val context: Context) {
     }
 
     /** Restores this Google account's saved wallpaper, widget bg, and liquid glass settings (e.g. after reinstall). */
-    suspend fun restoreSettingsFromCloud() {
-        val token = cachedToken
-        if (token.isBlank() || settingsRestoredForToken == token) return
+    suspend fun restoreSettingsFromCloud(explicitToken: String = "") {
+        val token = explicitToken.ifBlank { cachedToken }
+        if (token.isBlank()) return
+        cachedToken = token
+        if (settingsRestoredForToken == token) return
         api.getMySettings().onSuccess { resp ->
             if (!resp.exists) {
                 // First time for this account: seed cloud from current local preferences
@@ -508,12 +510,13 @@ class AppContainer(val context: Context) {
             try {
                 val localApp = settings.appearance.first()
                 var restoredWallpaperPath: String? = null
-                if (resp.wallpaperKey.isNotBlank() && resp.wallpaperUrl.isNotBlank()) {
+                if (resp.wallpaperKey.isNotBlank()) {
                     val localFile = localApp.wallpaperPath.takeIf { it.isNotBlank() }?.let { File(it) }
                     val needsDownload = localFile == null || !localFile.exists() ||
                         settings.getCloudWallpaperKeySync() != resp.wallpaperKey
                     if (needsDownload) {
-                        val bytes = api.downloadBytes(api.mediaUrl(resp.wallpaperUrl)).getOrNull()
+                        val wpUrl = api.mediaUrl(resp.wallpaperKey)
+                        val bytes = api.downloadBytes(wpUrl).getOrNull()
                         if (bytes != null && bytes.isNotEmpty()) {
                             val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
                             if (bmp != null) {
@@ -522,20 +525,25 @@ class AppContainer(val context: Context) {
                             }
                         }
                     }
-                    settings.setCloudWallpaperKeySync(resp.wallpaperKey)
+                    if (restoredWallpaperPath != null || (localFile != null && localFile.exists())) {
+                        settings.setCloudWallpaperKeySync(resp.wallpaperKey)
+                    }
                 }
 
-                if (resp.widgetBgKey.isNotBlank() && resp.widgetBgUrl.isNotBlank()) {
+                if (resp.widgetBgKey.isNotBlank()) {
                     val bgFile = WidgetStore.bgFile(context)
                     val needsBgDownload = !bgFile.exists() ||
                         settings.getCloudWidgetBgKeySync() != resp.widgetBgKey
                     if (needsBgDownload) {
-                        val bytes = api.downloadBytes(api.mediaUrl(resp.widgetBgUrl)).getOrNull()
+                        val bgUrl = api.mediaUrl(resp.widgetBgKey)
+                        val bytes = api.downloadBytes(bgUrl).getOrNull()
                         if (bytes != null && bytes.isNotEmpty()) {
                             runCatching { bgFile.writeBytes(bytes) }
                         }
                     }
-                    settings.setCloudWidgetBgKeySync(resp.widgetBgKey)
+                    if (bgFile.exists()) {
+                        settings.setCloudWidgetBgKeySync(resp.widgetBgKey)
+                    }
                 }
 
                 resp.appearance.widgetBgDim?.let { WidgetStore.setBgDim(context, it) }

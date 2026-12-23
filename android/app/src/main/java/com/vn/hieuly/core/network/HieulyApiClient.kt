@@ -86,7 +86,11 @@ class HieulyApiClient(
 
     fun mediaUrl(key: String): String {
         if (key.isBlank()) return ""
-        return if (key.startsWith("http")) key else "${baseUrl()}/api/media/$key"
+        return when {
+            key.startsWith("http") -> key
+            key.startsWith("/") -> "${baseUrl()}$key"
+            else -> "${baseUrl()}/api/media/$key"
+        }
     }
 
     private fun friendlyNetworkMessage(e: Throwable): String = when (e) {
