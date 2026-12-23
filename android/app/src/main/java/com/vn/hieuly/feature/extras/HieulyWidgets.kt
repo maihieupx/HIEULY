@@ -873,7 +873,7 @@ class BounceMoodJarAction : ActionCallback {
                 this[KEY_MOOD_JAR_SHUFFLE] = newSeed
             }
         }
-        val frames = listOf(1, 2, 3, 4, 5, 6, 0)
+        val frames = (1..17).toList() + listOf(0)
         for (frame in frames) {
             updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                 prefs.toMutablePreferences().apply {
@@ -883,7 +883,7 @@ class BounceMoodJarAction : ActionCallback {
             }
             MoodJarWidget().update(context, glanceId)
             if (frame != 0) {
-                kotlinx.coroutines.delay(85L)
+                kotlinx.coroutines.delay(35L)
             }
         }
     }
