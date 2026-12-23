@@ -40,6 +40,8 @@ object WidgetStore {
     private const val KEY_CYCLE_SUB = "cycle_sub"
     private const val KEY_TODAY_MOODS = "today_moods_json"
     private const val KEY_TODAY_MOODS_DATE = "today_moods_date"
+    private const val KEY_MONTH_MOODS = "month_moods_json"
+    private const val KEY_MONTH_MOODS_KEY = "month_moods_key"
     private val jsonCodec = Json { ignoreUnknownKeys = true }
     private const val BG_FILE = "widget_bg_love_days.jpg"
     private const val AVATAR_ME_FILE = "widget_avatar_me.png"
@@ -184,9 +186,13 @@ object WidgetStore {
 
     fun saveTodayMoods(context: Context, dateIso: String, entries: List<MoodEntry>) {
         val clean = entries.filter { it.entryDate == dateIso }
+        val monthKey = dateIso.take(7)
+        val monthClean = entries.filter { it.entryDate.startsWith(monthKey) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_TODAY_MOODS_DATE, dateIso)
             .putString(KEY_TODAY_MOODS, jsonCodec.encodeToString(clean))
+            .putString(KEY_MONTH_MOODS_KEY, monthKey)
+            .putString(KEY_MONTH_MOODS, jsonCodec.encodeToString(monthClean))
             .apply()
     }
 
@@ -198,91 +204,162 @@ object WidgetStore {
         return runCatching { jsonCodec.decodeFromString<List<MoodEntry>>(raw) }.getOrDefault(emptyList())
     }
 
-    /** Renders a cute translucent glass jar containing today's mood blobs from both partners. */
-    fun renderMoodJarBitmap(
-        entries: List<MoodEntry>,
-        hasBg: Boolean,
-        outW: Int = 210,
-        outH: Int = 210,
-    ): Bitmap {
-        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val jarLeft = outW * 0.16f
-        val jarRight = outW * 0.84f
-        val jarTop = outH * 0.20f
-        val jarBottom = outH * 0.90f
-        val jarRect = RectF(jarLeft, jarTop, jarRight, jarBottom)
+    fun getMonthMoods(context: Context, monthKey: String = YearMonth.now().toString()): List<MoodEntry> {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getString(KEY_MONTH_MOODS_KEY, "") != monthKey) return emptyList()
+        val raw = p.getString(KEY_MONTH_MOODS, "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching { jsonCodec.decodeFromString<List<MoodEntry>>(raw) }.getOrDefault(emptyList())
+    }
 
-        // Jar body fill (frosted glass)
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (hasBg) Color.argb(68, 255, 255, 255) else Color.argb(175, 255, 255, 255)
-        }
-        canvas.drawRoundRect(jarRect, 34f, 34f, fillPaint)
-
-        // Draw mood blobs inside the jar (up to 6: 2 partners x 3 slots)
-        val blobPositions = listOf(
-            Pair(0.36f, 0.77f),
-            Pair(0.64f, 0.77f),
-            Pair(0.50f, 0.62f),
-            Pair(0.34f, 0.50f),
-            Pair(0.66f, 0.50f),
-            Pair(0.50f, 0.36f),
-        )
+    private fun drawMoodBlob(canvas: Canvas, cx: Float, cy: Float, r: Float, mood: MoodType) {
         val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(62, 50, 82)
             style = Paint.Style.STROKE
-            strokeWidth = 2.8f
+            strokeWidth = (r * 0.13f).coerceAtLeast(1.8f)
             strokeCap = Paint.Cap.ROUND
         }
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(62, 50, 82)
         }
-        val blobR = outW * 0.105f
-        entries.take(6).forEachIndexed { idx, entry ->
-            val (px, py) = blobPositions[idx]
-            val cx = outW * px
-            val cy = outH * py
-            val mood = MoodType.fromKey(entry.moodType)
-            blobPaint.color = when (mood) {
-                MoodType.KISS -> Color.rgb(249, 198, 212)
-                MoodType.GREAT -> Color.rgb(251, 200, 234)
-                MoodType.NORMAL -> Color.rgb(245, 222, 168)
-                MoodType.TIRED -> Color.rgb(145, 212, 250)
-                MoodType.ANGRY -> Color.rgb(248, 160, 174)
+        blobPaint.color = when (mood) {
+            MoodType.KISS -> Color.rgb(249, 198, 212)
+            MoodType.GREAT -> Color.rgb(251, 200, 234)
+            MoodType.NORMAL -> Color.rgb(245, 222, 168)
+            MoodType.TIRED -> Color.rgb(145, 212, 250)
+            MoodType.ANGRY -> Color.rgb(248, 160, 174)
+        }
+        canvas.drawCircle(cx, cy, r, blobPaint)
+        val eyeR = (r * 0.11f).coerceAtLeast(1.5f)
+        canvas.drawCircle(cx - r * 0.30f, cy - r * 0.14f, eyeR, dotPaint)
+        canvas.drawCircle(cx + r * 0.30f, cy - r * 0.14f, eyeR, dotPaint)
+        val mouthY = cy + r * 0.22f
+        when (mood) {
+            MoodType.GREAT, MoodType.KISS -> {
+                val mRect = RectF(cx - r * 0.28f, cy, cx + r * 0.28f, cy + r * 0.38f)
+                canvas.drawArc(mRect, 15f, 150f, false, facePaint)
             }
-            canvas.drawCircle(cx, cy, blobR, blobPaint)
-            // Simple cute face
-            canvas.drawCircle(cx - blobR * 0.32f, cy - blobR * 0.14f, 2.4f, dotPaint)
-            canvas.drawCircle(cx + blobR * 0.32f, cy - blobR * 0.14f, 2.4f, dotPaint)
-            val mouthY = cy + blobR * 0.22f
-            when (mood) {
-                MoodType.GREAT, MoodType.KISS -> {
-                    val mRect = RectF(cx - blobR * 0.28f, cy, cx + blobR * 0.28f, cy + blobR * 0.38f)
-                    canvas.drawArc(mRect, 15f, 150f, false, facePaint)
-                }
-                MoodType.NORMAL -> canvas.drawLine(cx - blobR * 0.24f, mouthY, cx + blobR * 0.24f, mouthY, facePaint)
-                MoodType.TIRED, MoodType.ANGRY -> {
-                    val mRect = RectF(cx - blobR * 0.26f, cy + blobR * 0.16f, cx + blobR * 0.26f, cy + blobR * 0.50f)
-                    canvas.drawArc(mRect, 200f, 140f, false, facePaint)
-                }
+            MoodType.NORMAL -> canvas.drawLine(cx - r * 0.24f, mouthY, cx + r * 0.24f, mouthY, facePaint)
+            MoodType.TIRED, MoodType.ANGRY -> {
+                val mRect = RectF(cx - r * 0.26f, cy + r * 0.16f, cx + r * 0.26f, cy + r * 0.50f)
+                canvas.drawArc(mRect, 200f, 140f, false, facePaint)
             }
         }
+    }
+
+    /** Renders the 3 Sáng/Trưa/Tối mood slot icons centered cleanly inside a compact bar. */
+    fun renderMoodSlotRowBitmap(
+        entries: List<MoodEntry>,
+        hasBg: Boolean,
+        outW: Int = 220,
+        outH: Int = 60,
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val r = outH * 0.34f
+        val gap = r * 2.55f
+        val startX = outW / 2f - gap
+        val cy = outH / 2f
+        val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (hasBg) Color.argb(115, 255, 255, 255) else Color.argb(140, 160, 145, 200)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.6f
+        }
+        com.vn.hieuly.core.model.MoodSlot.entries.forEachIndexed { idx, slot ->
+            val cx = startX + idx * gap
+            val entry = entries.firstOrNull { com.vn.hieuly.core.model.MoodSlot.fromKey(it.slot) == slot }
+            if (entry != null) {
+                drawMoodBlob(canvas, cx, cy, r, MoodType.fromKey(entry.moodType))
+            } else {
+                canvas.drawCircle(cx, cy, r * 0.85f, emptyPaint)
+            }
+        }
+        return bmp
+    }
+
+    /** Renders a bigger translucent glass jar containing mood blobs (supports bounce animation offsets!). */
+    fun renderMoodJarBitmap(
+        entries: List<MoodEntry>,
+        hasBg: Boolean,
+        isMonthMode: Boolean = false,
+        bounceSeed: Int = 0,
+        outW: Int = 240,
+        outH: Int = 220,
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val jarLeft = outW * 0.08f
+        val jarRight = outW * 0.92f
+        val jarTop = outH * 0.16f
+        val jarBottom = outH * 0.94f
+        val jarRect = RectF(jarLeft, jarTop, jarRight, jarBottom)
+
+        // Jar body fill (frosted glass)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (hasBg) Color.argb(72, 255, 255, 255) else Color.argb(185, 255, 255, 255)
+        }
+        canvas.drawRoundRect(jarRect, 36f, 36f, fillPaint)
+
+        // Clip blobs inside the jar body
+        canvas.save()
+        val clipPath = android.graphics.Path().apply { addRoundRect(jarRect, 34f, 34f, android.graphics.Path.Direction.CW) }
+        canvas.clipPath(clipPath)
+
+        val rng = java.util.Random((bounceSeed * 9973 + 42).toLong())
+        val isBouncing = bounceSeed > 0
+        if (!isMonthMode) {
+            val blobPositions = listOf(
+                Pair(0.32f, 0.78f),
+                Pair(0.68f, 0.78f),
+                Pair(0.50f, 0.61f),
+                Pair(0.30f, 0.48f),
+                Pair(0.70f, 0.48f),
+                Pair(0.50f, 0.34f),
+            )
+            val blobR = outW * 0.12f
+            entries.take(6).forEachIndexed { idx, entry ->
+                val (px, py) = blobPositions[idx]
+                val jitterX = if (isBouncing) (rng.nextFloat() - 0.5f) * outW * 0.16f else 0f
+                val jumpY = if (isBouncing) -outH * (0.06f + rng.nextFloat() * 0.18f) else 0f
+                val cx = (outW * px + jitterX).coerceIn(jarLeft + blobR + 6f, jarRight - blobR - 6f)
+                val cy = (outH * py + jumpY).coerceIn(jarTop + blobR + 6f, jarBottom - blobR - 6f)
+                drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType))
+            }
+        } else {
+            val blobR = (outW * 0.065f).coerceAtLeast(11f)
+            val usableW = (jarRight - jarLeft) - blobR * 2f - 12f
+            val stepX = blobR * 2.08f
+            val cols = (usableW / stepX).toInt().coerceAtLeast(4)
+            entries.take(42).forEachIndexed { idx, entry ->
+                val row = idx / cols
+                val col = idx % cols
+                val stagger = if (row % 2 == 1) blobR * 0.65f else 0f
+                val jitterX = if (isBouncing) (rng.nextFloat() - 0.5f) * blobR * 1.4f else 0f
+                val jumpY = if (isBouncing) -blobR * (0.6f + rng.nextFloat() * 1.8f) else 0f
+                val cx = (jarLeft + blobR + 8f + col * stepX + stagger + jitterX)
+                    .coerceIn(jarLeft + blobR + 4f, jarRight - blobR - 4f)
+                val cy = (jarBottom - blobR - 8f - row * blobR * 1.9f + jumpY)
+                    .coerceIn(jarTop + blobR + 4f, jarBottom - blobR - 4f)
+                drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType))
+            }
+        }
+        canvas.restore()
 
         // Jar specular rim & lid
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 3.2f
-            color = if (hasBg) Color.argb(190, 255, 255, 255) else Color.argb(180, 150, 130, 210)
+            strokeWidth = 3.5f
+            color = if (hasBg) Color.argb(200, 255, 255, 255) else Color.argb(185, 150, 130, 210)
         }
-        canvas.drawRoundRect(jarRect, 34f, 34f, rimPaint)
-        val lidRect = RectF(outW * 0.22f, outH * 0.11f, outW * 0.78f, outH * 0.21f)
+        canvas.drawRoundRect(jarRect, 36f, 36f, rimPaint)
+        val lidRect = RectF(outW * 0.18f, outH * 0.07f, outW * 0.82f, outH * 0.17f)
         val lidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(236, 152, 174)
         }
         canvas.drawRoundRect(lidRect, 12f, 12f, lidPaint)
         val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        canvas.drawCircle(outW * 0.50f, outH * 0.10f, 8f, knobPaint)
+        canvas.drawCircle(outW * 0.50f, outH * 0.06f, 9f, knobPaint)
         return bmp
     }
 

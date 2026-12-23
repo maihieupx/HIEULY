@@ -595,7 +595,10 @@ class PetStatusWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PetStatusWidget()
 }
 
-// ---------- 4. Shared Mood Jar Widget (4x2: Mini Jar Left + Today's Sáng/Trưa/Tối Both Partners Right) ----------
+private val KEY_MOOD_JAR_MODE = intPreferencesKey("mood_jar_mode") // 0 = Hôm nay, 1 = Tháng
+private val KEY_MOOD_JAR_BOUNCE = intPreferencesKey("mood_jar_bounce")
+
+// ---------- 4. Shared Mood Jar Widget (4x2: Bigger Interactive Jar Left + Hiếu/Ly 3-Icon Bars Right) ----------
 class MoodJarWidget : GlanceAppWidget() {
 
     override val stateDefinition = PreferencesGlanceStateDefinition
@@ -603,11 +606,20 @@ class MoodJarWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val session = SessionStore(context).current()
         val user = session.user
-        val couple = session.couple
         val myId = user?.id.orEmpty()
-        val partnerName = if (couple != null && user != null) {
-            couple.partnerCoupleNickname(myId).ifBlank { "Người yêu" }
-        } else "Người yêu"
+        val isMale = user?.isMale == true
+        val isFemale = user?.isFemale == true
+
+        val myLabel = when {
+            isMale -> "Hiếu"
+            isFemale -> "Ly"
+            else -> "Bạn"
+        }
+        val partnerLabel = when {
+            isMale -> "Ly"
+            isFemale -> "Hiếu"
+            else -> "Người yêu"
+        }
 
         val app = SettingsRepository(context).appearance.first()
         val dimAlpha = WidgetStore.getBgDim(context)
@@ -619,32 +631,41 @@ class MoodJarWidget : GlanceAppWidget() {
             dimAlpha = dimAlpha,
         )
         val hasBg = bg != null
+        val glassPillBg = if (hasBg) Color(0x46FFFFFF) else Color(0xB8FFFFFF)
+        val glassActiveBg = if (hasBg) Color(0x78FFFFFF) else Color(0xFFFFFFFF)
+        val primaryText = if (hasBg) Color.White else Color(0xFF2B2242)
+        val subtleText = if (hasBg) Color(0xFFE9D5FF) else Color(0xFF6D28D9)
 
         provideContent {
+            val prefs = currentState<Preferences>()
+            val isMonthMode = (prefs[KEY_MOOD_JAR_MODE] ?: 0) == 1
+            val bounceSeed = prefs[KEY_MOOD_JAR_BOUNCE] ?: 0
+
             val todayIso = LocalDate.now().toString()
+            val monthKey = YearMonth.now().toString()
             val todayEntries = WidgetStore.getTodayMoods(context, todayIso)
-            val jarBitmap = WidgetStore.renderMoodJarBitmap(todayEntries, hasBg)
+            val jarEntries = if (isMonthMode) {
+                WidgetStore.getMonthMoods(context, monthKey)
+            } else {
+                todayEntries
+            }
+
+            val jarBitmap = WidgetStore.renderMoodJarBitmap(
+                entries = jarEntries,
+                hasBg = hasBg,
+                isMonthMode = isMonthMode,
+                bounceSeed = bounceSeed,
+            )
             val myEntries = todayEntries.filter { it.userId == myId }
             val partnerEntries = todayEntries.filter { it.userId != myId }
-            val totalCount = todayEntries.size.coerceAtMost(6)
-
-            fun emojiFor(entries: List<com.vn.hieuly.core.model.MoodEntry>, slot: MoodSlot): String {
-                val e = entries.firstOrNull { MoodSlot.fromKey(it.slot) == slot } ?: return "○"
-                return when (MoodType.fromKey(e.moodType)) {
-                    MoodType.KISS -> "😘"
-                    MoodType.GREAT -> "😊"
-                    MoodType.NORMAL -> "🙂"
-                    MoodType.TIRED -> "😔"
-                    MoodType.ANGRY -> "😠"
-                }
-            }
+            val myBarBmp = WidgetStore.renderMoodSlotRowBitmap(myEntries, hasBg)
+            val partnerBarBmp = WidgetStore.renderMoodSlotRowBitmap(partnerEntries, hasBg)
 
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .cornerRadius(24.dp)
-                    .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFF3EEFF))
-                    .clickable(actionStartActivity<MainActivity>()),
+                    .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFF3EEFF)),
                 contentAlignment = Alignment.Center
             ) {
                 if (bg != null) {
@@ -659,104 +680,194 @@ class MoodJarWidget : GlanceAppWidget() {
                 Row(
                     modifier = GlanceModifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left: Mini Glass Mood Jar
-                    Image(
-                        provider = ImageProvider(jarBitmap),
-                        contentDescription = "Hũ tâm trạng hôm nay",
-                        contentScale = ContentScale.Fit,
-                        modifier = GlanceModifier
-                            .size(96.dp)
-                    )
-
-                    Spacer(GlanceModifier.width(10.dp))
-
-                    // Right: Both partners' Sáng / Trưa / Tối slots
+                    // Left: Today/Month Liquid Glass toggle + Bigger Bouncing Jar
                     Column(
                         modifier = GlanceModifier
-                            .defaultWeight()
+                            .width(126.dp)
                             .fillMaxHeight(),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
                             modifier = GlanceModifier
-                                .fillMaxWidth(),
+                                .fillMaxWidth()
+                                .cornerRadius(10.dp)
+                                .background(glassPillBg)
+                                .padding(2.dp)
+                                .clickable(actionRunCallback<ToggleMoodJarModeAction>()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .cornerRadius(8.dp)
+                                    .background(if (!isMonthMode) glassActiveBg else Color.Transparent)
+                                    .padding(vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Hôm nay",
+                                    maxLines = 1,
+                                    style = TextStyle(
+                                        color = ColorProvider(if (!isMonthMode) (if (hasBg) Color(0xFF3B2475) else Color(0xFF4C1D95)) else primaryText),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                            Box(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .cornerRadius(8.dp)
+                                    .background(if (isMonthMode) glassActiveBg else Color.Transparent)
+                                    .padding(vertical = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Tháng",
+                                    maxLines = 1,
+                                    style = TextStyle(
+                                        color = ColorProvider(if (isMonthMode) (if (hasBg) Color(0xFF3B2475) else Color(0xFF4C1D95)) else primaryText),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                        Spacer(GlanceModifier.height(2.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .fillMaxWidth()
+                                .clickable(actionRunCallback<BounceMoodJarAction>()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                provider = ImageProvider(jarBitmap),
+                                contentDescription = "Chạm để nảy cảm xúc trong hũ",
+                                contentScale = ContentScale.Fit,
+                                modifier = GlanceModifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    Spacer(GlanceModifier.width(10.dp))
+
+                    // Right: Centered "Hũ tâm trạng" + 2 balanced Hiếu/Ly rows with centered 3 mood icons
+                    Column(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .fillMaxHeight()
+                            .clickable(actionStartActivity<MainActivity>()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Hũ tâm trạng",
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(primaryText),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                        )
+                        Spacer(GlanceModifier.height(10.dp))
+
+                        // Row 1: Current user (Hiếu for male, Ly for female)
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .cornerRadius(12.dp)
+                                .background(glassPillBg)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "🫙 Hũ tâm trạng",
+                                text = myLabel,
                                 maxLines = 1,
-                                modifier = GlanceModifier.defaultWeight(),
+                                modifier = GlanceModifier.width(46.dp),
                                 style = TextStyle(
-                                    color = ColorProvider(if (hasBg) Color.White else Color(0xFF4C1D95)),
+                                    color = ColorProvider(primaryText),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
-                            Text(
-                                text = "$totalCount/6",
-                                style = TextStyle(
-                                    color = ColorProvider(if (hasBg) Color(0xFFE9D5FF) else Color(0xFF6D28D9)),
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
+                            Box(
+                                modifier = GlanceModifier.defaultWeight(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    provider = ImageProvider(myBarBmp),
+                                    contentDescription = "Tâm trạng của $myLabel",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = GlanceModifier.height(28.dp).fillMaxWidth()
                                 )
-                            )
+                            }
                         }
-                        Spacer(GlanceModifier.height(6.dp))
-                        // My row
-                        Box(
+
+                        Spacer(GlanceModifier.height(8.dp))
+
+                        // Row 2: Partner (Ly for male, Hiếu for female)
+                        Row(
                             modifier = GlanceModifier
                                 .fillMaxWidth()
-                                .cornerRadius(10.dp)
-                                .background(if (hasBg) Color(0x46FFFFFF) else Color(0xB8FFFFFF))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .cornerRadius(12.dp)
+                                .background(glassPillBg)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Bạn:   ${emojiFor(myEntries, MoodSlot.MORNING)}  ${emojiFor(myEntries, MoodSlot.NOON)}  ${emojiFor(myEntries, MoodSlot.EVENING)}",
+                                text = partnerLabel,
                                 maxLines = 1,
+                                modifier = GlanceModifier.width(46.dp),
                                 style = TextStyle(
-                                    color = ColorProvider(if (hasBg) Color.White else Color(0xFF2B2242)),
-                                    fontSize = 11.5.sp,
+                                    color = ColorProvider(subtleText),
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
-                        }
-                        Spacer(GlanceModifier.height(5.dp))
-                        // Partner row
-                        Box(
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .cornerRadius(10.dp)
-                                .background(if (hasBg) Color(0x46FFFFFF) else Color(0xB8FFFFFF))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            val shortPartner = partnerName.take(8)
-                            Text(
-                                text = "$shortPartner:   ${emojiFor(partnerEntries, MoodSlot.MORNING)}  ${emojiFor(partnerEntries, MoodSlot.NOON)}  ${emojiFor(partnerEntries, MoodSlot.EVENING)}",
-                                maxLines = 1,
-                                style = TextStyle(
-                                    color = ColorProvider(if (hasBg) Color.White else Color(0xFF2B2242)),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold
+                            Box(
+                                modifier = GlanceModifier.defaultWeight(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    provider = ImageProvider(partnerBarBmp),
+                                    contentDescription = "Tâm trạng của $partnerLabel",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = GlanceModifier.height(28.dp).fillMaxWidth()
                                 )
-                            )
+                            }
                         }
-                        Spacer(GlanceModifier.height(4.dp))
-                        Text(
-                            text = "Sáng • Trưa • Tối (hôm nay)",
-                            maxLines = 1,
-                            style = TextStyle(
-                                color = ColorProvider(if (hasBg) Color(0xFFE9D5FF) else Color(0xFF6B5F8A)),
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        )
                     }
                 }
             }
         }
+    }
+}
+
+class ToggleMoodJarModeAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            val cur = prefs[KEY_MOOD_JAR_MODE] ?: 0
+            prefs.toMutablePreferences().apply {
+                this[KEY_MOOD_JAR_MODE] = if (cur == 0) 1 else 0
+            }
+        }
+        MoodJarWidget().update(context, glanceId)
+    }
+}
+
+class BounceMoodJarAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[KEY_MOOD_JAR_BOUNCE] = (prefs[KEY_MOOD_JAR_BOUNCE] ?: 0) + 1
+            }
+        }
+        MoodJarWidget().update(context, glanceId)
     }
 }
 
