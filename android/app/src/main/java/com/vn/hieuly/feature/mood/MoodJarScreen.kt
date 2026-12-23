@@ -1112,46 +1112,63 @@ fun MoodJarScreen(
                                     color = palette.textPrimary
                                 )
                                 MoodSlot.entries.forEach { slot ->
-                                    val entry = dayList.firstOrNull { MoodSlot.fromKey(it.slot) == slot }
-                                    val mood = entry?.let { MoodType.fromKey(it.moodType) }
-                                    val timeStr = if (entry != null && entry.createdAt > 0L) timeFmt.format(Date(entry.createdAt)) else ""
+                                    val myEntry = dayList.firstOrNull { it.userId == user.id && MoodSlot.fromKey(it.slot) == slot }
+                                    val partnerEntry = dayList.firstOrNull { it.userId != user.id && MoodSlot.fromKey(it.slot) == slot }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(
-                                                if (mood != null) moodColor(mood).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.42f),
-                                                RoundedCornerShape(10.dp)
-                                            )
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            .background(Color.White.copy(alpha = 0.36f), RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = if (mood != null) "${slot.labelVi}: ${mood.labelVi}" else "${slot.labelVi}: Chưa thả",
-                                                fontSize = 12.sp,
-                                                color = Color(0xFF2B2242),
-                                                fontWeight = if (mood != null) FontWeight.SemiBold else FontWeight.Normal,
-                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                            )
-                                            if (timeStr.isNotBlank()) {
-                                                Text(
-                                                    text = timeStr,
-                                                    fontSize = 11.sp,
-                                                    color = Color(0xFF4B3F6B),
-                                                    fontWeight = FontWeight.Medium
-                                                )
+                                        Text(
+                                            text = slot.labelVi,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.textPrimary
+                                        )
+                                        listOf("Bạn" to myEntry, partnerNick to partnerEntry).forEach { (who, entry) ->
+                                            val mood = entry?.let { MoodType.fromKey(it.moodType) }
+                                            val timeStr = if (entry != null && entry.createdAt > 0L) timeFmt.format(Date(entry.createdAt)) else ""
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(
+                                                        if (mood != null) moodColor(mood).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.45f),
+                                                        RoundedCornerShape(8.dp)
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = if (mood != null) "$who: ${mood.labelVi}" else "$who: Chưa thả",
+                                                        fontSize = 11.5.sp,
+                                                        color = Color(0xFF2B2242),
+                                                        fontWeight = if (mood != null) FontWeight.SemiBold else FontWeight.Normal,
+                                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                                    )
+                                                    if (timeStr.isNotBlank()) {
+                                                        Text(
+                                                            text = timeStr,
+                                                            fontSize = 10.5.sp,
+                                                            color = Color(0xFF4B3F6B),
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    }
+                                                }
+                                                if (!entry?.note.isNullOrBlank()) {
+                                                    Text(
+                                                        text = entry!!.note,
+                                                        fontSize = 10.5.sp,
+                                                        color = Color(0xFF3E3550)
+                                                    )
+                                                }
                                             }
-                                        }
-                                        if (!entry?.note.isNullOrBlank()) {
-                                            Text(
-                                                text = entry!!.note,
-                                                fontSize = 11.sp,
-                                                color = Color(0xFF3E3550)
-                                            )
                                         }
                                     }
                                 }
