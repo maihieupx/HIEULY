@@ -24,19 +24,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,21 +101,17 @@ fun CoupleHubScreen(
         prefs.edit().putString("layout_mode", next.key).apply()
     }
 
-    // 12 balanced items (6 symmetrical 2-column rows in GRID mode)
+    // 8 balanced items (4 symmetrical 2-column rows in GRID mode)
     val tiles = remember {
         listOf(
             HubTile("wishlist", "Wishlist", "Món đồ mong muốn của hai bạn", Icons.Rounded.CardGiftcard, Color(0xFFF43F5E)),
             HubTile("screen_note", "Vẽ lên màn hình", "Lời nhắc nét vẽ realtime", Icons.Rounded.Brush, Color(0xFF2563EB)),
             HubTile("chat", "Box Chat", "Nhắn tin & gửi sticker vẽ", Icons.Rounded.ChatBubble, Color(0xFFEC4899)),
             HubTile("daily_question", "Câu hỏi mỗi ngày", "Cùng trả lời để mở khóa", Icons.Rounded.MarkEmailRead, Color(0xFFDB2777)),
-            HubTile("locket", "Locket ảnh nhanh", "Gửi ảnh lên màn hình chính", Icons.Rounded.CameraAlt, Color(0xFFF59E0B)),
             HubTile("memories", "Album kỷ niệm", "Dòng thời gian của 2 đứa", Icons.Rounded.PhotoLibrary, Color(0xFF8B5CF6)),
             HubTile("events", "Lịch hẹn & Đếm ngược", "Kỷ niệm, sinh nhật, chuyến đi", Icons.Rounded.Event, Color(0xFF06B6D4)),
             HubTile("wheel", "Vòng quay quyết định", "Ăn gì, đi đâu, thử thách", Icons.Rounded.Casino, Color(0xFF10B981)),
-            HubTile("coupons", "Phiếu yêu thương", "Tặng & đổi đặc quyền ngọt ngào", Icons.Rounded.ConfirmationNumber, Color(0xFF7C3AED)),
             HubTile("wellness", "Sức khỏe & Dùng máy", "Thời gian màn hình, bước, ngủ", Icons.Rounded.Favorite, Color(0xFF059669)),
-            HubTile("widgets", "Widget màn hình chính", "Ngày yêu, avata & nền tùy chỉnh", Icons.Rounded.Widgets, Color(0xFFE11D48)),
-            HubTile("settings", "Cài đặt", "Hình nền, kính lỏng & hồ sơ", Icons.Rounded.Settings, Color(0xFF64748B)),
         )
     }
 
