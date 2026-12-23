@@ -35,6 +35,8 @@ import androidx.glance.unit.ColorProvider
 import com.vn.hieuly.MainActivity
 import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.data.SessionStore
+import com.vn.hieuly.core.data.SettingsRepository
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -70,8 +72,15 @@ class LoveDaysWidget : GlanceAppWidget() {
             }
         }
 
-        val bg = WidgetStore.loadBgBitmap(context)
+        val app = SettingsRepository(context).appearance.first()
         val dimAlpha = WidgetStore.getBgDim(context)
+        val bg = WidgetStore.loadLiquidGlassBgBitmap(
+            context = context,
+            glassEnabled = app.glassEnabled,
+            glassBlurDp = app.glassBlurDp,
+            glassOpacity = app.glassOpacity,
+            dimAlpha = dimAlpha,
+        )
         val myAvatar = WidgetStore.loadCircularAvatar(WidgetStore.avatarMeFile(context))
         val partnerAvatar = WidgetStore.loadCircularAvatar(WidgetStore.avatarPartnerFile(context))
 
@@ -81,7 +90,6 @@ class LoveDaysWidget : GlanceAppWidget() {
                 myName = myName,
                 partnerName = partnerName,
                 bgBitmap = bg,
-                dimAlpha = dimAlpha,
                 myAvatar = myAvatar,
                 partnerAvatar = partnerAvatar,
             )
@@ -95,7 +103,6 @@ private fun LoveDaysWidgetContent(
     myName: String,
     partnerName: String,
     bgBitmap: Bitmap?,
-    dimAlpha: Float,
     myAvatar: Bitmap?,
     partnerAvatar: Bitmap?,
 ) {
@@ -110,12 +117,10 @@ private fun LoveDaysWidgetContent(
         if (bgBitmap != null) {
             Image(
                 provider = ImageProvider(bgBitmap),
-                contentDescription = "Nền widget ngày yêu",
+                contentDescription = "Nền kính lỏng widget ngày yêu",
                 contentScale = ContentScale.Crop,
                 modifier = GlanceModifier.fillMaxSize()
             )
-            val scrim = Color(0xFF000000).copy(alpha = dimAlpha.coerceIn(0f, 0.7f))
-            Box(modifier = GlanceModifier.fillMaxSize().background(scrim)) {}
         }
 
         // Balanced wide 2-column layout filling the 4x2 widget evenly!
@@ -207,8 +212,15 @@ class LoveDaysWidgetReceiver : GlanceAppWidgetReceiver() {
 class CycleSummaryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val (title, subtitle) = WidgetStore.getCycleSummary(context)
-        val bg = WidgetStore.loadBgBitmap(context)
+        val app = SettingsRepository(context).appearance.first()
         val dimAlpha = WidgetStore.getBgDim(context)
+        val bg = WidgetStore.loadLiquidGlassBgBitmap(
+            context = context,
+            glassEnabled = app.glassEnabled,
+            glassBlurDp = app.glassBlurDp,
+            glassOpacity = app.glassOpacity,
+            dimAlpha = dimAlpha,
+        )
         val hasBg = bg != null
         provideContent {
             Box(
@@ -222,15 +234,10 @@ class CycleSummaryWidget : GlanceAppWidget() {
                 if (bg != null) {
                     Image(
                         provider = ImageProvider(bg),
-                        contentDescription = "Nền widget chu kỳ",
+                        contentDescription = "Nền kính lỏng widget chu kỳ",
                         contentScale = ContentScale.Crop,
                         modifier = GlanceModifier.fillMaxSize()
                     )
-                    Box(
-                        modifier = GlanceModifier
-                            .fillMaxSize()
-                            .background(Color(0xFF000000).copy(alpha = dimAlpha.coerceIn(0f, 0.7f)))
-                    ) {}
                 }
                 Column(
                     modifier = GlanceModifier.fillMaxSize().padding(14.dp),
@@ -277,8 +284,15 @@ class CycleSummaryWidgetReceiver : GlanceAppWidgetReceiver() {
 class PetStatusWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val (name, age, stage, streak) = WidgetStore.getPetSummary(context)
-        val bg = WidgetStore.loadBgBitmap(context)
+        val app = SettingsRepository(context).appearance.first()
         val dimAlpha = WidgetStore.getBgDim(context)
+        val bg = WidgetStore.loadLiquidGlassBgBitmap(
+            context = context,
+            glassEnabled = app.glassEnabled,
+            glassBlurDp = app.glassBlurDp,
+            glassOpacity = app.glassOpacity,
+            dimAlpha = dimAlpha,
+        )
         val hasBg = bg != null
         provideContent {
             Box(
@@ -292,15 +306,10 @@ class PetStatusWidget : GlanceAppWidget() {
                 if (bg != null) {
                     Image(
                         provider = ImageProvider(bg),
-                        contentDescription = "Nền widget thú cưng",
+                        contentDescription = "Nền kính lỏng widget thú cưng",
                         contentScale = ContentScale.Crop,
                         modifier = GlanceModifier.fillMaxSize()
                     )
-                    Box(
-                        modifier = GlanceModifier
-                            .fillMaxSize()
-                            .background(Color(0xFF000000).copy(alpha = dimAlpha.coerceIn(0f, 0.7f)))
-                    ) {}
                 }
                 Column(
                     modifier = GlanceModifier.padding(14.dp),

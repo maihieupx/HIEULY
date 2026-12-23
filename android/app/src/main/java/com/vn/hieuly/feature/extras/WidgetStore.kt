@@ -5,9 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
+import android.graphics.Shader
 import androidx.glance.appwidget.updateAll
 import com.vn.hieuly.feature.screennote.ScreenNoteWidget
 import kotlinx.coroutines.Dispatchers
@@ -172,6 +175,114 @@ object WidgetStore {
         runCatching { CycleSummaryWidget().updateAll(context) }
         runCatching { PetStatusWidget().updateAll(context) }
         runCatching { ScreenNoteWidget().updateAll(context) }
+    }
+
+    /**
+     * Renders a Liquid Glass frosted + blurred + specular-bordered widget background bitmap
+     * directly from the user's custom widget wallpaper and live AppearanceSettings.
+     */
+    fun loadLiquidGlassBgBitmap(
+        context: Context,
+        glassEnabled: Boolean,
+        glassBlurDp: Float,
+        glassOpacity: Float,
+        dimAlpha: Float,
+        outW: Int = 640,
+        outH: Int = 360,
+        cornerRadiusPx: Float = 44f,
+    ): Bitmap? {
+        val raw = loadBgBitmap(context) ?: return null
+        return runCatching {
+            val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+
+            // Center-crop raw image to target aspect ratio
+            val srcRatio = raw.width.toFloat() / raw.height.toFloat().coerceAtLeast(1f)
+            val dstRatio = outW.toFloat() / outH.toFloat()
+            val cropRect = if (srcRatio > dstRatio) {
+                val cw = (raw.height * dstRatio).toInt().coerceIn(1, raw.width)
+                val x = (raw.width - cw) / 2
+                android.graphics.Rect(x, 0, x + cw, raw.height)
+            } else {
+                val ch = (raw.width / dstRatio).toInt().coerceIn(1, raw.height)
+                val y = (raw.height - ch) / 2
+                android.graphics.Rect(0, y, raw.width, y + ch)
+            }
+
+            // Fast optical frosted blur via downscale + upscale when Liquid Glass is enabled
+            val effectiveBlur = if (glassEnabled) glassBlurDp.coerceIn(0f, 16f) else 0f
+            val baseScaled = if (effectiveBlur > 0.5f) {
+                val factor = (1f + effectiveBlur * 0.75f).coerceIn(1.5f, 10f)
+                val tinyW = (outW / factor).toInt().coerceAtLeast(24)
+                val tinyH = (outH / factor).toInt().coerceAtLeast(16)
+                val cropped = Bitmap.createBitmap(raw, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
+                val tiny = Bitmap.createScaledBitmap(cropped, tinyW, tinyH, true)
+                val blurred = Bitmap.createScaledBitmap(tiny, outW, outH, true)
+                if (cropped !== raw) cropped.recycle()
+                tiny.recycle()
+                blurred
+            } else {
+                val cropped = Bitmap.createBitmap(raw, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
+                val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
+                if (cropped !== raw) cropped.recycle()
+                scaled
+            }
+
+            val dstRect = RectF(0f, 0f, outW.toFloat(), outH.toFloat())
+            val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            canvas.drawRoundRect(dstRect, cornerRadiusPx, cornerRadiusPx, clipPaint)
+            clipPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(baseScaled, 0f, 0f, clipPaint)
+            clipPaint.xfermode = null
+            baseScaled.recycle()
+
+            // Dark scrim for text readability
+            val scrimAlpha = (dimAlpha.coerceIn(0f, 0.70f) * 255f).toInt()
+            if (scrimAlpha > 0) {
+                val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(scrimAlpha, 12, 8, 24)
+                }
+                canvas.drawRoundRect(dstRect, cornerRadiusPx, cornerRadiusPx, scrimPaint)
+            }
+
+            if (glassEnabled) {
+                // Frosted tint matching user's Liquid Glass opacity slider
+                val frostAlpha = (glassOpacity.coerceIn(0f, 0.45f) * 0.55f * 255f).toInt().coerceIn(14, 72)
+                val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f, 0f, outW.toFloat(), outH.toFloat(),
+                        intArrayOf(
+                            Color.argb((frostAlpha + 30).coerceAtMost(115), 255, 255, 255),
+                            Color.argb(frostAlpha / 2, 232, 224, 255),
+                            Color.argb(frostAlpha / 3, 255, 235, 248),
+                            Color.argb((frostAlpha + 12).coerceAtMost(90), 255, 255, 255),
+                        ),
+                        floatArrayOf(0f, 0.35f, 0.70f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRoundRect(dstRect, cornerRadiusPx, cornerRadiusPx, sheenPaint)
+
+                // Crisp specular glass rim border
+                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3.2f
+                    shader = LinearGradient(
+                        0f, 0f, outW.toFloat(), outH.toFloat(),
+                        intArrayOf(
+                            Color.argb(215, 255, 255, 255),
+                            Color.argb(95, 225, 215, 255),
+                            Color.argb(175, 255, 255, 255),
+                        ),
+                        floatArrayOf(0f, 0.5f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                val inset = RectF(1.6f, 1.6f, outW - 1.6f, outH - 1.6f)
+                canvas.drawRoundRect(inset, cornerRadiusPx - 1.6f, cornerRadiusPx - 1.6f, borderPaint)
+            }
+            out
+        }.getOrNull()
     }
 }
 

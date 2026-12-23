@@ -458,6 +458,7 @@ class AppContainer(val context: Context) {
         cloudPushJob?.cancel()
         cloudPushJob = appScope.launch {
             delay(1200)
+            runCatching { WidgetStore.refreshAllWidgets(context) }
             if (cachedToken.isBlank() || applyingCloudSettings) return@launch
             api.saveMySettings(appearance = toCloudDto(app))
         }

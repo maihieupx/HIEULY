@@ -40,7 +40,9 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.vn.hieuly.MainActivity
 import com.vn.hieuly.core.data.SessionStore
+import com.vn.hieuly.core.data.SettingsRepository
 import com.vn.hieuly.feature.extras.WidgetStore
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -79,8 +81,15 @@ class ScreenNoteWidget : GlanceAppWidget() {
 
         val totalCount = if (cachedNotes.isNotEmpty()) cachedNotes.size else if (bitmap != null) 1 else 0
         val displayIdx = if (cachedNotes.isNotEmpty()) activeIdx else 0
-        val bgBitmap = WidgetStore.loadBgBitmap(context)
+        val app = SettingsRepository(context).appearance.first()
         val dimAlpha = WidgetStore.getBgDim(context)
+        val bgBitmap = WidgetStore.loadLiquidGlassBgBitmap(
+            context = context,
+            glassEnabled = app.glassEnabled,
+            glassBlurDp = app.glassBlurDp,
+            glassOpacity = app.glassOpacity,
+            dimAlpha = dimAlpha,
+        )
 
         provideContent {
             ScreenNoteWidgetContent(
@@ -90,7 +99,6 @@ class ScreenNoteWidget : GlanceAppWidget() {
                 timeText = timeText,
                 bitmap = bitmap,
                 bgBitmap = bgBitmap,
-                dimAlpha = dimAlpha,
                 currentIndex = displayIdx,
                 totalCount = totalCount,
             )
@@ -106,7 +114,6 @@ private fun ScreenNoteWidgetContent(
     timeText: String,
     bitmap: Bitmap?,
     bgBitmap: Bitmap?,
-    dimAlpha: Float,
     currentIndex: Int,
     totalCount: Int,
 ) {
@@ -120,31 +127,26 @@ private fun ScreenNoteWidgetContent(
         if (bgBitmap != null) {
             Image(
                 provider = ImageProvider(bgBitmap),
-                contentDescription = "Nền widget lời nhắc",
+                contentDescription = "Nền kính lỏng widget lời nhắc",
                 contentScale = ContentScale.Crop,
                 modifier = GlanceModifier.fillMaxSize()
             )
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .background(Color(0xFF000000).copy(alpha = dimAlpha.coerceIn(0f, 0.7f)))
-            ) {}
         }
 
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+                .padding(horizontal = 9.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
         if (bitmap != null) {
-            // Dedicated drawing area ABOVE the info bar so strokes are NEVER covered!
+            // Pure white rounded card (all 4 corners rounded) strictly ABOVE the footer bar!
             Box(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .defaultWeight()
-                    .cornerRadius(16.dp)
-                    .background(Color(0xFFFFFFFF))
+                    .cornerRadius(18.dp)
+                    .background(Color.White)
                     .clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.Center
             ) {
@@ -158,14 +160,14 @@ private fun ScreenNoteWidgetContent(
                 )
             }
 
-            Spacer(modifier = GlanceModifier.height(5.dp))
+            Spacer(modifier = GlanceModifier.height(6.dp))
 
-            // Compact footer bar strictly below the drawing with prev/next navigation
+            // Frosted liquid glass footer pill strictly below the white drawing card
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .cornerRadius(12.dp)
-                    .background(Color(0xFFE7DFFF))
+                    .cornerRadius(14.dp)
+                    .background(Color(0xDCFFFFFF))
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

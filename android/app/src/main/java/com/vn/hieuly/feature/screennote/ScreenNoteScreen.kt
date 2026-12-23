@@ -101,8 +101,8 @@ fun ScreenNoteScreen(
     var activePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var activeColor by remember { mutableStateOf(Color(0xFF7B6CCB)) }
     var brushSize by remember { mutableFloatStateOf(12f) }
-    var bgColor by remember { mutableStateOf(Color(0xFFF5F0FF)) }
-    var bgStyle by remember { mutableStateOf("lavender") }
+    var bgColor by remember { mutableStateOf(Color.White) }
+    var bgStyle by remember { mutableStateOf("white") }
     var caption by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
@@ -133,6 +133,7 @@ fun ScreenNoteScreen(
     }
     val inkColors = listOf(Color(0xFF7B6CCB), Color(0xFFEC4899), Color(0xFFF43F5E), Color(0xFF10B981), Color(0xFF2563EB), Color(0xFFF59E0B), Color(0xFF1F1635), Color.White)
     val bgPresets = listOf(
+        "white" to Color.White,
         "lavender" to Color(0xFFF5F0FF),
         "pink" to Color(0xFFFFEFF6),
         "cream" to Color(0xFFFFF8EC),
