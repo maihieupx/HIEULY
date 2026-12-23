@@ -10,8 +10,15 @@ import com.vn.hieuly.core.data.SettingsRepository
 import com.vn.hieuly.core.data.WallpaperStore
 import com.vn.hieuly.core.model.CloudAppearanceDto
 import com.vn.hieuly.core.model.CoupleInfo
+import com.vn.hieuly.core.model.CouplePet
+import com.vn.hieuly.core.model.CycleLog
 import com.vn.hieuly.core.model.CycleProfile
+import com.vn.hieuly.core.model.MoodEntry
+import com.vn.hieuly.core.model.PetLog
 import com.vn.hieuly.core.model.ScreenNote
+import com.vn.hieuly.core.model.WishlistItem
+import java.time.YearMonth
+import java.util.concurrent.ConcurrentHashMap
 import com.vn.hieuly.core.network.HieulyApiClient
 import com.vn.hieuly.core.network.RealtimeClient
 import com.vn.hieuly.core.notifications.HieulyNotificationManager
@@ -48,6 +55,59 @@ class AppContainer(val context: Context) {
     @Volatile
     var cachedToken: String = ""
 
+    // In-memory screen caches to eliminate default-data flash and latency when switching tabs
+    @Volatile
+    var cachedCycleProfile: CycleProfile? = null
+    @Volatile
+    var cachedCycleLogs: List<CycleLog> = emptyList()
+    @Volatile
+    var cachedCycleLoaded: Boolean = false
+    @Volatile
+    var cachedPet: CouplePet? = null
+    @Volatile
+    var cachedPetLogs: List<PetLog> = emptyList()
+    @Volatile
+    var cachedWishlist: List<WishlistItem>? = null
+    val cachedMoodsByMonth = ConcurrentHashMap<String, List<MoodEntry>>()
+
+    fun clearScreenCaches() {
+        cachedCycleProfile = null
+        cachedCycleLogs = emptyList()
+        cachedCycleLoaded = false
+        cachedPet = null
+        cachedPetLogs = emptyList()
+        cachedWishlist = null
+        cachedMoodsByMonth.clear()
+    }
+
+    fun preloadCoreScreens() {
+        val currentMonth = YearMonth.now().toString()
+        appScope.launch {
+            api.getCycle().onSuccess { resp ->
+                cachedCycleProfile = resp.profile
+                cachedCycleLogs = resp.logs
+                cachedCycleLoaded = true
+                resp.profile?.let { sessionStore.saveCycleProfile(it) }
+            }
+        }
+        appScope.launch {
+            api.getPet().onSuccess { resp ->
+                cachedPet = resp.pet
+                cachedPetLogs = resp.logs
+            }
+        }
+        appScope.launch {
+            api.getMoods(currentMonth).onSuccess { list ->
+                cachedMoodsByMonth[currentMonth] = list
+            }
+        }
+        appScope.launch {
+            api.getWishlist().onSuccess { list ->
+                cachedWishlist = list
+            }
+        }
+    }
+
     val api = HieulyApiClient(
         baseUrlProvider = { cachedBaseUrl },
         tokenProvider = { cachedToken },
@@ -82,6 +142,9 @@ class AppContainer(val context: Context) {
         appScope.launch {
             sessionStore.session.collect { sess ->
                 cachedToken = sess.token
+                if (cachedCycleProfile == null && sess.cycleProfile != null) {
+                    cachedCycleProfile = sess.cycleProfile
+                }
                 if (sess.token.isNotBlank() && sess.couple != null) {
                     realtime.connect()
                     MoodJarReminder.ensureScheduled(context)

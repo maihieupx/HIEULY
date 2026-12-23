@@ -495,7 +495,13 @@ object WidgetStore {
 
         val blobR = if (!isMonthMode) outW * 0.105f else 6.8f
         val cappedEntries = if (!isMonthMode) entries.take(6) else entries.take(186)
-        val simSteps = if (bounceFrame <= 0) 46 else bounceFrame * 2
+        val simSteps = when (bounceFrame) {
+            1 -> 4   // Explosive launch upward
+            2 -> 11  // Apex mid-air scatter
+            3 -> 20  // Falling & colliding
+            4 -> 30  // Rebound off glass floor
+            else -> 48 // Fully settled natural pile
+        }
         val blobs = simulatePileFrames(
             entries = cappedEntries,
             jarLeft = jarLeft,

@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -95,22 +95,12 @@ fun CycleScreen(
     val palette = LocalHlyPalette.current
     val scope = rememberCoroutineScope()
 
-    var profile by remember {
-        mutableStateOf(
-            CycleProfile(
-                coupleId = couple.id,
-                trackerUserId = user.id,
-                lastPeriodStart = LocalDate.now().minusDays(12).toString(),
-                cycleLength = 28,
-                periodLength = 5,
-                lutealLength = 14,
-                partnerReminders = true,
-                shareSymptoms = true
-            )
-        )
+    var profileState by remember {
+        mutableStateOf<CycleProfile?>(container.cachedCycleProfile)
     }
+    var initialLoading by remember { mutableStateOf(profileState == null && !container.cachedCycleLoaded) }
     var month by remember { mutableStateOf(YearMonth.now()) }
-    var logs by remember { mutableStateOf<List<CycleLog>>(emptyList()) }
+    var logs by remember { mutableStateOf(container.cachedCycleLogs) }
     var showConfigDialog by remember { mutableStateOf(false) }
     var inspectedDate by remember { mutableStateOf<LocalDate?>(null) }
     var savedMsg by remember { mutableStateOf<String?>(null) }
@@ -129,10 +119,16 @@ fun CycleScreen(
         scope.launch {
             container.api.getCycle().onSuccess { resp ->
                 resp.profile?.let {
-                    profile = it
+                    profileState = it
+                    container.cachedCycleProfile = it
                     container.sessionStore.saveCycleProfile(it)
                 }
                 logs = resp.logs
+                container.cachedCycleLogs = resp.logs
+                container.cachedCycleLoaded = true
+                initialLoading = false
+            }.onFailure {
+                initialLoading = false
             }
         }
     }
@@ -143,6 +139,34 @@ fun CycleScreen(
             if (env.type == "cycle_updated") refreshCycle()
         }
     }
+
+    // Show clean clockwise loading spinner only if no cached cycle data exists yet — NEVER flash fake default dates!
+    if (profileState == null && initialLoading) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .padding(bottom = 104.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            HieulyTopBar(title = "Chu kỳ & Nhắc chăm sóc", onBack = onBack)
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = palette.accent, strokeWidth = 3.5.dp, modifier = Modifier.size(40.dp))
+            }
+        }
+        return
+    }
+
+    val profile = profileState ?: CycleProfile(
+        coupleId = couple.id,
+        trackerUserId = user.id,
+        lastPeriodStart = LocalDate.now().minusDays(12).toString(),
+        cycleLength = 28,
+        periodLength = 5,
+        lutealLength = 14,
+        partnerReminders = true,
+        shareSymptoms = true
+    )
 
     val prediction = remember(profile) { CycleCalculator.predict(profile) }
     val phaseColor = Color(prediction.phase.colorHex)
@@ -924,7 +948,8 @@ fun CycleScreen(
                             partnerReminders = remind,
                             shareSymptoms = shareDetails
                         ).onSuccess { saved ->
-                            profile = saved
+                            profileState = saved
+                            container.cachedCycleProfile = saved
                             container.sessionStore.saveCycleProfile(saved)
                             showConfigDialog = false
                             savedMsg = "Đã cập nhật lịch chu kỳ!"

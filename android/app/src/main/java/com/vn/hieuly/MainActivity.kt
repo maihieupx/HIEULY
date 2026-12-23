@@ -1,11 +1,16 @@
 package com.vn.hieuly
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -44,6 +49,49 @@ class MainActivity : ComponentActivity() {
 
     private val pendingRoute = mutableStateOf<String?>(null)
 
+    private val powerSaveReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
+                applyPreferredRefreshRate()
+            }
+        }
+    }
+
+    private fun applyPreferredRefreshRate() {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val powerSave = pm?.isPowerSaveMode == true
+        val currentDisplay: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        }
+        val activeMode = currentDisplay?.mode ?: return
+        val sameResModes = currentDisplay.supportedModes.filter {
+            it.physicalWidth == activeMode.physicalWidth &&
+                it.physicalHeight == activeMode.physicalHeight
+        }
+        val chosenMode = if (powerSave) {
+            sameResModes
+                .filter { it.refreshRate <= 61.5f }
+                .maxByOrNull { it.refreshRate }
+                ?: sameResModes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
+        } else {
+            sameResModes
+                .filter { it.refreshRate >= 119f }
+                .minByOrNull { it.refreshRate }
+                ?: sameResModes.maxByOrNull { it.refreshRate }
+        }
+        val lp = window.attributes
+        val targetRate = if (powerSave) 60f else (chosenMode?.refreshRate ?: 120f)
+        val targetModeId = chosenMode?.modeId ?: 0
+        if (lp.preferredDisplayModeId != targetModeId || lp.preferredRefreshRate != targetRate) {
+            lp.preferredDisplayModeId = targetModeId
+            lp.preferredRefreshRate = targetRate
+            window.attributes = lp
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -54,14 +102,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyPreferredRefreshRate()
         if (appContainer.cachedToken.isNotBlank()) {
             appContainer.realtime.connect()
         }
     }
 
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(powerSaveReceiver) }
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        applyPreferredRefreshRate()
+        ContextCompat.registerReceiver(
+            this,
+            powerSaveReceiver,
+            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

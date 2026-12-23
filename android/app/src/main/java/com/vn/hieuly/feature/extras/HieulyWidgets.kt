@@ -641,6 +641,7 @@ class MoodJarWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>()
             val isMonthMode = (prefs[KEY_MOOD_JAR_MODE] ?: 0) == 1
             val shuffleSeed = if (WidgetStore.liveMoodJarShuffleSeed > 0) WidgetStore.liveMoodJarShuffleSeed else (prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0)
+            val bounceFrame = WidgetStore.liveMoodJarBounceFrame
 
             val todayIso = LocalDate.now().toString()
             val monthKey = YearMonth.now().toString()
@@ -651,12 +652,12 @@ class MoodJarWidget : GlanceAppWidget() {
                 todayEntries
             }
 
-            // Always render a fully settled physics pile on widget so ColorOS throttling never freezes blobs mid-air!
+            // Keyframed physics bounce tuned right at ColorOS AppWidget's non-throttled limit (~9 fps)
             val jarBitmap = WidgetStore.renderMoodJarBitmap(
                 entries = jarEntries,
                 hasBg = hasBg,
                 isMonthMode = isMonthMode,
-                bounceFrame = 0,
+                bounceFrame = bounceFrame,
                 shuffleSeed = shuffleSeed,
             )
             val myEntries = todayEntries.filter { it.userId == myId }
@@ -864,9 +865,12 @@ class ToggleMoodJarModeAction : ActionCallback {
 }
 
 class BounceMoodJarAction : ActionCallback {
+    companion object {
+        private val activeBounceSeq = java.util.concurrent.atomic.AtomicInteger(0)
+    }
+
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        // Instant, rock-solid reshuffle using real 2D collision settling (never freezes mid-air on ColorOS!).
-        WidgetStore.liveMoodJarBounceFrame = 0
+        val mySeq = activeBounceSeq.incrementAndGet()
         var newSeed = 1
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             val current = maxOf(WidgetStore.liveMoodJarShuffleSeed, prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0)
@@ -877,7 +881,22 @@ class BounceMoodJarAction : ActionCallback {
             }
         }
         WidgetStore.liveMoodJarShuffleSeed = newSeed
-        MoodJarWidget().update(context, glanceId)
+        val widget = MoodJarWidget()
+        try {
+            // 4 keyframe updates spaced at 110ms (~9 fps — right at ColorOS's non-throttled RemoteViews ceiling)
+            for (frame in 1..4) {
+                if (activeBounceSeq.get() != mySeq) return
+                WidgetStore.liveMoodJarBounceFrame = frame
+                widget.update(context, glanceId)
+                kotlinx.coroutines.delay(110L)
+            }
+        } finally {
+            // Always guarantee blobs settle back cleanly to the bottom of the jar!
+            if (activeBounceSeq.get() == mySeq) {
+                WidgetStore.liveMoodJarBounceFrame = 0
+                widget.update(context, glanceId)
+            }
+        }
     }
 }
 

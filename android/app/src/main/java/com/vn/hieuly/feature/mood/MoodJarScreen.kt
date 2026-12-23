@@ -156,7 +156,8 @@ fun MoodJarScreen(
 
     var viewMode by remember { mutableStateOf("day") } // "day" = Theo ngày, "month" = Cả tháng
     var selectedDate by remember { mutableStateOf(today) }
-    var entries by remember { mutableStateOf<List<MoodEntry>>(emptyList()) }
+    val initialMonthKey = remember { YearMonth.from(today).format(monthFmt) }
+    var entries by remember { mutableStateOf(container.cachedMoodsByMonth[initialMonthKey] ?: emptyList()) }
     var currentHour by remember { mutableIntStateOf(java.time.LocalTime.now().hour) }
     var selectedSlot by remember { mutableStateOf(MoodSlot.currentSlot(currentHour)) }
     LaunchedEffect(Unit) {
@@ -197,11 +198,17 @@ fun MoodJarScreen(
     val remainingToday = (3 - completedSlots.size).coerceAtLeast(0)
 
     fun refreshMoods() {
+        val cached = container.cachedMoodsByMonth[monthKey]
+        if (cached != null) {
+            entries = cached
+        }
         scope.launch {
             container.api.getMoods(monthKey).onSuccess { list ->
                 // Preserve any in-flight optimistic temp drops
                 val temps = entries.filter { it.id.startsWith("temp_") }
-                entries = list + temps.filter { t -> list.none { it.entryDate == t.entryDate && it.slot == t.slot && it.userId == t.userId } }
+                val merged = list + temps.filter { t -> list.none { it.entryDate == t.entryDate && it.slot == t.slot && it.userId == t.userId } }
+                entries = merged
+                container.cachedMoodsByMonth[monthKey] = merged
                 val todayDone = entries.filter { it.userId == user.id && it.entryDate == todayIso }
                 MoodJarReminder.syncDoneSlotsFromServerList(context, user.id, todayIso, entries)
                 com.vn.hieuly.feature.extras.WidgetStore.saveTodayMoods(context, todayIso, entries)

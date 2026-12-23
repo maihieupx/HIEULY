@@ -97,7 +97,8 @@ fun WishlistScreen(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Thích (like), 1 = Chu trình (cycle)
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var items by remember { mutableStateOf<List<WishlistItem>>(emptyList()) }
+    var items by remember { mutableStateOf(container.cachedWishlist ?: emptyList()) }
+    var isLoading by remember { mutableStateOf(container.cachedWishlist == null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
@@ -107,7 +108,13 @@ fun WishlistScreen(
 
     fun refresh() {
         scope.launch {
-            container.api.getWishlist().onSuccess { items = it }
+            container.api.getWishlist().onSuccess {
+                items = it
+                container.cachedWishlist = it
+                isLoading = false
+            }.onFailure {
+                isLoading = false
+            }
         }
     }
 
@@ -228,7 +235,14 @@ fun WishlistScreen(
 
             Spacer(Modifier.height(6.dp))
 
-            if (filtered.isEmpty()) {
+            if (isLoading) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = palette.accent, strokeWidth = 3.5.dp, modifier = Modifier.size(36.dp))
+                }
+            } else if (filtered.isEmpty()) {
                 LiquidGlassCard(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -103,8 +104,9 @@ fun CouplePetScreen(onBack: () -> Unit) {
     ObserveScrollForGlass(scrollState)
     val timeFmt = remember { SimpleDateFormat("HH:mm dd/MM", Locale.getDefault()) }
 
-    var pet by remember { mutableStateOf(CouplePet()) }
-    var logs by remember { mutableStateOf<List<PetLog>>(emptyList()) }
+    var petState by remember { mutableStateOf(container.cachedPet) }
+    var petLoading by remember { mutableStateOf(container.cachedPet == null) }
+    var logs by remember { mutableStateOf(container.cachedPetLogs) }
     var activeRoom by remember { mutableStateOf(TomRoom.LIVING) }
     var activeMiniGame by remember { mutableStateOf<PetMiniGame?>(null) }
 
@@ -159,6 +161,48 @@ fun CouplePetScreen(onBack: () -> Unit) {
     )
     var lastLocalActionMs by remember { mutableStateOf(0L) }
 
+    fun refresh() {
+        scope.launch {
+            container.api.getPet().onSuccess { resp ->
+                petState = resp.pet
+                logs = resp.logs
+                container.cachedPet = resp.pet
+                container.cachedPetLogs = resp.logs
+                petLoading = false
+                WidgetStore.savePetSummary(context, resp.pet.petName, resp.pet.age, resp.pet.ageStage, resp.pet.streakDays)
+                WidgetStore.refreshAllWidgets(context)
+            }.onFailure {
+                petLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        container.realtime.events.collect { env ->
+            if (env.type == "pet_updated" && System.currentTimeMillis() - lastLocalActionMs > 1800L) {
+                refresh()
+            }
+        }
+    }
+
+    if (petState == null && petLoading) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .padding(bottom = 104.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            HieulyTopBar(title = "Thú cưng", onBack = onBack)
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = palette.accent, strokeWidth = 3.5.dp, modifier = Modifier.size(40.dp))
+            }
+        }
+        return
+    }
+
+    val pet = petState ?: CouplePet()
     val fur = remember(pet.furColor) { TomFur.fromKey(pet.furColor) }
     val eye = remember(pet.eyeColor) { TomEye.fromKey(pet.eyeColor) }
     val hasClaimableBirthday = remember(pet.age, pet.streakDays, pet.claimedBirthdays) {
@@ -177,14 +221,10 @@ fun CouplePetScreen(onBack: () -> Unit) {
         else -> TomMood.NORMAL
     }
 
-    fun refresh() {
-        scope.launch {
-            container.api.getPet().onSuccess { resp ->
-                pet = resp.pet
-                logs = resp.logs
-                WidgetStore.savePetSummary(context, resp.pet.petName, resp.pet.age, resp.pet.ageStage, resp.pet.streakDays)
-                WidgetStore.refreshAllWidgets(context)
-            }
+    LaunchedEffect(pet.isSleeping) {
+        if (pet.isSleeping) {
+            activeRoom = TomRoom.BEDROOM
+            activeMiniGame = null
         }
     }
 
@@ -222,8 +262,10 @@ fun CouplePetScreen(onBack: () -> Unit) {
             container.api.interactPet(action = action, itemKey = itemKey, score = score)
                 .onSuccess { resp ->
                     val grewUp = resp.pet.age > pet.age
-                    pet = resp.pet
+                    petState = resp.pet
                     logs = resp.logs
+                    container.cachedPet = resp.pet
+                    container.cachedPetLogs = resp.logs
                     status = if (grewUp) {
                         "🎉 Chúc mừng sinh nhật! ${resp.pet.petName} đã lên ${resp.pet.age} tuổi (${resp.pet.ageStage})!"
                     } else {
@@ -239,21 +281,6 @@ fun CouplePetScreen(onBack: () -> Unit) {
             }
             floatingEmoji = null
             tempMood = null
-        }
-    }
-
-    LaunchedEffect(Unit) { refresh() }
-    LaunchedEffect(pet.isSleeping) {
-        if (pet.isSleeping) {
-            activeRoom = TomRoom.BEDROOM
-            activeMiniGame = null
-        }
-    }
-    LaunchedEffect(Unit) {
-        container.realtime.events.collect { env ->
-            if (env.type == "pet_updated" && System.currentTimeMillis() - lastLocalActionMs > 1800L) {
-                refresh()
-            }
         }
     }
 
@@ -860,7 +887,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                 TextButton(onClick = {
                     scope.launch {
                         container.api.interactPet(action = "rename", petName = nameDraft.trim().ifBlank { "Tom" })
-                            .onSuccess { pet = it.pet; logs = it.logs; showRenameDialog = false }
+                            .onSuccess { petState = it.pet; logs = it.logs; container.cachedPet = it.pet; container.cachedPetLogs = it.logs; showRenameDialog = false }
                     }
                 }) { Text("Lưu") }
             },
@@ -959,27 +986,27 @@ fun CouplePetScreen(onBack: () -> Unit) {
                             when (tab) {
                                 0 -> TomFur.entries.forEach { item ->
                                     WardrobeChip(item.labelVi, pet.furColor == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price, dotColor = item.primary) {
-                                        scope.launch { container.api.interactPet("equip", furColor = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi lông ${item.labelVi}!" }.onFailure { status = it.message } }
+                                        scope.launch { container.api.interactPet("equip", furColor = item.key).onSuccess { petState = it.pet; logs = it.logs; container.cachedPet = it.pet; container.cachedPetLogs = it.logs; status = "Đã đổi lông ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                                 1 -> TomEye.entries.forEach { item ->
                                     WardrobeChip(item.labelVi, pet.eyeColor == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price, dotColor = item.irisLight) {
-                                        scope.launch { container.api.interactPet("equip", eyeColor = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi mắt ${item.labelVi}!" }.onFailure { status = it.message } }
+                                        scope.launch { container.api.interactPet("equip", eyeColor = item.key).onSuccess { petState = it.pet; logs = it.logs; container.cachedPet = it.pet; container.cachedPetLogs = it.logs; status = "Đã đổi mắt ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                                 2 -> TomAccessory.entries.forEach { item ->
                                     WardrobeChip("${item.emoji} ${item.labelVi}", pet.accessory == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price) {
-                                        scope.launch { container.api.interactPet("equip", accessory = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã đội ${item.labelVi}!" }.onFailure { status = it.message } }
+                                        scope.launch { container.api.interactPet("equip", accessory = item.key).onSuccess { petState = it.pet; logs = it.logs; container.cachedPet = it.pet; container.cachedPetLogs = it.logs; status = "Đã đội ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                                 3 -> TomOutfit.entries.forEach { item ->
                                     WardrobeChip("${item.emoji} ${item.labelVi}", pet.outfit == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price) {
-                                        scope.launch { container.api.interactPet("equip", outfit = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã mặc ${item.labelVi}!" }.onFailure { status = it.message } }
+                                        scope.launch { container.api.interactPet("equip", outfit = item.key).onSuccess { petState = it.pet; logs = it.logs; container.cachedPet = it.pet; container.cachedPetLogs = it.logs; status = "Đã mặc ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                                 4 -> PetRoomTheme.entries.forEach { item ->
                                     WardrobeChip("${item.emoji} ${item.labelVi}", pet.roomTheme == item.key, item.price == 0 || item.key in pet.unlockedItems, item.price) {
-                                        scope.launch { container.api.interactPet("equip", roomTheme = item.key).onSuccess { pet = it.pet; logs = it.logs; status = "Đã đổi phòng ${item.labelVi}!" }.onFailure { status = it.message } }
+                                        scope.launch { container.api.interactPet("equip", roomTheme = item.key).onSuccess { petState = it.pet; logs = it.logs; container.cachedPet = it.pet; container.cachedPetLogs = it.logs; status = "Đã đổi phòng ${item.labelVi}!" }.onFailure { status = it.message } }
                                     }
                                 }
                             }

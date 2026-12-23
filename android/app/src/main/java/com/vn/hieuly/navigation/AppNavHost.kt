@@ -35,14 +35,11 @@ import com.vn.hieuly.core.update.AppUpdater
 import com.vn.hieuly.ui.AppUpdateDialog
 import com.vn.hieuly.feature.auth.AuthScreen
 import com.vn.hieuly.feature.auth.CouplePairingScreen
-import com.vn.hieuly.feature.chat.ChatScreen
 import com.vn.hieuly.feature.cycle.CycleScreen
 import com.vn.hieuly.feature.extras.CoupleHubScreen
 import com.vn.hieuly.feature.extras.CouplePetScreen
 import com.vn.hieuly.feature.extras.DailyQuestionScreen
 import com.vn.hieuly.feature.extras.EventsCountdownScreen
-import com.vn.hieuly.feature.extras.LocketScreen
-import com.vn.hieuly.feature.extras.LoveCouponsScreen
 import com.vn.hieuly.feature.extras.MemoryAlbumScreen
 import com.vn.hieuly.feature.extras.SpinWheelScreen
 import com.vn.hieuly.feature.extras.WellnessScreen
@@ -130,6 +127,7 @@ fun AppNavHost(
 
     LaunchedEffect(session.token) {
         if (session.token.isNotBlank()) {
+            container.preloadCoreScreens()
             container.restoreSettingsFromCloud(session.token)
             container.api.getMe().onSuccess { resp ->
                 container.sessionStore.saveUser(resp.user)
@@ -143,6 +141,7 @@ fun AppNavHost(
     val signOutAction: () -> Unit = {
         scope.launch {
             container.realtime.disconnect()
+            container.clearScreenCaches()
             container.sessionStore.clear()
             currentRoute = "home"
         }
@@ -214,11 +213,6 @@ fun AppNavHost(
                             couple = couple,
                             onBack = { currentRoute = "home" }
                         )
-                        "chat" -> ChatScreen(
-                            user = user,
-                            couple = couple,
-                            onBack = { currentRoute = "home" }
-                        )
                         "cycle" -> CycleScreen(
                             user = user,
                             couple = couple,
@@ -238,11 +232,6 @@ fun AppNavHost(
                             couple = couple,
                             onBack = { currentRoute = "extras" }
                         )
-                        "locket" -> LocketScreen(
-                            user = user,
-                            couple = couple,
-                            onBack = { currentRoute = "extras" }
-                        )
                         "memories" -> MemoryAlbumScreen(
                             onBack = { currentRoute = "extras" }
                         )
@@ -254,11 +243,6 @@ fun AppNavHost(
                         )
                         "pet" -> CouplePetScreen(
                             onBack = { currentRoute = "home" }
-                        )
-                        "coupons" -> LoveCouponsScreen(
-                            user = user,
-                            couple = couple,
-                            onBack = { currentRoute = "extras" }
                         )
                         "wellness" -> WellnessScreen(
                             user = user,
