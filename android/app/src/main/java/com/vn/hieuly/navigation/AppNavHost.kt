@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Pets
@@ -64,8 +64,8 @@ private data class NavTab(val route: String, val label: String, val icon: ImageV
 private val bottomTabs = listOf(
     NavTab("home", "Trang chủ", Icons.Rounded.Home),
     NavTab("mood", "Tâm trạng", Icons.Rounded.Mood),
+    NavTab("extras", "Tiện ích", Icons.Rounded.AutoAwesome),
     NavTab("pet", "Thú cưng", Icons.Rounded.Pets),
-    NavTab("wishlist", "Wishlist", Icons.Rounded.CardGiftcard),
     NavTab("cycle", "Chu kỳ", Icons.Rounded.CalendarMonth),
 )
 
