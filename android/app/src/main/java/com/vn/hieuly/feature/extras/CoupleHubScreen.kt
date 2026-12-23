@@ -144,36 +144,6 @@ fun CoupleHubScreen(
             }
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Góc nhỏ đáng yêu dành riêng cho hai bạn",
-                fontSize = 12.5.sp,
-                color = palette.textSecondary,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .background(palette.accent.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = layoutMode.label,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.accent
-                )
-            }
-        }
-
         when (layoutMode) {
             HubLayoutMode.GRID -> {
                 tiles.chunked(2).forEach { pair ->
@@ -238,44 +208,44 @@ fun CoupleHubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     tiles.forEach { tile ->
                         LiquidGlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = 20.dp,
+                            cornerRadius = 16.dp,
                             onClick = { onNavigate(tile.route) }
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(42.dp)
-                                        .background(tile.tint.copy(alpha = 0.18f), RoundedCornerShape(13.dp)),
+                                        .size(34.dp)
+                                        .background(tile.tint.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(tile.icon, contentDescription = null, tint = tile.tint, modifier = Modifier.size(22.dp))
+                                    Icon(tile.icon, contentDescription = null, tint = tile.tint, modifier = Modifier.size(18.dp))
                                 }
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
                                     Text(
                                         text = tile.title,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
+                                        fontSize = 13.sp,
                                         color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = tile.subtitle,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 10.5.sp,
                                         color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -284,8 +254,8 @@ fun CoupleHubScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                                     contentDescription = null,
-                                    tint = palette.textSecondary.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(14.dp)
+                                    tint = palette.textSecondary.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(12.dp)
                                 )
                             }
                         }
