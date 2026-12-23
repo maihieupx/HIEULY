@@ -640,8 +640,8 @@ class MoodJarWidget : GlanceAppWidget() {
         provideContent {
             val prefs = currentState<Preferences>()
             val isMonthMode = (prefs[KEY_MOOD_JAR_MODE] ?: 0) == 1
-            val bounceFrame = prefs[KEY_MOOD_JAR_BOUNCE] ?: 0
-            val shuffleSeed = prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0
+            val bounceFrame = if (WidgetStore.liveMoodJarBounceFrame > 0) WidgetStore.liveMoodJarBounceFrame else (prefs[KEY_MOOD_JAR_BOUNCE] ?: 0)
+            val shuffleSeed = if (WidgetStore.liveMoodJarShuffleSeed > 0) WidgetStore.liveMoodJarShuffleSeed else (prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0)
 
             val todayIso = LocalDate.now().toString()
             val monthKey = YearMonth.now().toString()
@@ -865,27 +865,24 @@ class ToggleMoodJarModeAction : ActionCallback {
 
 class BounceMoodJarAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        // Bump shuffle seed so every tap reshuffles the pile & rotations, then play real gravity bounce!
-        var newSeed = 1
+        // Real fast physics loop: update in-memory volatiles to avoid 20 DataStore disk writes!
+        val newSeed = (WidgetStore.liveMoodJarShuffleSeed + 1).coerceAtLeast(1)
+        WidgetStore.liveMoodJarShuffleSeed = newSeed
+        // Save seed once so the settled messy pile survives process restarts
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-            newSeed = (prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0) + 1
             prefs.toMutablePreferences().apply {
                 this[KEY_MOOD_JAR_SHUFFLE] = newSeed
+                this[KEY_MOOD_JAR_BOUNCE] = 0
             }
         }
-        val frames = (1..17).toList() + listOf(0)
-        for (frame in frames) {
-            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                prefs.toMutablePreferences().apply {
-                    this[KEY_MOOD_JAR_BOUNCE] = frame
-                    this[KEY_MOOD_JAR_SHUFFLE] = newSeed
-                }
-            }
-            MoodJarWidget().update(context, glanceId)
-            if (frame != 0) {
-                kotlinx.coroutines.delay(35L)
-            }
+        val widget = MoodJarWidget()
+        for (frame in 1..23) {
+            WidgetStore.liveMoodJarBounceFrame = frame
+            widget.update(context, glanceId)
+            kotlinx.coroutines.delay(18L)
         }
+        WidgetStore.liveMoodJarBounceFrame = 0
+        widget.update(context, glanceId)
     }
 }
 
