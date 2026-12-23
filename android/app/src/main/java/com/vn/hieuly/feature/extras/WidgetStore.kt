@@ -348,14 +348,16 @@ object WidgetStore {
     }
 
     /**
-     * Renders a bigger translucent glass jar containing exact in-app mood blobs.
+     * Renders a bigger translucent glass jar containing smaller exact in-app mood blobs.
      * bounceFrame: 0 = resting, 1..6 = animated gravity parabola (launch up -> peak -> fall -> mini rebound -> settle).
+     * shuffleSeed: changes on each tap so the blobs truly reshuffle into a new pile & rotations when landing!
      */
     fun renderMoodJarBitmap(
         entries: List<MoodEntry>,
         hasBg: Boolean,
         isMonthMode: Boolean = false,
         bounceFrame: Int = 0,
+        shuffleSeed: Int = 0,
         outW: Int = 240,
         outH: Int = 220,
     ): Bitmap {
@@ -375,12 +377,12 @@ object WidgetStore {
 
         // Gravity bounce curve (height multiplier 0f..1f across frames 1..6)
         val heightCurve = when (bounceFrame) {
-            1 -> 0.52f  // launch upward!
-            2 -> 0.95f  // high peak
-            3 -> 0.62f  // falling back down
+            1 -> 0.56f  // launch upward!
+            2 -> 0.98f  // high peak
+            3 -> 0.60f  // falling back down
             4 -> 0.08f  // impact near floor
             5 -> 0.34f  // cute secondary rebound
-            6 -> 0.10f  // settling
+            6 -> 0.09f  // settling
             else -> 0f  // resting at bottom
         }
 
@@ -389,44 +391,57 @@ object WidgetStore {
         val clipPath = android.graphics.Path().apply { addRoundRect(jarRect, 34f, 34f, android.graphics.Path.Direction.CW) }
         canvas.clipPath(clipPath)
 
-        val maxLift = (jarBottom - jarTop) * 0.42f
+        // Reshuffle order deterministically from shuffleSeed so each tap produces a genuinely new pile!
+        val shuffleRng = java.util.Random((shuffleSeed * 7919 + 1337).toLong())
+        val orderedEntries = if (shuffleSeed > 0 && entries.size > 1) {
+            entries.shuffled(shuffleRng)
+        } else {
+            entries
+        }
+
+        val maxLift = (jarBottom - jarTop) * 0.50f
         if (!isMonthMode) {
-            val blobPositions = listOf(
-                Pair(0.32f, 0.78f),
-                Pair(0.68f, 0.78f),
-                Pair(0.50f, 0.61f),
-                Pair(0.30f, 0.48f),
-                Pair(0.70f, 0.48f),
-                Pair(0.50f, 0.34f),
-            )
-            val blobR = outW * 0.125f
-            entries.take(6).forEachIndexed { idx, entry ->
-                val (px, py) = blobPositions[idx]
-                // Slight per-blob phase stagger & tilt so it feels like real physics!
-                val factor = 0.75f + (idx % 3) * 0.18f
-                val swayX = if (heightCurve > 0f) kotlin.math.sin((bounceFrame * 1.4 + idx * 1.9)).toFloat() * 14f * heightCurve else 0f
+            val blobR = outW * 0.088f // Smaller cute blobs with lots of room to bounce & shuffle!
+            val usableW = (jarRight - jarLeft) - blobR * 2f - 14f
+            val stepX = blobR * 2.15f
+            val cols = (usableW / stepX).toInt().coerceAtLeast(3)
+            orderedEntries.take(6).forEachIndexed { idx, entry ->
+                val row = idx / cols
+                val col = idx % cols
+                val stagger = if (row % 2 == 1) blobR * 0.55f else 0f
+                val baseX = jarLeft + blobR + 10f + col * stepX + stagger
+                val baseY = jarBottom - blobR - 8f - row * blobR * 1.92f
+                val restJitterX = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * blobR * 1.1f else 0f
+                val restAngle = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * 34f else 0f
+
+                val factor = 0.72f + (idx % 3) * 0.20f
+                val swayX = if (heightCurve > 0f) kotlin.math.sin((bounceFrame * 1.5 + idx * 2.1 + shuffleSeed)).toFloat() * 20f * heightCurve else 0f
                 val liftY = -maxLift * heightCurve * factor
-                val angle = if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 28f * heightCurve else 0f
-                val cx = (outW * px + swayX).coerceIn(jarLeft + blobR + 5f, jarRight - blobR - 5f)
-                val cy = (outH * py + liftY).coerceIn(jarTop + blobR + 5f, jarBottom - blobR - 5f)
+                val angle = restAngle + (if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 42f * heightCurve else 0f)
+
+                val cx = (baseX + restJitterX + swayX).coerceIn(jarLeft + blobR + 5f, jarRight - blobR - 5f)
+                val cy = (baseY + liftY).coerceIn(jarTop + blobR + 5f, jarBottom - blobR - 5f)
                 drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType), angleDeg = angle)
             }
         } else {
-            val blobR = (outW * 0.068f).coerceAtLeast(11.5f)
+            val blobR = (outW * 0.048f).coerceAtLeast(8.5f) // Smaller cute blobs for full month view!
             val usableW = (jarRight - jarLeft) - blobR * 2f - 12f
             val stepX = blobR * 2.08f
-            val cols = (usableW / stepX).toInt().coerceAtLeast(4)
-            entries.take(42).forEachIndexed { idx, entry ->
+            val cols = (usableW / stepX).toInt().coerceAtLeast(5)
+            orderedEntries.take(72).forEachIndexed { idx, entry ->
                 val row = idx / cols
                 val col = idx % cols
-                val stagger = if (row % 2 == 1) blobR * 0.65f else 0f
+                val stagger = if (row % 2 == 1) blobR * 0.55f else 0f
+                val restJitterX = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * blobR * 0.8f else 0f
+                val restAngle = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * 30f else 0f
+
                 val factor = 0.65f + (idx % 4) * 0.14f
-                val swayX = if (heightCurve > 0f) kotlin.math.sin((bounceFrame * 1.3 + idx * 1.7)).toFloat() * 8f * heightCurve else 0f
+                val swayX = if (heightCurve > 0f) kotlin.math.sin((bounceFrame * 1.4 + idx * 1.8 + shuffleSeed)).toFloat() * 12f * heightCurve else 0f
                 val liftY = -maxLift * 0.65f * heightCurve * factor
-                val angle = if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 22f * heightCurve else 0f
-                val cx = (jarLeft + blobR + 8f + col * stepX + stagger + swayX)
+                val angle = restAngle + (if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 30f * heightCurve else 0f)
+                val cx = (jarLeft + blobR + 8f + col * stepX + stagger + restJitterX + swayX)
                     .coerceIn(jarLeft + blobR + 4f, jarRight - blobR - 4f)
-                val cy = (jarBottom - blobR - 8f - row * blobR * 1.9f + liftY)
+                val cy = (jarBottom - blobR - 8f - row * blobR * 1.88f + liftY)
                     .coerceIn(jarTop + blobR + 4f, jarBottom - blobR - 4f)
                 drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType), angleDeg = angle)
             }

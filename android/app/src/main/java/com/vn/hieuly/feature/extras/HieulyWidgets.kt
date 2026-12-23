@@ -597,6 +597,7 @@ class PetStatusWidgetReceiver : GlanceAppWidgetReceiver() {
 
 private val KEY_MOOD_JAR_MODE = intPreferencesKey("mood_jar_mode") // 0 = Hôm nay, 1 = Tháng
 private val KEY_MOOD_JAR_BOUNCE = intPreferencesKey("mood_jar_bounce")
+private val KEY_MOOD_JAR_SHUFFLE = intPreferencesKey("mood_jar_shuffle")
 
 // ---------- 4. Shared Mood Jar Widget (4x2: Bigger Interactive Jar Left + Hiếu/Ly 3-Icon Bars Right) ----------
 class MoodJarWidget : GlanceAppWidget() {
@@ -640,6 +641,7 @@ class MoodJarWidget : GlanceAppWidget() {
             val prefs = currentState<Preferences>()
             val isMonthMode = (prefs[KEY_MOOD_JAR_MODE] ?: 0) == 1
             val bounceFrame = prefs[KEY_MOOD_JAR_BOUNCE] ?: 0
+            val shuffleSeed = prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0
 
             val todayIso = LocalDate.now().toString()
             val monthKey = YearMonth.now().toString()
@@ -655,6 +657,7 @@ class MoodJarWidget : GlanceAppWidget() {
                 hasBg = hasBg,
                 isMonthMode = isMonthMode,
                 bounceFrame = bounceFrame,
+                shuffleSeed = shuffleSeed,
             )
             val myEntries = todayEntries.filter { it.userId == myId }
             val partnerEntries = todayEntries.filter { it.userId != myId }
@@ -862,12 +865,20 @@ class ToggleMoodJarModeAction : ActionCallback {
 
 class BounceMoodJarAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        // Real gravity parabola animation: launch up -> peak -> fall down -> mini rebound -> settle at rest (0)
+        // Bump shuffle seed so every tap reshuffles the pile & rotations, then play real gravity bounce!
+        var newSeed = 1
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            newSeed = (prefs[KEY_MOOD_JAR_SHUFFLE] ?: 0) + 1
+            prefs.toMutablePreferences().apply {
+                this[KEY_MOOD_JAR_SHUFFLE] = newSeed
+            }
+        }
         val frames = listOf(1, 2, 3, 4, 5, 6, 0)
         for (frame in frames) {
             updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
                 prefs.toMutablePreferences().apply {
                     this[KEY_MOOD_JAR_BOUNCE] = frame
+                    this[KEY_MOOD_JAR_SHUFFLE] = newSeed
                 }
             }
             MoodJarWidget().update(context, glanceId)
