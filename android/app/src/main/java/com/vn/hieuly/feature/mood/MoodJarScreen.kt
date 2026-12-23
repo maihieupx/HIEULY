@@ -79,6 +79,7 @@ import com.vn.hieuly.core.model.MoodEntry
 import com.vn.hieuly.core.model.MoodSlot
 import com.vn.hieuly.core.model.MoodType
 import com.vn.hieuly.core.model.UserProfile
+import com.vn.hieuly.core.notifications.MoodJarReminder
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.GlassCircleIconButton
 import com.vn.hieuly.ui.HieulyTopBar
@@ -202,6 +203,7 @@ fun MoodJarScreen(
                 val temps = entries.filter { it.id.startsWith("temp_") }
                 entries = list + temps.filter { t -> list.none { it.entryDate == t.entryDate && it.slot == t.slot && it.userId == t.userId } }
                 val todayDone = entries.filter { it.userId == user.id && it.entryDate == todayIso }
+                MoodJarReminder.syncDoneSlotsFromServerList(context, user.id, todayIso, entries)
                 val doneSet = todayDone.map { MoodSlot.fromKey(it.slot) }.toSet()
                 if (selectedSlot in doneSet) {
                     MoodSlot.entries.firstOrNull { it !in doneSet && it.isUnlocked(currentHour) }?.let { selectedSlot = it }
@@ -595,6 +597,7 @@ fun MoodJarScreen(
                         it.entry = serverEntry
                     }
                     entries = entries.map { if (it.id == tempId) serverEntry else it }
+                    MoodJarReminder.markSlotDone(context, user.id, todayIso, targetSlot.apiKey)
                 }
                 .onFailure { err ->
                     bodies.removeAll { it.id == tempId }

@@ -11,6 +11,7 @@ import com.vn.hieuly.core.model.ScreenNote
 import com.vn.hieuly.core.network.HieulyApiClient
 import com.vn.hieuly.core.network.RealtimeClient
 import com.vn.hieuly.core.notifications.HieulyNotificationManager
+import com.vn.hieuly.core.notifications.MoodJarReminder
 import com.vn.hieuly.feature.screennote.ScreenNoteWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +64,7 @@ class AppContainer(val context: Context) {
                 cachedToken = sess.token
                 if (sess.token.isNotBlank() && sess.couple != null) {
                     realtime.connect()
+                    MoodJarReminder.ensureScheduled(context)
                 }
             }
         }

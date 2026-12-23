@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.vn.hieuly.core.notifications.CycleReminderWorker
 import com.vn.hieuly.core.notifications.HieulyNotificationManager
+import com.vn.hieuly.core.notifications.MoodJarReminder
 
 class HieulyApp : Application() {
     lateinit var container: AppContainer
@@ -14,6 +15,7 @@ class HieulyApp : Application() {
         container = AppContainer(this)
         HieulyNotificationManager.ensureChannels(this)
         CycleReminderWorker.schedule(this)
+        MoodJarReminder.ensureScheduled(this)
     }
 }
 

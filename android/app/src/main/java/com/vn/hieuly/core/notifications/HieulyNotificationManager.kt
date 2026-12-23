@@ -9,6 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -20,22 +23,44 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 
 object HieulyNotificationManager {
-    private const val CHANNEL_SCREEN_NOTE = "hieuly_screen_note_v2"
-    private const val CHANNEL_CHAT = "hieuly_chat_v2"
-    private const val CHANNEL_UPDATES = "hieuly_updates_v2"
+    private const val CHANNEL_SCREEN_NOTE = "hieuly_screen_note_v3"
+    private const val CHANNEL_CHAT = "hieuly_chat_v3"
+    private const val CHANNEL_UPDATES = "hieuly_updates_v3"
+    private const val CHANNEL_MOOD_REMINDER = "hieuly_mood_reminder_v3"
 
+    const val MOOD_REMINDER_NOTIF_ID = 1999
     private val nextId = AtomicInteger(2000)
+
+    private fun defaultSoundUri(): Uri =
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+    private fun notificationAudioAttributes(): AudioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // Remove legacy v2 channels so the new v3 channels enforce heads-up + system default sound
+        listOf("hieuly_screen_note_v2", "hieuly_chat_v2", "hieuly_updates_v2").forEach { oldId ->
+            runCatching { nm.deleteNotificationChannel(oldId) }
+        }
+        val soundUri = defaultSoundUri()
+        val audioAttrs = notificationAudioAttributes()
+        val pattern = longArrayOf(0, 220, 120, 220)
+
         val noteChannel = NotificationChannel(
             CHANNEL_SCREEN_NOTE,
             "Lời nhắc vẽ lên màn hình",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Hiển thị nét vẽ realtime từ người yêu trên màn hình khóa"
+            setSound(soundUri, audioAttrs)
             enableVibration(true)
+            vibrationPattern = pattern
             enableLights(true)
+            setShowBadge(true)
             lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
         }
         val chatChannel = NotificationChannel(
@@ -44,8 +69,11 @@ object HieulyNotificationManager {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Thông báo tin nhắn, ảnh và nét vẽ mới từ người yêu"
+            setSound(soundUri, audioAttrs)
             enableVibration(true)
+            vibrationPattern = pattern
             enableLights(true)
+            setShowBadge(true)
             lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
         }
         val updatesChannel = NotificationChannel(
@@ -53,12 +81,30 @@ object HieulyNotificationManager {
             "Cập nhật & Nhắc nhở cặp đôi",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Thông báo hũ tâm trạng, wishlist, cập nhật kỳ kinh và hồ sơ cặp đôi"
+            description = "Thông báo nổi kèm âm thanh khi có thay đổi mới trong app"
+            setSound(soundUri, audioAttrs)
             enableVibration(true)
+            vibrationPattern = pattern
             enableLights(true)
+            setShowBadge(true)
             lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
         }
-        nm.createNotificationChannels(listOf(noteChannel, chatChannel, updatesChannel))
+        val moodReminderChannel = NotificationChannel(
+            CHANNEL_MOOD_REMINDER,
+            "Nhắc nhở Hũ tâm trạng",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Nhắc riêng bạn mỗi 15 phút khi chưa cập nhật Hũ tâm trạng đúng giờ"
+            setSound(soundUri, audioAttrs)
+            enableVibration(true)
+            vibrationPattern = pattern
+            enableLights(true)
+            setShowBadge(true)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+        }
+        nm.createNotificationChannels(
+            listOf(noteChannel, chatChannel, updatesChannel, moodReminderChannel)
+        )
     }
 
     private fun canPostNotifications(context: Context): Boolean {
@@ -98,10 +144,12 @@ object HieulyNotificationManager {
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle("$authorName vừa vẽ lên màn hình của bạn ❤️")
                 .setContentText(caption.ifBlank { "Chạm để xem và vẽ lại cho người ấy" })
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setSound(defaultSoundUri())
+                .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(false)
                 .setAutoCancel(true)
                 .setContentIntent(openAppIntent(context, "screen_note"))
 
@@ -128,7 +176,8 @@ object HieulyNotificationManager {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setSound(defaultSoundUri())
+                .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setOnlyAlertOnce(false)
                 .setAutoCancel(true)
@@ -154,12 +203,42 @@ object HieulyNotificationManager {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_EVENT)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setSound(defaultSoundUri())
+                .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(false)
                 .setAutoCancel(true)
                 .setContentIntent(openAppIntent(context, route))
                 .build()
             NotificationManagerCompat.from(context).notify(nextId.incrementAndGet(), notif)
+        }
+    }
+
+    fun showMoodReminderNotification(context: Context, title: String, body: String) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        runCatching {
+            val notif = NotificationCompat.Builder(context, CHANNEL_MOOD_REMINDER)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setSound(defaultSoundUri())
+                .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(false)
+                .setAutoCancel(true)
+                .setContentIntent(openAppIntent(context, "mood"))
+                .build()
+            NotificationManagerCompat.from(context).notify(MOOD_REMINDER_NOTIF_ID, notif)
+        }
+    }
+
+    fun cancelMoodReminder(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(MOOD_REMINDER_NOTIF_ID)
         }
     }
 
