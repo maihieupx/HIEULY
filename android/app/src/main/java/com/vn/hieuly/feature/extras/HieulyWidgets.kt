@@ -109,7 +109,7 @@ private fun LoveDaysWidgetContent(
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(26.dp)
+            .cornerRadius(24.dp)
             .background(Color(0xFF4C1D95))
             .clickable(actionStartActivity<MainActivity>()),
         contentAlignment = Alignment.Center
@@ -226,7 +226,7 @@ class CycleSummaryWidget : GlanceAppWidget() {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .cornerRadius(22.dp)
+                    .cornerRadius(24.dp)
                     .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFFCE7F3))
                     .clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.CenterStart
@@ -298,7 +298,7 @@ class PetStatusWidget : GlanceAppWidget() {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .cornerRadius(22.dp)
+                    .cornerRadius(24.dp)
                     .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFEDE9FE))
                     .clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.Center

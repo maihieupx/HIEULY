@@ -228,58 +228,37 @@ object WidgetStore {
                 scaled
             }
 
+            // Full-bleed frosted Liquid Glass bitmap (let Glance's native cornerRadius clip smoothly on every launcher!)
             val dstRect = RectF(0f, 0f, outW.toFloat(), outH.toFloat())
-            val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            canvas.drawRoundRect(dstRect, cornerRadiusPx, cornerRadiusPx, clipPaint)
-            clipPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-            canvas.drawBitmap(baseScaled, 0f, 0f, clipPaint)
-            clipPaint.xfermode = null
+            canvas.drawBitmap(baseScaled, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
             baseScaled.recycle()
 
             // Dark scrim for text readability
             val scrimAlpha = (dimAlpha.coerceIn(0f, 0.70f) * 255f).toInt()
             if (scrimAlpha > 0) {
-                val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                val scrimPaint = Paint().apply {
                     color = Color.argb(scrimAlpha, 12, 8, 24)
                 }
-                canvas.drawRoundRect(dstRect, cornerRadiusPx, cornerRadiusPx, scrimPaint)
+                canvas.drawRect(dstRect, scrimPaint)
             }
 
             if (glassEnabled) {
-                // Frosted tint matching user's Liquid Glass opacity slider
-                val frostAlpha = (glassOpacity.coerceIn(0f, 0.45f) * 0.55f * 255f).toInt().coerceIn(14, 72)
-                val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                // Soft diagonal Liquid Glass sheen matching user's opacity slider
+                val frostAlpha = (glassOpacity.coerceIn(0f, 0.45f) * 0.55f * 255f).toInt().coerceIn(14, 64)
+                val sheenPaint = Paint().apply {
                     shader = LinearGradient(
                         0f, 0f, outW.toFloat(), outH.toFloat(),
                         intArrayOf(
-                            Color.argb((frostAlpha + 30).coerceAtMost(115), 255, 255, 255),
+                            Color.argb((frostAlpha + 26).coerceAtMost(105), 255, 255, 255),
                             Color.argb(frostAlpha / 2, 232, 224, 255),
                             Color.argb(frostAlpha / 3, 255, 235, 248),
-                            Color.argb((frostAlpha + 12).coerceAtMost(90), 255, 255, 255),
+                            Color.argb((frostAlpha + 10).coerceAtMost(85), 255, 255, 255),
                         ),
                         floatArrayOf(0f, 0.35f, 0.70f, 1f),
                         Shader.TileMode.CLAMP
                     )
                 }
-                canvas.drawRoundRect(dstRect, cornerRadiusPx, cornerRadiusPx, sheenPaint)
-
-                // Crisp specular glass rim border
-                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 3.2f
-                    shader = LinearGradient(
-                        0f, 0f, outW.toFloat(), outH.toFloat(),
-                        intArrayOf(
-                            Color.argb(215, 255, 255, 255),
-                            Color.argb(95, 225, 215, 255),
-                            Color.argb(175, 255, 255, 255),
-                        ),
-                        floatArrayOf(0f, 0.5f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                val inset = RectF(1.6f, 1.6f, outW - 1.6f, outH - 1.6f)
-                canvas.drawRoundRect(inset, cornerRadiusPx - 1.6f, cornerRadiusPx - 1.6f, borderPaint)
+                canvas.drawRect(dstRect, sheenPaint)
             }
             out
         }.getOrNull()

@@ -140,13 +140,19 @@ private fun ScreenNoteWidgetContent(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
         if (bitmap != null) {
-            // Pure white rounded card (all 4 corners rounded) strictly ABOVE the footer bar!
+            // Sample edge color so the rounded card seamlessly blends with the drawing (pure white for new notes!)
+            val cardBg = runCatching {
+                val px = bitmap.getPixel(4.coerceAtMost(bitmap.width - 1), 4.coerceAtMost(bitmap.height - 1))
+                Color(px)
+            }.getOrDefault(Color.White)
+
+            // Seamless rounded card (all 4 corners rounded) strictly ABOVE the footer bar!
             Box(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .defaultWeight()
                     .cornerRadius(18.dp)
-                    .background(Color.White)
+                    .background(cardBg)
                     .clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.Center
             ) {
@@ -156,7 +162,7 @@ private fun ScreenNoteWidgetContent(
                     contentScale = ContentScale.Fit,
                     modifier = GlanceModifier
                         .fillMaxSize()
-                        .padding(6.dp)
+                        .padding(4.dp)
                 )
             }
 
