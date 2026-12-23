@@ -30,6 +30,7 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -337,26 +338,26 @@ class CycleSummaryWidget : GlanceAppWidget() {
                 Row(
                     modifier = GlanceModifier
                         .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Left: Month Switcher Row (Liquid Glass rounded buttons) + Mini Calendar
                     Column(
                         modifier = GlanceModifier
                             .defaultWeight()
-                            .fillMaxSize(),
+                            .fillMaxHeight(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
                             modifier = GlanceModifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                                .padding(horizontal = 2.dp, vertical = 1.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = GlanceModifier
-                                    .size(24.dp)
-                                    .cornerRadius(12.dp)
+                                    .size(22.dp)
+                                    .cornerRadius(11.dp)
                                     .background(glassBtnBg)
                                     .clickable(actionRunCallback<PrevCycleMonthAction>()),
                                 contentAlignment = Alignment.Center
@@ -365,7 +366,7 @@ class CycleSummaryWidget : GlanceAppWidget() {
                                     text = "‹",
                                     style = TextStyle(
                                         color = ColorProvider(glassBtnText),
-                                        fontSize = 14.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
@@ -378,15 +379,15 @@ class CycleSummaryWidget : GlanceAppWidget() {
                                     .clickable(actionRunCallback<ResetCycleMonthAction>()),
                                 style = TextStyle(
                                     color = ColorProvider(if (hasBg) Color.White else Color(0xFF2B2242)),
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
                             )
                             Box(
                                 modifier = GlanceModifier
-                                    .size(24.dp)
-                                    .cornerRadius(12.dp)
+                                    .size(22.dp)
+                                    .cornerRadius(11.dp)
                                     .background(glassBtnBg)
                                     .clickable(actionRunCallback<NextCycleMonthAction>()),
                                 contentAlignment = Alignment.Center
@@ -395,7 +396,7 @@ class CycleSummaryWidget : GlanceAppWidget() {
                                     text = "›",
                                     style = TextStyle(
                                         color = ColorProvider(glassBtnText),
-                                        fontSize = 14.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
@@ -418,14 +419,15 @@ class CycleSummaryWidget : GlanceAppWidget() {
                         }
                     }
 
-                    Spacer(GlanceModifier.width(10.dp))
+                    Spacer(GlanceModifier.width(8.dp))
 
-                    // Right: Short, balanced, gender-aware summary (always includes reminder text!)
+                    // Right: Short, balanced, gender-aware summary (always visible + never clipped!)
                     Column(
                         modifier = GlanceModifier
-                            .width(136.dp)
+                            .width(126.dp)
+                            .fillMaxHeight()
                             .clickable(actionStartActivity<MainActivity>())
-                            .padding(end = 4.dp),
+                            .padding(end = 2.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalAlignment = Alignment.Start
                     ) {
@@ -434,44 +436,44 @@ class CycleSummaryWidget : GlanceAppWidget() {
                             maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(if (hasBg) Color(0xFFFBCFE8) else Color(0xFFBE185D)),
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         )
-                        Spacer(GlanceModifier.height(4.dp))
+                        Spacer(GlanceModifier.height(2.dp))
                         Text(
                             text = heroText,
                             maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(if (hasBg) Color.White else Color(0xFF4A044E)),
-                                fontSize = 20.sp,
+                                fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         )
-                        Spacer(GlanceModifier.height(4.dp))
+                        Spacer(GlanceModifier.height(3.dp))
                         Box(
                             modifier = GlanceModifier
-                                .cornerRadius(8.dp)
-                                .background(phaseColor.copy(alpha = if (hasBg) 0.36f else 0.18f))
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .cornerRadius(7.dp)
+                                .background(phaseColor.copy(alpha = if (hasBg) 0.40f else 0.20f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = subLine,
                                 maxLines = 1,
                                 style = TextStyle(
                                     color = ColorProvider(if (hasBg) Color.White else Color(0xFF4A044E)),
-                                    fontSize = 10.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
                         }
-                        Spacer(GlanceModifier.height(6.dp))
+                        Spacer(GlanceModifier.height(4.dp))
                         Text(
                             text = tipLine,
                             maxLines = 2,
                             style = TextStyle(
-                                color = ColorProvider(if (hasBg) Color(0xFFF3E8FF) else Color(0xFF831843)),
-                                fontSize = 10.5.sp,
+                                color = ColorProvider(if (hasBg) Color.White else Color(0xFF6B143B)),
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         )

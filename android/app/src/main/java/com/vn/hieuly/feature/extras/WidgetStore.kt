@@ -389,23 +389,31 @@ object WidgetStore {
             canvas.drawText(day.toString(), cx, cy + textCenterOffset, numPaint)
         }
 
-        // Compact legend at the bottom
-        val legendY = outH - 14f
-        val dotR = 5.5f
+        // Mathematically centered legend at the bottom
+        val legendY = outH - 13f
+        val dotR = 5f
+        val dotTextGap = 5f
+        val itemGap = 18f
         val legPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = subText
             textSize = 13.5f
             textAlign = Paint.Align.LEFT
         }
-        val items = listOf(
-            Triple(Color.rgb(244, 63, 94), "Kỳ kinh", 26f),
-            Triple(Color.rgb(16, 185, 129), "Dễ thụ thai", 116f),
-            Triple(Color.rgb(6, 182, 212), "Rụng trứng", 230f),
+        val legendEntries = listOf(
+            Color.rgb(244, 63, 94) to "Kỳ kinh",
+            Color.rgb(16, 185, 129) to "Dễ thụ thai",
+            Color.rgb(6, 182, 212) to "Rụng trứng",
         )
-        items.forEach { (col, text, x) ->
+        val entryWidths = legendEntries.map { (_, text) ->
+            dotR * 2f + dotTextGap + legPaint.measureText(text)
+        }
+        val totalLegendW = entryWidths.sum() + itemGap * (legendEntries.size - 1)
+        var curX = (outW - totalLegendW) / 2f
+        legendEntries.forEachIndexed { idx, (col, text) ->
             circlePaint.color = col
-            canvas.drawCircle(x, legendY - 4f, dotR, circlePaint)
-            canvas.drawText(text, x + 10f, legendY, legPaint)
+            canvas.drawCircle(curX + dotR, legendY - 4f, dotR, circlePaint)
+            canvas.drawText(text, curX + dotR * 2f + dotTextGap, legendY, legPaint)
+            curX += entryWidths[idx] + itemGap
         }
         return bmp
     }
