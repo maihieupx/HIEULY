@@ -207,32 +207,61 @@ class LoveDaysWidgetReceiver : GlanceAppWidgetReceiver() {
 class CycleSummaryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val (title, subtitle) = WidgetStore.getCycleSummary(context)
+        val bg = WidgetStore.loadBgBitmap(context)
+        val dimAlpha = WidgetStore.getBgDim(context)
+        val hasBg = bg != null
         provideContent {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .cornerRadius(22.dp)
-                    .background(Color(0xFFFCE7F3))
-                    .clickable(actionStartActivity<MainActivity>())
-                    .padding(14.dp),
+                    .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFFCE7F3))
+                    .clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.CenterStart
             ) {
-                Column(verticalAlignment = Alignment.CenterVertically) {
+                if (bg != null) {
+                    Image(
+                        provider = ImageProvider(bg),
+                        contentDescription = "Nền widget chu kỳ",
+                        contentScale = ContentScale.Crop,
+                        modifier = GlanceModifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxSize()
+                            .background(Color(0xFF000000).copy(alpha = dimAlpha.coerceIn(0f, 0.7f)))
+                    ) {}
+                }
+                Column(
+                    modifier = GlanceModifier.fillMaxSize().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = "🌸 Chu kỳ yêu thương",
-                        style = TextStyle(color = ColorProvider(Color(0xFFBE185D)), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        style = TextStyle(
+                            color = ColorProvider(if (hasBg) Color(0xFFFBCFE8) else Color(0xFFBE185D)),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     )
                     Spacer(GlanceModifier.height(4.dp))
                     Text(
                         text = title,
                         maxLines = 1,
-                        style = TextStyle(color = ColorProvider(Color(0xFF4A044E)), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        style = TextStyle(
+                            color = ColorProvider(if (hasBg) Color.White else Color(0xFF4A044E)),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     )
                     Spacer(GlanceModifier.height(2.dp))
                     Text(
                         text = subtitle,
                         maxLines = 2,
-                        style = TextStyle(color = ColorProvider(Color(0xFF831843)), fontSize = 11.5.sp)
+                        style = TextStyle(
+                            color = ColorProvider(if (hasBg) Color(0xFFF3E8FF) else Color(0xFF831843)),
+                            fontSize = 11.5.sp
+                        )
                     )
                 }
             }
@@ -248,31 +277,61 @@ class CycleSummaryWidgetReceiver : GlanceAppWidgetReceiver() {
 class PetStatusWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val (name, age, stage, streak) = WidgetStore.getPetSummary(context)
+        val bg = WidgetStore.loadBgBitmap(context)
+        val dimAlpha = WidgetStore.getBgDim(context)
+        val hasBg = bg != null
         provideContent {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .cornerRadius(22.dp)
-                    .background(Color(0xFFEDE9FE))
-                    .clickable(actionStartActivity<MainActivity>())
-                    .padding(14.dp),
+                    .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFEDE9FE))
+                    .clickable(actionStartActivity<MainActivity>()),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (bg != null) {
+                    Image(
+                        provider = ImageProvider(bg),
+                        contentDescription = "Nền widget thú cưng",
+                        contentScale = ContentScale.Crop,
+                        modifier = GlanceModifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxSize()
+                            .background(Color(0xFF000000).copy(alpha = dimAlpha.coerceIn(0f, 0.7f)))
+                    ) {}
+                }
+                Column(
+                    modifier = GlanceModifier.padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("🐱", style = TextStyle(fontSize = 26.sp))
                     Text(
                         text = name,
                         maxLines = 1,
-                        style = TextStyle(color = ColorProvider(Color(0xFF4C1D95)), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        style = TextStyle(
+                            color = ColorProvider(if (hasBg) Color.White else Color(0xFF4C1D95)),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     )
                     Text(
                         text = "$age tuổi • $stage",
                         maxLines = 1,
-                        style = TextStyle(color = ColorProvider(Color(0xFF6D28D9)), fontSize = 11.sp)
+                        style = TextStyle(
+                            color = ColorProvider(if (hasBg) Color(0xFFE9D5FF) else Color(0xFF6D28D9)),
+                            fontSize = 11.sp
+                        )
                     )
                     Text(
                         text = "🔥 $streak ngày",
-                        style = TextStyle(color = ColorProvider(Color(0xFFEA580C)), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        style = TextStyle(
+                            color = ColorProvider(if (hasBg) Color(0xFFFED7AA) else Color(0xFFEA580C)),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     )
                 }
             }

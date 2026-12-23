@@ -1,6 +1,7 @@
 package com.vn.hieuly.feature.screennote
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -39,6 +40,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.vn.hieuly.MainActivity
 import com.vn.hieuly.core.data.SessionStore
+import com.vn.hieuly.feature.extras.WidgetStore
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,6 +79,8 @@ class ScreenNoteWidget : GlanceAppWidget() {
 
         val totalCount = if (cachedNotes.isNotEmpty()) cachedNotes.size else if (bitmap != null) 1 else 0
         val displayIdx = if (cachedNotes.isNotEmpty()) activeIdx else 0
+        val bgBitmap = WidgetStore.loadBgBitmap(context)
+        val dimAlpha = WidgetStore.getBgDim(context)
 
         provideContent {
             ScreenNoteWidgetContent(
@@ -85,6 +89,8 @@ class ScreenNoteWidget : GlanceAppWidget() {
                 caption = caption,
                 timeText = timeText,
                 bitmap = bitmap,
+                bgBitmap = bgBitmap,
+                dimAlpha = dimAlpha,
                 currentIndex = displayIdx,
                 totalCount = totalCount,
             )
@@ -98,18 +104,39 @@ private fun ScreenNoteWidgetContent(
     author: String,
     caption: String,
     timeText: String,
-    bitmap: android.graphics.Bitmap?,
+    bitmap: Bitmap?,
+    bgBitmap: Bitmap?,
+    dimAlpha: Float,
     currentIndex: Int,
     totalCount: Int,
 ) {
-    Column(
+    val hasBg = bgBitmap != null
+    Box(
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(24.dp)
-            .background(Color(0xFFF3EEFF))
-            .padding(horizontal = 8.dp, vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFF3EEFF))
     ) {
+        if (bgBitmap != null) {
+            Image(
+                provider = ImageProvider(bgBitmap),
+                contentDescription = "Nền widget lời nhắc",
+                contentScale = ContentScale.Crop,
+                modifier = GlanceModifier.fillMaxSize()
+            )
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .background(Color(0xFF000000).copy(alpha = dimAlpha.coerceIn(0f, 0.7f)))
+            ) {}
+        }
+
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         if (bitmap != null) {
             // Dedicated drawing area ABOVE the info bar so strokes are NEVER covered!
             Box(
@@ -247,7 +274,7 @@ private fun ScreenNoteWidgetContent(
                     text = "Chưa có lời nhắc từ $partnerName",
                     maxLines = 1,
                     style = TextStyle(
-                        color = ColorProvider(Color(0xFF2D2150)),
+                        color = ColorProvider(if (hasBg) Color.White else Color(0xFF2D2150)),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
@@ -258,13 +285,14 @@ private fun ScreenNoteWidgetContent(
                     text = "Nét vẽ $partnerName gửi sẽ hiện ở đây • Chạm để vẽ tặng",
                     maxLines = 2,
                     style = TextStyle(
-                        color = ColorProvider(Color(0xFF6B5F8A)),
+                        color = ColorProvider(if (hasBg) Color(0xFFE9D5FF) else Color(0xFF6B5F8A)),
                         fontSize = 11.sp,
                         textAlign = TextAlign.Center
                     )
                 )
             }
         }
+    }
     }
 }
 
