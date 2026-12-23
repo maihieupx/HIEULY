@@ -479,18 +479,13 @@ object WidgetStore {
         runCatching { CycleSummaryWidget().updateAll(context) }
         runCatching { PetStatusWidget().updateAll(context) }
         runCatching { ScreenNoteWidget().updateAll(context) }
-        runCatching { MoodJarWidget().updateAll(context) }
+        runCatching { MoodJarWidgetReceiver.updateAll(context) }
     }
 
     @Volatile
     private var cachedGlassBgKey: String = ""
     @Volatile
     private var cachedGlassBgBitmap: Bitmap? = null
-
-    @Volatile
-    var liveMoodJarBounceFrame: Int = 0
-    @Volatile
-    var liveMoodJarShuffleSeed: Int = 0
 
     /**
      * Renders a Liquid Glass frosted + blurred + specular-bordered widget background bitmap
