@@ -267,6 +267,7 @@ app.get("/api/app-version", async (c) => {
     const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
       headers,
       signal: AbortSignal.timeout(4000),
+      cf: { cacheTtl: 120, cacheEverything: true } as any,
     });
     if (res.ok) {
       const rel = (await res.json()) as {
@@ -294,6 +295,38 @@ app.get("/api/app-version", async (c) => {
           downloadUrl,
           htmlUrl: rel.html_url || `https://github.com/${repo}/releases/tag/${tag}`,
           source: "github",
+        });
+      }
+    }
+  } catch {
+    // Fall through to redirect lookup
+  }
+
+  // Rate-limit-free fallback: inspect GitHub's /releases/latest 302 Location header
+  try {
+    const redir = await fetch(`https://github.com/${repo}/releases/latest`, {
+      method: "HEAD",
+      redirect: "manual",
+      headers: { "User-Agent": "HIEULY-Worker-Updater/1.0" },
+      signal: AbortSignal.timeout(4000),
+    });
+    const loc = redir.headers.get("location") || "";
+    const m = loc.match(/\/releases\/tag\/([^/?#]+)/);
+    if (m && m[1]) {
+      const tag = decodeURIComponent(m[1]).trim();
+      const version = tag.replace(/^v/i, "");
+      if (version) {
+        const assetName = `HIEULY-${tag}-release.apk`;
+        return c.json({
+          version,
+          tagName: tag,
+          title: `HIEULY ${tag}`,
+          releaseNotes: `Phiên bản mới ${tag} đã sẵn sàng trên GitHub Releases.`,
+          assetName,
+          sizeBytes: 0,
+          downloadUrl: `https://github.com/${repo}/releases/download/${tag}/${assetName}`,
+          htmlUrl: `https://github.com/${repo}/releases/tag/${tag}`,
+          source: "github-redirect",
         });
       }
     }

@@ -10,6 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -44,26 +48,74 @@ object AppUpdater {
         return false
     }
 
+    private const val GITHUB_LATEST_API = "https://api.github.com/repos/maihieupx/HIEULY/releases/latest"
+
     suspend fun checkForUpdate(
         okHttp: OkHttpClient,
         baseUrl: String,
         currentVersion: String,
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
-            val url = "${baseUrl.trimEnd('/')}/api/app-version"
-            val req = Request.Builder().url(url).get().build()
-            okHttp.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) {
-                    return@runCatching null
+            // 1) Try backend proxy first
+            val backendInfo = runCatching {
+                val url = "${baseUrl.trimEnd('/')}/api/app-version"
+                val req = Request.Builder().url(url).get().build()
+                okHttp.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@runCatching null
+                    val text = res.body?.string().orEmpty()
+                    if (text.isBlank()) return@runCatching null
+                    json.decodeFromString<AppUpdateInfo>(text)
                 }
-                val text = res.body?.string().orEmpty()
-                if (text.isBlank()) return@runCatching null
-                val info = json.decodeFromString<AppUpdateInfo>(text)
-                if (info.downloadUrl.isNotBlank() && isNewerVersion(info.version, currentVersion)) {
-                    info
-                } else {
-                    null
+            }.getOrNull()
+
+            if (backendInfo != null &&
+                backendInfo.downloadUrl.isNotBlank() &&
+                isNewerVersion(backendInfo.version, currentVersion)
+            ) {
+                return@runCatching backendInfo
+            }
+
+            // 2) Direct GitHub Releases API fallback (resilient if Worker hits GitHub API rate limit)
+            val ghInfo = runCatching {
+                val req = Request.Builder()
+                    .url(GITHUB_LATEST_API)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", "HIEULY-Android-Updater/1.0")
+                    .get()
+                    .build()
+                okHttp.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@runCatching null
+                    val text = res.body?.string().orEmpty()
+                    if (text.isBlank()) return@runCatching null
+                    val root = json.parseToJsonElement(text).jsonObject
+                    val tag = root["tag_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val version = tag.removePrefix("v").removePrefix("V")
+                    val assets = root["assets"]?.jsonArray.orEmpty()
+                    val apk = assets
+                        .mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                        .firstOrNull {
+                            it["name"]?.jsonPrimitive?.content?.lowercase()?.endsWith(".apk") == true
+                        } ?: return@runCatching null
+                    val downloadUrl = apk["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
+                    if (version.isBlank() || downloadUrl.isBlank()) return@runCatching null
+                    AppUpdateInfo(
+                        version = version,
+                        tagName = tag,
+                        title = root["name"]?.jsonPrimitive?.content.orEmpty().ifBlank { "HIEULY $tag" },
+                        releaseNotes = root["body"]?.jsonPrimitive?.content.orEmpty(),
+                        assetName = apk["name"]?.jsonPrimitive?.content.orEmpty(),
+                        sizeBytes = apk["size"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        downloadUrl = downloadUrl,
+                        htmlUrl = root["html_url"]?.jsonPrimitive?.content.orEmpty(),
+                        source = "github-direct",
+                    )
                 }
+            }.getOrNull()
+
+            if (ghInfo != null && isNewerVersion(ghInfo.version, currentVersion)) {
+                ghInfo
+            } else {
+                null
             }
         }
     }
