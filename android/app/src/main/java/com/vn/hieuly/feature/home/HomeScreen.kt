@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
@@ -169,7 +168,7 @@ fun HomeScreen(
                                 .background(if (wsConnected) Color(0xFF10B981) else Color(0xFFF59E0B), CircleShape)
                         )
                         Text(
-                            text = if (couple.isLocked) "Đã khóa 2 người • ${couple.inviteCode}" else "Chờ ghép đôi • Mã: ${couple.inviteCode}",
+                            text = if (couple.isLocked) "Đã khóa 2 người" else "Chờ ghép đôi",
                             fontSize = 12.sp,
                             color = palette.textSecondary,
                             maxLines = 1,
@@ -181,12 +180,6 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    GlassCircleIconButton(onClick = { onNavigate("extras") }) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = "Tiện ích cặp đôi", tint = Color(0xFFEC4899), modifier = Modifier.size(19.dp))
-                    }
-                    GlassCircleIconButton(onClick = { onNavigate("screen_note") }) {
-                        Icon(Icons.Default.Brush, contentDescription = "Vẽ màn hình", tint = palette.accent, modifier = Modifier.size(19.dp))
-                    }
                     GlassCircleIconButton(onClick = { onNavigate("settings") }) {
                         Icon(Icons.Default.Settings, contentDescription = "Cài đặt", tint = palette.textPrimary, modifier = Modifier.size(19.dp))
                     }
