@@ -81,17 +81,19 @@ class ScreenNoteWidget : GlanceAppWidget() {
             val refreshTick = prefs[KEY_REFRESH_TICK] ?: 0
             @Suppress("UNUSED_VARIABLE") val _tick = refreshTick
 
-            val cachedNotes = ScreenNoteHistoryStore.getPartnerNotes(context)
+            // Widget resets every midnight (00:00): only show partner notes sent TODAY!
+            val cachedNotes = ScreenNoteHistoryStore.getTodayPartnerNotes(context)
             val activeIdx = if (cachedNotes.isNotEmpty()) {
                 (storedIdx ?: ScreenNoteHistoryStore.getWidgetIndex(context, cachedNotes.size))
                     .coerceIn(0, cachedNotes.size - 1)
             } else 0
             val activeNote = cachedNotes.getOrNull(activeIdx)
 
-            // Fallback to single cached latest partner note if list is empty
+            // Fallback to single cached latest partner note ONLY if it was sent today
             val fallbackValid = activeNote == null &&
                 session.latestNoteAuthor.isNotBlank() &&
-                !session.latestNoteAuthor.equals("Bạn", ignoreCase = true)
+                !session.latestNoteAuthor.equals("Bạn", ignoreCase = true) &&
+                ScreenNoteHistoryStore.isFromToday(session.latestNoteTime)
 
             val filePath = activeNote?.filePath
                 ?: if (fallbackValid) session.latestNotePath else ""
@@ -196,19 +198,19 @@ private fun ScreenNoteWidgetContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (totalCount > 1) {
-                        val canPrev = currentIndex < totalCount - 1 // older
+                        val canNewer = currentIndex > 0 // left button -> newer
                         Box(
                             modifier = GlanceModifier
                                 .size(30.dp)
                                 .cornerRadius(15.dp)
-                                .background(if (canPrev) Color(0xFFFFFFFF) else Color(0x66FFFFFF))
-                                .clickable(actionRunCallback<OlderScreenNoteAction>()),
+                                .background(if (canNewer) Color(0xFFFFFFFF) else Color(0x66FFFFFF))
+                                .clickable(actionRunCallback<NewerScreenNoteAction>()),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "‹",
                                 style = TextStyle(
-                                    color = ColorProvider(if (canPrev) Color(0xFF4C3BA0) else Color(0xFF9F95BF)),
+                                    color = ColorProvider(if (canNewer) Color(0xFF4C3BA0) else Color(0xFF9F95BF)),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -254,19 +256,19 @@ private fun ScreenNoteWidgetContent(
 
                     if (totalCount > 1) {
                         Spacer(modifier = GlanceModifier.width(5.dp))
-                        val canNext = currentIndex > 0 // newer
+                        val canOlder = currentIndex < totalCount - 1 // right button -> older
                         Box(
                             modifier = GlanceModifier
                                 .size(30.dp)
                                 .cornerRadius(15.dp)
-                                .background(if (canNext) Color(0xFFFFFFFF) else Color(0x66FFFFFF))
-                                .clickable(actionRunCallback<NewerScreenNoteAction>()),
+                                .background(if (canOlder) Color(0xFFFFFFFF) else Color(0x66FFFFFF))
+                                .clickable(actionRunCallback<OlderScreenNoteAction>()),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "›",
                                 style = TextStyle(
-                                    color = ColorProvider(if (canNext) Color(0xFF4C3BA0) else Color(0xFF9F95BF)),
+                                    color = ColorProvider(if (canOlder) Color(0xFF4C3BA0) else Color(0xFF9F95BF)),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
                                 )

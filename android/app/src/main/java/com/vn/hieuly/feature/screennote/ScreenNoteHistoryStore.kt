@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 @Serializable
 data class CachedPartnerNote(
@@ -29,6 +32,12 @@ object ScreenNoteHistoryStore {
     fun notesDir(context: Context): File =
         File(context.filesDir, "screen_notes").apply { mkdirs() }
 
+    fun isFromToday(epochMillis: Long): Boolean {
+        if (epochMillis <= 0L) return false
+        val noteDate = Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+        return noteDate == LocalDate.now()
+    }
+
     fun getPartnerNotes(context: Context): List<CachedPartnerNote> {
         val raw = prefs(context).getString(KEY_LIST, null).orEmpty()
         if (raw.isBlank()) return emptyList()
@@ -37,6 +46,10 @@ object ScreenNoteHistoryStore {
             .filter { File(it.filePath).exists() }
             .sortedByDescending { it.createdAt }
     }
+
+    /** Widget resets every midnight (00:00 local time): only returns today's partner notes. */
+    fun getTodayPartnerNotes(context: Context): List<CachedPartnerNote> =
+        getPartnerNotes(context).filter { isFromToday(it.createdAt) }
 
     fun getWidgetIndex(context: Context, size: Int): Int {
         if (size <= 0) return 0
@@ -48,7 +61,7 @@ object ScreenNoteHistoryStore {
     }
 
     fun stepWidgetIndex(context: Context, delta: Int): Int {
-        val list = getPartnerNotes(context)
+        val list = getTodayPartnerNotes(context)
         if (list.isEmpty()) return 0
         val cur = getWidgetIndex(context, list.size)
         val next = (cur + delta).coerceIn(0, list.size - 1)
