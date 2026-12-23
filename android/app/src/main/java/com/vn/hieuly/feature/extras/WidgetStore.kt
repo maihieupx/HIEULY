@@ -275,35 +275,40 @@ object WidgetStore {
         yearMonth: YearMonth = YearMonth.now(),
         hasBg: Boolean = true,
         outW: Int = 360,
-        outH: Int = 300,
+        outH: Int = 256,
+        showHeader: Boolean = false,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val rect = RectF(2f, 2f, outW - 2f, outH - 2f)
 
-        // Subtle frosted card surface behind the calendar grid
+        // Subtle frosted Liquid Glass card surface behind the calendar grid
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (hasBg) Color.argb(66, 255, 255, 255) else Color.argb(175, 255, 255, 255)
         }
-        canvas.drawRoundRect(rect, 28f, 28f, bgPaint)
+        canvas.drawRoundRect(rect, 26f, 26f, bgPaint)
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2f
             color = if (hasBg) Color.argb(120, 255, 255, 255) else Color.argb(90, 190, 120, 155)
         }
-        canvas.drawRoundRect(rect, 28f, 28f, rimPaint)
+        canvas.drawRoundRect(rect, 26f, 26f, rimPaint)
 
         val primaryText = if (hasBg) Color.WHITE else Color.rgb(43, 34, 66)
-        val subText = if (hasBg) Color.argb(215, 245, 238, 255) else Color.rgb(95, 78, 120)
+        val subText = if (hasBg) Color.argb(220, 245, 238, 255) else Color.rgb(95, 78, 120)
 
-        // Month header
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = primaryText
-            textSize = 23f
-            isFakeBoldText = true
-            textAlign = Paint.Align.CENTER
+        val topOffset = if (showHeader) {
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = primaryText
+                textSize = 22f
+                isFakeBoldText = true
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("Tháng ${yearMonth.monthValue}, ${yearMonth.year}", outW / 2f, 30f, headerPaint)
+            34f
+        } else {
+            6f
         }
-        canvas.drawText("Tháng ${yearMonth.monthValue}, ${yearMonth.year}", outW / 2f, 34f, headerPaint)
 
         // Weekday labels (Monday first: T2..CN)
         val daysHeader = arrayOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
@@ -311,12 +316,12 @@ object WidgetStore {
         val cellW = (outW - padX * 2f) / 7f
         val wdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = subText
-            textSize = 16f
+            textSize = 16.5f
             isFakeBoldText = true
             textAlign = Paint.Align.CENTER
         }
         daysHeader.forEachIndexed { i, label ->
-            canvas.drawText(label, padX + cellW * i + cellW / 2f, 59f, wdPaint)
+            canvas.drawText(label, padX + cellW * i + cellW / 2f, topOffset + 22f, wdPaint)
         }
 
         // Day grid
@@ -325,10 +330,10 @@ object WidgetStore {
         val startOffset = firstDay.dayOfWeek.value - 1 // Monday=0 .. Sunday=6
         val daysInMonth = yearMonth.lengthOfMonth()
         val totalRows = ((startOffset + daysInMonth + 6) / 7).coerceAtLeast(5)
-        val gridTop = 68f
-        val gridBottom = outH - 36f
+        val gridTop = topOffset + 32f
+        val gridBottom = outH - 34f
         val cellH = (gridBottom - gridTop) / totalRows.toFloat()
-        val radius = minOf(cellW, cellH) * 0.43f
+        val radius = minOf(cellW, cellH) * 0.44f
 
         val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

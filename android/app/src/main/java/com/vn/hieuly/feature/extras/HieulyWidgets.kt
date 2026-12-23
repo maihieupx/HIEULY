@@ -6,31 +6,40 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.vn.hieuly.MainActivity
@@ -212,8 +221,13 @@ class LoveDaysWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = LoveDaysWidget()
 }
 
-// ---------- 2. Cycle Summary Widget (4x2: Mini Calendar Left + Gender-Aware Summary Right) ----------
+private val KEY_CYCLE_MONTH_OFFSET = intPreferencesKey("cycle_month_offset")
+
+// ---------- 2. Cycle Summary Widget (4x2: Interactive Mini Calendar Left + Gender-Aware Summary Right) ----------
 class CycleSummaryWidget : GlanceAppWidget() {
+
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val session = SessionStore(context).current()
         val user = session.user
@@ -234,11 +248,6 @@ class CycleSummaryWidget : GlanceAppWidget() {
             dimAlpha = dimAlpha,
         )
         val hasBg = bg != null
-        val calBitmap = WidgetStore.renderCycleCalendarBitmap(
-            profile = profile,
-            yearMonth = YearMonth.now(),
-            hasBg = hasBg,
-        )
 
         val pred = profile?.let { CycleCalculator.predict(it) }
         val phaseShort = when (pred?.phase) {
@@ -248,7 +257,7 @@ class CycleSummaryWidget : GlanceAppWidget() {
             CyclePhase.OVULATION -> "Rụng trứng"
             CyclePhase.LUTEAL -> "Hoàng thể"
             CyclePhase.PMS -> "Tiền kỳ (PMS)"
-            null -> ""
+            null -> "Ngày thường"
         }
 
         val tagText = if (isFemale) "🌸 Chu kỳ của bạn" else "💗 $partnerName"
@@ -256,9 +265,13 @@ class CycleSummaryWidget : GlanceAppWidget() {
         val subLine: String
         val tipLine: String
         if (pred == null) {
-            heroText = "Chưa thiết lập"
-            subLine = "Mở app để xem"
-            tipLine = if (isFemale) "Cập nhật ngày kỳ gần nhất" else "Chờ người ấy cập nhật"
+            heroText = if (isFemale) "Ngày thường" else "Hôm nay"
+            subLine = "Chưa đặt lịch kỳ"
+            tipLine = if (isFemale) {
+                "Uống đủ nước & giữ tinh thần thoải mái nhé"
+            } else {
+                "Nhắn hỏi thăm $partnerName một câu ngọt ngào"
+            }
         } else if (isFemale) {
             heroText = "Ngày ${pred.currentDayOfCycle}"
             subLine = when {
@@ -267,12 +280,12 @@ class CycleSummaryWidget : GlanceAppWidget() {
                 else -> "Còn ${pred.daysUntilNextPeriod} ngày tới kỳ"
             }
             tipLine = when (pred.phase) {
-                CyclePhase.MENSTRUAL -> "Giữ ấm & nghỉ ngơi"
-                CyclePhase.FOLLICULAR -> "Năng lượng cao, ngủ đủ"
-                CyclePhase.FERTILE -> "Dễ thụ thai • Theo dõi nhé"
-                CyclePhase.OVULATION -> "Hôm nay rụng trứng"
-                CyclePhase.PMS -> "Sắp đến kỳ • Thư giãn nhé"
-                CyclePhase.LUTEAL -> "Uống đủ nước, ngủ sớm"
+                CyclePhase.MENSTRUAL -> "Giữ ấm bụng & nghỉ ngơi sớm nhé"
+                CyclePhase.FOLLICULAR -> "Năng lượng dồi dào, giữ nhịp ngủ ngon"
+                CyclePhase.FERTILE -> "Dễ thụ thai • Lắng nghe cơ thể"
+                CyclePhase.OVULATION -> "Hôm nay rụng trứng • Uống đủ nước"
+                CyclePhase.PMS -> "Sắp đến kỳ • Ăn nhẹ, thư giãn nhé"
+                CyclePhase.LUTEAL -> "Ngày bình thường • Uống đủ nước, ngủ sớm"
             }
         } else {
             heroText = when {
@@ -282,25 +295,35 @@ class CycleSummaryWidget : GlanceAppWidget() {
             }
             subLine = "Ngày ${pred.currentDayOfCycle} • $phaseShort"
             tipLine = when (pred.phase) {
-                CyclePhase.MENSTRUAL -> "Pha trà ấm, túi chườm"
-                CyclePhase.FOLLICULAR -> "Rủ đi ăn ngon, hẹn hò"
-                CyclePhase.FERTILE -> "Nhẹ nhàng & tinh tế hơn"
-                CyclePhase.OVULATION -> "Quan tâm, khen người ấy"
-                CyclePhase.PMS -> "Đồ ngọt nhỏ & hỏi thăm"
-                CyclePhase.LUTEAL -> "Lắng nghe, nhắc ngủ sớm"
+                CyclePhase.MENSTRUAL -> "Pha trà ấm & chuẩn bị túi chườm nhé"
+                CyclePhase.FOLLICULAR -> "Ngày vui vẻ • Rủ đi ăn ngon, hẹn hò"
+                CyclePhase.FERTILE -> "Nhẹ nhàng & tinh tế bên người ấy"
+                CyclePhase.OVULATION -> "Quan tâm & dành lời khen ngọt ngào"
+                CyclePhase.PMS -> "Mua đồ ngọt nhỏ & hỏi thăm nhẹ"
+                CyclePhase.LUTEAL -> "Ngày thường • Lắng nghe, nhắc ngủ sớm"
             }
         }
 
         val phaseColor = Color(pred?.phase?.colorHex ?: 0xFFF43F5E)
+        val glassBtnBg = if (hasBg) Color(0x46FFFFFF) else Color(0xB8FFFFFF)
+        val glassBtnText = if (hasBg) Color.White else Color(0xFF4C3BA0)
 
         provideContent {
+            val prefs = currentState<Preferences>()
+            val monthOffset = prefs[KEY_CYCLE_MONTH_OFFSET] ?: 0
+            val activeMonth = YearMonth.now().plusMonths(monthOffset.toLong())
+            val calBitmap = WidgetStore.renderCycleCalendarBitmap(
+                profile = profile,
+                yearMonth = activeMonth,
+                hasBg = hasBg,
+                showHeader = false,
+            )
+
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .cornerRadius(24.dp)
                     .background(if (hasBg) Color(0xFF4C1D95) else Color(0xFFFCE7F3))
-                    .clickable(actionStartActivity<MainActivity>()),
-                contentAlignment = Alignment.Center
             ) {
                 if (bg != null) {
                     Image(
@@ -314,30 +337,94 @@ class CycleSummaryWidget : GlanceAppWidget() {
                 Row(
                     modifier = GlanceModifier
                         .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left: Mini Monthly Cycle Calendar
-                    Box(
+                    // Left: Month Switcher Row (Liquid Glass rounded buttons) + Mini Calendar
+                    Column(
                         modifier = GlanceModifier
                             .defaultWeight()
                             .fillMaxSize(),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Image(
-                            provider = ImageProvider(calBitmap),
-                            contentDescription = "Lịch chu kỳ tháng này",
-                            contentScale = ContentScale.Fit,
-                            modifier = GlanceModifier.fillMaxSize()
-                        )
+                        Row(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = GlanceModifier
+                                    .size(24.dp)
+                                    .cornerRadius(12.dp)
+                                    .background(glassBtnBg)
+                                    .clickable(actionRunCallback<PrevCycleMonthAction>()),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "‹",
+                                    style = TextStyle(
+                                        color = ColorProvider(glassBtnText),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                            Text(
+                                text = "Tháng ${activeMonth.monthValue}, ${activeMonth.year}",
+                                maxLines = 1,
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .clickable(actionRunCallback<ResetCycleMonthAction>()),
+                                style = TextStyle(
+                                    color = ColorProvider(if (hasBg) Color.White else Color(0xFF2B2242)),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                            )
+                            Box(
+                                modifier = GlanceModifier
+                                    .size(24.dp)
+                                    .cornerRadius(12.dp)
+                                    .background(glassBtnBg)
+                                    .clickable(actionRunCallback<NextCycleMonthAction>()),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "›",
+                                    style = TextStyle(
+                                        color = ColorProvider(glassBtnText),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                        Spacer(GlanceModifier.height(2.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .fillMaxWidth()
+                                .clickable(actionStartActivity<MainActivity>()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                provider = ImageProvider(calBitmap),
+                                contentDescription = "Lịch chu kỳ tháng này",
+                                contentScale = ContentScale.Fit,
+                                modifier = GlanceModifier.fillMaxSize()
+                            )
+                        }
                     }
 
                     Spacer(GlanceModifier.width(10.dp))
 
-                    // Right: Short, balanced, gender-aware summary
+                    // Right: Short, balanced, gender-aware summary (always includes reminder text!)
                     Column(
                         modifier = GlanceModifier
                             .width(136.dp)
+                            .clickable(actionStartActivity<MainActivity>())
                             .padding(end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalAlignment = Alignment.Start
@@ -392,6 +479,39 @@ class CycleSummaryWidget : GlanceAppWidget() {
                 }
             }
         }
+    }
+}
+
+class PrevCycleMonthAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[KEY_CYCLE_MONTH_OFFSET] = ((prefs[KEY_CYCLE_MONTH_OFFSET] ?: 0) - 1).coerceIn(-12, 12)
+            }
+        }
+        CycleSummaryWidget().update(context, glanceId)
+    }
+}
+
+class NextCycleMonthAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[KEY_CYCLE_MONTH_OFFSET] = ((prefs[KEY_CYCLE_MONTH_OFFSET] ?: 0) + 1).coerceIn(-12, 12)
+            }
+        }
+        CycleSummaryWidget().update(context, glanceId)
+    }
+}
+
+class ResetCycleMonthAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[KEY_CYCLE_MONTH_OFFSET] = 0
+            }
+        }
+        CycleSummaryWidget().update(context, glanceId)
     }
 }
 

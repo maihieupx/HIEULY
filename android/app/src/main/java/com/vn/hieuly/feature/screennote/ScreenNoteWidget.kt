@@ -189,11 +189,18 @@ private fun ScreenNoteWidgetContent(
                 Spacer(modifier = GlanceModifier.height(6.dp))
 
                 // Frosted liquid glass footer pill strictly below the white drawing card
+                val glassPillBg = if (hasBg) Color(0x52FFFFFF) else Color(0xDCFFFFFF)
+                val glassBtnBg = if (hasBg) Color(0x5EFFFFFF) else Color(0xFFFFFFFF)
+                val glassBtnInactiveBg = if (hasBg) Color(0x28FFFFFF) else Color(0x66FFFFFF)
+                val glassHeaderColor = if (hasBg) Color.White else Color(0xFF4C3BA0)
+                val glassCaptionColor = if (hasBg) Color(0xFFF3E8FF) else Color(0xFF211738)
+                val glassBtnInactiveText = if (hasBg) Color(0x99FFFFFF) else Color(0xFF9F95BF)
+
                 Row(
                     modifier = GlanceModifier
                         .fillMaxWidth()
                         .cornerRadius(14.dp)
-                        .background(Color(0xDCFFFFFF))
+                        .background(glassPillBg)
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -201,17 +208,17 @@ private fun ScreenNoteWidgetContent(
                         val canNewer = currentIndex > 0 // left button -> newer
                         Box(
                             modifier = GlanceModifier
-                                .size(30.dp)
-                                .cornerRadius(15.dp)
-                                .background(if (canNewer) Color(0xFFFFFFFF) else Color(0x66FFFFFF))
+                                .size(28.dp)
+                                .cornerRadius(14.dp)
+                                .background(if (canNewer) glassBtnBg else glassBtnInactiveBg)
                                 .clickable(actionRunCallback<NewerScreenNoteAction>()),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "‹",
                                 style = TextStyle(
-                                    color = ColorProvider(if (canNewer) Color(0xFF4C3BA0) else Color(0xFF9F95BF)),
-                                    fontSize = 16.sp,
+                                    color = ColorProvider(if (canNewer) glassHeaderColor else glassBtnInactiveText),
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
@@ -234,7 +241,7 @@ private fun ScreenNoteWidgetContent(
                             text = header,
                             maxLines = 1,
                             style = TextStyle(
-                                color = ColorProvider(Color(0xFF4C3BA0)),
+                                color = ColorProvider(glassHeaderColor),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
@@ -245,7 +252,7 @@ private fun ScreenNoteWidgetContent(
                                 text = caption,
                                 maxLines = 1,
                                 style = TextStyle(
-                                    color = ColorProvider(Color(0xFF211738)),
+                                    color = ColorProvider(glassCaptionColor),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     textAlign = TextAlign.Center
@@ -259,17 +266,17 @@ private fun ScreenNoteWidgetContent(
                         val canOlder = currentIndex < totalCount - 1 // right button -> older
                         Box(
                             modifier = GlanceModifier
-                                .size(30.dp)
-                                .cornerRadius(15.dp)
-                                .background(if (canOlder) Color(0xFFFFFFFF) else Color(0x66FFFFFF))
+                                .size(28.dp)
+                                .cornerRadius(14.dp)
+                                .background(if (canOlder) glassBtnBg else glassBtnInactiveBg)
                                 .clickable(actionRunCallback<OlderScreenNoteAction>()),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "›",
                                 style = TextStyle(
-                                    color = ColorProvider(if (canOlder) Color(0xFF4C3BA0) else Color(0xFF9F95BF)),
-                                    fontSize = 16.sp,
+                                    color = ColorProvider(if (canOlder) glassHeaderColor else glassBtnInactiveText),
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
