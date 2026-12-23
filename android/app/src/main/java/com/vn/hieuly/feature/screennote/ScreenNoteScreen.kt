@@ -1,11 +1,13 @@
 package com.vn.hieuly.feature.screennote
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.util.Base64
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,25 +20,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,18 +56,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.model.CoupleInfo
+import com.vn.hieuly.core.model.ScreenNote
 import com.vn.hieuly.core.model.UserProfile
 import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.GlassCircleIconButton
@@ -65,6 +80,9 @@ import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private data class NoteStroke(val points: List<Offset>, val color: Color, val width: Float)
 
@@ -88,8 +106,31 @@ fun ScreenNoteScreen(
     var caption by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
+    var historyItems by remember { mutableStateOf<List<ScreenNote>>(emptyList()) }
+    var historyLoading by remember { mutableStateOf(false) }
+    var historyFilter by remember { mutableStateOf("all") } // "all" | "partner" | "mine"
+    val thumbnailCache = remember { mutableStateMapOf<String, ImageBitmap>() }
 
     val partnerNick = couple.partnerCoupleNickname(user.id)
+
+    fun refreshHistory() {
+        scope.launch {
+            historyLoading = true
+            container.api.getScreenNotes().onSuccess { list ->
+                // Prioritize partner's notes FIRST, then my own notes (each newest -> oldest)
+                historyItems = list.sortedWith(
+                    compareBy<ScreenNote> { if (it.authorId == user.id) 1 else 0 }
+                        .thenByDescending { it.createdAt }
+                )
+            }
+            historyLoading = false
+        }
+    }
+
+    LaunchedEffect(showHistory) {
+        if (showHistory) refreshHistory()
+    }
     val inkColors = listOf(Color(0xFF7B6CCB), Color(0xFFEC4899), Color(0xFFF43F5E), Color(0xFF10B981), Color(0xFF2563EB), Color(0xFFF59E0B), Color(0xFF1F1635), Color.White)
     val bgPresets = listOf(
         "lavender" to Color(0xFFF5F0FF),
@@ -107,8 +148,11 @@ fun ScreenNoteScreen(
             title = "Vẽ lên màn hình $partnerNick",
             onBack = onBack,
             actions = {
+                GlassCircleIconButton(onClick = { showHistory = true }) {
+                    Icon(Icons.Default.History, contentDescription = "Lịch sử lời nhắc", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                }
                 GlassCircleIconButton(onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }) {
-                    Icon(Icons.Default.Undo, contentDescription = "Hoàn tác", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Hoàn tác", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
                 }
                 GlassCircleIconButton(onClick = { strokes.clear() }) {
                     Icon(Icons.Default.Clear, contentDescription = "Xóa hết", tint = palette.danger, modifier = Modifier.size(20.dp))
@@ -234,6 +278,7 @@ fun ScreenNoteScreen(
                             container.api.sendScreenNote(b64, caption, bgStyle)
                                 .onSuccess {
                                     statusMsg = "Đã gửi realtime lên màn hình $partnerNick! ❤️"
+                                    if (showHistory) refreshHistory()
                                 }
                                 .onFailure { statusMsg = it.message }
                             sending = false
@@ -244,7 +289,7 @@ fun ScreenNoteScreen(
                     shape = RoundedCornerShape(25.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
                 ) {
-                    Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(if (sending) "Đang gửi..." else "Gửi lên màn hình $partnerNick", fontWeight = FontWeight.Bold)
                 }
@@ -253,6 +298,162 @@ fun ScreenNoteScreen(
                 }
             }
         }
+    }
+
+    if (showHistory) {
+        val fmt = remember { SimpleDateFormat("HH:mm • dd/MM/yyyy", Locale.getDefault()) }
+        val filtered = remember(historyItems, historyFilter, user.id) {
+            when (historyFilter) {
+                "partner" -> historyItems.filter { it.authorId != user.id }
+                "mine" -> historyItems.filter { it.authorId == user.id }
+                else -> historyItems
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title = {
+                Text("Lịch sử lời nhắc màn hình", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "all" to "Tất cả",
+                            "partner" to "Của $partnerNick",
+                            "mine" to "Của mình"
+                        ).forEach { (key, label) ->
+                            val active = historyFilter == key
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (active) palette.accent else palette.accent.copy(alpha = 0.12f))
+                                    .clickable { historyFilter = key }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) Color.White else palette.textPrimary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    when {
+                        historyLoading && historyItems.isEmpty() -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(120.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Đang tải lịch sử...", fontSize = 13.sp, color = palette.textSecondary)
+                            }
+                        }
+                        filtered.isEmpty() -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(120.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Chưa có lời nhắc nào ở mục này.", fontSize = 13.sp, color = palette.textSecondary)
+                            }
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(filtered, key = { it.id }) { note ->
+                                    val isPartner = note.authorId != user.id
+                                    val senderLabel = if (isPartner) partnerNick else "Bạn"
+                                    val thumb = thumbnailCache[note.id]
+                                    LaunchedEffect(note.id, note.imageKey) {
+                                        if (thumbnailCache[note.id] == null && note.imageKey.isNotBlank()) {
+                                            container.api.downloadBytes(container.api.mediaUrl(note.imageKey))
+                                                .onSuccess { bytes ->
+                                                    runCatching {
+                                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                                                    }.getOrNull()?.let { thumbnailCache[note.id] = it }
+                                                }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(
+                                                if (isPartner) palette.accent.copy(alpha = 0.10f)
+                                                else Color.Gray.copy(alpha = 0.08f)
+                                            )
+                                            .padding(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 96.dp, height = 56.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color.White),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (thumb != null) {
+                                                Image(
+                                                    bitmap = thumb,
+                                                    contentDescription = "Nét vẽ từ $senderLabel",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                                                )
+                                            } else {
+                                                Text("🎨", fontSize = 16.sp)
+                                            }
+                                        }
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = senderLabel,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isPartner) palette.accent else palette.textPrimary
+                                                )
+                                                Text(
+                                                    text = fmt.format(Date(note.createdAt)),
+                                                    fontSize = 10.sp,
+                                                    color = palette.textSecondary
+                                                )
+                                            }
+                                            Text(
+                                                text = note.caption.ifBlank { "(Chỉ có nét vẽ)" },
+                                                fontSize = 12.sp,
+                                                color = palette.textPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHistory = false }) {
+                    Text("Đóng", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 
@@ -269,8 +470,9 @@ private fun renderNoteBitmapBase64(strokes: List<NoteStroke>, bgColor: Color, w:
         val maxY = allPts.maxOf { it.y }
         val contentW = (maxX - minX).coerceAtLeast(1f)
         val contentH = (maxY - minY).coerceAtLeast(1f)
-        val pad = 56f
-        val scale = minOf((w - pad * 2f) / contentW, (h - pad * 2f) / contentH, 2.0f)
+        val padX = 92f
+        val padY = 68f
+        val scale = minOf((w - padX * 2f) / contentW, (h - padY * 2f) / contentH, 1.55f)
         val offsetX = (w - contentW * scale) / 2f - minX * scale
         val offsetY = (h - contentH * scale) / 2f - minY * scale
 

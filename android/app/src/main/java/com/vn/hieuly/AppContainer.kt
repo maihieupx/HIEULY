@@ -17,6 +17,8 @@ import com.vn.hieuly.core.network.RealtimeClient
 import com.vn.hieuly.core.notifications.HieulyNotificationManager
 import com.vn.hieuly.core.notifications.MoodJarReminder
 import com.vn.hieuly.feature.extras.WidgetStore
+import com.vn.hieuly.feature.screennote.CachedPartnerNote
+import com.vn.hieuly.feature.screennote.ScreenNoteHistoryStore
 import com.vn.hieuly.feature.screennote.ScreenNoteWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -407,12 +409,25 @@ class AppContainer(val context: Context) {
 
         val url = api.mediaUrl(note.imageKey)
         val bytes = api.downloadBytes(url).getOrNull() ?: return
-        val dir = File(context.filesDir, "screen_notes").apply { mkdirs() }
+        val dir = ScreenNoteHistoryStore.notesDir(context)
         val file = File(dir, "latest_note.png")
         file.writeBytes(bytes)
+        val historyFile = File(dir, "partner_${note.id}.png")
+        historyFile.writeBytes(bytes)
 
         val resolvedAuthor = authorName.ifBlank { "Người yêu" }
         sessionStore.saveLatestScreenNote(file.absolutePath, note.caption, resolvedAuthor, note.createdAt)
+        ScreenNoteHistoryStore.upsertPartnerNote(
+            context,
+            CachedPartnerNote(
+                id = note.id,
+                authorName = resolvedAuthor,
+                caption = note.caption,
+                filePath = historyFile.absolutePath,
+                createdAt = note.createdAt,
+            ),
+            resetToNewest = true
+        )
         runCatching { ScreenNoteWidget().updateAll(context) }
 
         val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
@@ -557,6 +572,54 @@ class AppContainer(val context: Context) {
                 settingsRestoredForToken = token
             } finally {
                 applyingCloudSettings = false
+            }
+        }
+    }
+
+    /** Downloads and caches partner's recent screen notes so the widget can browse history offline. */
+    suspend fun syncPartnerScreenNotesForWidget() {
+        val sess = sessionStore.current()
+        val myId = sess.user?.id.orEmpty()
+        val couple = sess.couple ?: return
+        if (myId.isBlank() || cachedToken.isBlank()) return
+        val partnerName = couple.partnerCoupleNickname(myId).ifBlank { "Người yêu" }
+
+        api.getScreenNotes().onSuccess { list ->
+            val partnerNotes = list.filter { it.authorId != myId }.sortedByDescending { it.createdAt }.take(15)
+            val dir = ScreenNoteHistoryStore.notesDir(context)
+            val existingIds = ScreenNoteHistoryStore.getPartnerNotes(context).mapTo(HashSet()) { it.id }
+            var changed = false
+
+            partnerNotes.forEach { note ->
+                val historyFile = File(dir, "partner_${note.id}.png")
+                if (!historyFile.exists() || note.id !in existingIds) {
+                    val bytes = api.downloadBytes(api.mediaUrl(note.imageKey)).getOrNull()
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        runCatching { historyFile.writeBytes(bytes) }
+                        ScreenNoteHistoryStore.upsertPartnerNote(
+                            context,
+                            CachedPartnerNote(
+                                id = note.id,
+                                authorName = partnerName,
+                                caption = note.caption,
+                                filePath = historyFile.absolutePath,
+                                createdAt = note.createdAt,
+                            ),
+                            resetToNewest = false
+                        )
+                        changed = true
+                    }
+                }
+            }
+
+            if (changed) {
+                partnerNotes.firstOrNull()?.let { newest ->
+                    val nf = File(dir, "partner_${newest.id}.png")
+                    if (nf.exists()) {
+                        sessionStore.saveLatestScreenNote(nf.absolutePath, newest.caption, partnerName, newest.createdAt)
+                    }
+                }
+                runCatching { ScreenNoteWidget().updateAll(context) }
             }
         }
     }

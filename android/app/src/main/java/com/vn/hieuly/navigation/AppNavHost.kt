@@ -129,6 +129,7 @@ fun AppNavHost(
                 container.sessionStore.saveUser(resp.user)
                 container.sessionStore.saveCouple(resp.couple)
             }
+            container.syncPartnerScreenNotesForWidget()
         }
     }
 

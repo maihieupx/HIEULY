@@ -10,10 +10,13 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -27,6 +30,8 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -46,29 +51,42 @@ class ScreenNoteWidget : GlanceAppWidget() {
         val myId = session.user?.id.orEmpty()
         val partnerName = session.couple?.partnerCoupleNickname(myId)?.takeIf { it.isNotBlank() } ?: "Người yêu"
 
-        // Never display our own drawing on our own widget (clears legacy cached "Bạn" notes).
-        val isPartnerNote = session.latestNoteAuthor.isNotBlank() &&
+        val cachedNotes = ScreenNoteHistoryStore.getPartnerNotes(context)
+        val activeIdx = ScreenNoteHistoryStore.getWidgetIndex(context, cachedNotes.size)
+        val activeNote = cachedNotes.getOrNull(activeIdx)
+
+        // Fallback to single cached latest partner note if list is empty
+        val fallbackValid = activeNote == null &&
+            session.latestNoteAuthor.isNotBlank() &&
             !session.latestNoteAuthor.equals("Bạn", ignoreCase = true)
 
-        val noteFile = if (isPartnerNote) {
-            session.latestNotePath.takeIf { it.isNotBlank() }?.let { File(it) }
-        } else null
+        val filePath = activeNote?.filePath
+            ?: if (fallbackValid) session.latestNotePath else ""
+        val bitmap = filePath.takeIf { it.isNotBlank() }?.let { path ->
+            val f = File(path)
+            if (f.exists()) runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() else null
+        }
 
-        val bitmap = if (noteFile != null && noteFile.exists()) {
-            runCatching { BitmapFactory.decodeFile(noteFile.absolutePath) }.getOrNull()
-        } else null
-
-        val timeText = if (bitmap != null && session.latestNoteTime > 0L) {
-            SimpleDateFormat("HH:mm • dd/MM", Locale.getDefault()).format(Date(session.latestNoteTime))
+        val author = activeNote?.authorName?.ifBlank { partnerName }
+            ?: if (fallbackValid) session.latestNoteAuthor.ifBlank { partnerName } else partnerName
+        val caption = (activeNote?.caption ?: if (fallbackValid) session.latestNoteCaption else "").trim()
+        val createdAt = activeNote?.createdAt ?: if (fallbackValid) session.latestNoteTime else 0L
+        val timeText = if (bitmap != null && createdAt > 0L) {
+            SimpleDateFormat("HH:mm • dd/MM", Locale.getDefault()).format(Date(createdAt))
         } else ""
+
+        val totalCount = if (cachedNotes.isNotEmpty()) cachedNotes.size else if (bitmap != null) 1 else 0
+        val displayIdx = if (cachedNotes.isNotEmpty()) activeIdx else 0
 
         provideContent {
             ScreenNoteWidgetContent(
                 partnerName = partnerName,
-                author = if (bitmap != null) session.latestNoteAuthor.ifBlank { partnerName } else partnerName,
-                caption = if (bitmap != null) session.latestNoteCaption.trim() else "",
+                author = author,
+                caption = caption,
                 timeText = timeText,
-                bitmap = bitmap
+                bitmap = bitmap,
+                currentIndex = displayIdx,
+                totalCount = totalCount,
             )
         }
     }
@@ -81,77 +99,140 @@ private fun ScreenNoteWidgetContent(
     caption: String,
     timeText: String,
     bitmap: android.graphics.Bitmap?,
+    currentIndex: Int,
+    totalCount: Int,
 ) {
-    Box(
+    Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .cornerRadius(24.dp)
             .background(Color(0xFFF3EEFF))
-            .clickable(actionStartActivity<MainActivity>()),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (bitmap != null) {
-            // Fit drawing cleanly without cropping strokes on any widget aspect ratio
-            Image(
-                provider = ImageProvider(bitmap),
-                contentDescription = "Lời nhắc vẽ từ $author",
-                contentScale = ContentScale.Fit,
+            // Dedicated drawing area ABOVE the info bar so strokes are NEVER covered!
+            Box(
                 modifier = GlanceModifier
-                    .fillMaxSize()
-                    .padding(6.dp)
-            )
-            Column(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxWidth()
+                    .defaultWeight()
+                    .cornerRadius(16.dp)
+                    .background(Color(0xFFFFFFFF))
+                    .clickable(actionStartActivity<MainActivity>()),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
+                Image(
+                    provider = ImageProvider(bitmap),
+                    contentDescription = "Lời nhắc vẽ từ $author",
+                    contentScale = ContentScale.Fit,
                     modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .cornerRadius(14.dp)
-                        .background(Color(0xD8FFFFFF))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        .fillMaxSize()
+                        .padding(6.dp)
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.height(5.dp))
+
+            // Compact footer bar strictly below the drawing with prev/next navigation
+            Row(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .cornerRadius(12.dp)
+                    .background(Color(0xFFE7DFFF))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (totalCount > 1) {
+                    val canPrev = currentIndex < totalCount - 1 // older
+                    Box(
+                        modifier = GlanceModifier
+                            .size(26.dp)
+                            .cornerRadius(13.dp)
+                            .background(if (canPrev) Color(0xFFFFFFFF) else Color(0x66FFFFFF))
+                            .clickable(actionRunCallback<OlderScreenNoteAction>()),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = if (timeText.isNotBlank()) "$author • $timeText" else author,
-                            maxLines = 1,
+                            text = "‹",
                             style = TextStyle(
-                                color = ColorProvider(Color(0xFF5B4BB7)),
-                                fontSize = 11.sp,
+                                color = ColorProvider(if (canPrev) Color(0xFF4C3BA0) else Color(0xFF9F95BF)),
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         )
-                        if (caption.isNotBlank()) {
-                            Spacer(modifier = GlanceModifier.height(1.dp))
-                            Text(
-                                text = caption,
-                                maxLines = 1,
-                                style = TextStyle(
-                                    color = ColorProvider(Color(0xFF1F1635)),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                    }
+                    Spacer(modifier = GlanceModifier.width(5.dp))
+                }
+
+                Column(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .clickable(actionStartActivity<MainActivity>()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val header = buildString {
+                        append(author)
+                        if (timeText.isNotBlank()) append(" • $timeText")
+                        if (totalCount > 1) append("  (${currentIndex + 1}/$totalCount)")
+                    }
+                    Text(
+                        text = header,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = ColorProvider(Color(0xFF4C3BA0)),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                    )
+                    if (caption.isNotBlank()) {
+                        Text(
+                            text = caption,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(Color(0xFF211738)),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
                             )
-                        }
+                        )
+                    }
+                }
+
+                if (totalCount > 1) {
+                    Spacer(modifier = GlanceModifier.width(5.dp))
+                    val canNext = currentIndex > 0 // newer
+                    Box(
+                        modifier = GlanceModifier
+                            .size(26.dp)
+                            .cornerRadius(13.dp)
+                            .background(if (canNext) Color(0xFFFFFFFF) else Color(0x66FFFFFF))
+                            .clickable(actionRunCallback<NewerScreenNoteAction>()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "›",
+                            style = TextStyle(
+                                color = ColorProvider(if (canNext) Color(0xFF4C3BA0) else Color(0xFF9F95BF)),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
                     }
                 }
             }
         } else {
-            // Balanced, centered empty state waiting for partner's drawing
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .clickable(actionStartActivity<MainActivity>())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
                     modifier = GlanceModifier
-                        .cornerRadius(18.dp)
+                        .cornerRadius(16.dp)
                         .background(Color(0xFFE4DAFF))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
@@ -184,6 +265,20 @@ private fun ScreenNoteWidgetContent(
                 )
             }
         }
+    }
+}
+
+class OlderScreenNoteAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        ScreenNoteHistoryStore.stepWidgetIndex(context, +1)
+        ScreenNoteWidget().update(context, glanceId)
+    }
+}
+
+class NewerScreenNoteAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        ScreenNoteHistoryStore.stepWidgetIndex(context, -1)
+        ScreenNoteWidget().update(context, glanceId)
     }
 }
 
