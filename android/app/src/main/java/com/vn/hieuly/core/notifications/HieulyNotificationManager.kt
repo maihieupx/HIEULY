@@ -52,7 +52,7 @@ object HieulyNotificationManager {
 
         val noteChannel = NotificationChannel(
             CHANNEL_SCREEN_NOTE,
-            "Lời nhắc vẽ lên màn hình",
+            "Note màn hình khóa",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Hiển thị nét vẽ realtime từ người yêu trên màn hình khóa"
@@ -137,7 +137,7 @@ object HieulyNotificationManager {
         caption: String,
         bitmap: Bitmap?,
     ) {
-        val title = "$authorName vừa vẽ lên màn hình của bạn ❤️"
+        val title = "$authorName vừa gửi Note mới ❤️"
         val body = caption.ifBlank { "Chạm để xem và vẽ lại cho người ấy" }
         UnreadActivityStore.add(context, title, body, "screen_note")
         if (!canPostNotifications(context)) return

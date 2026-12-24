@@ -105,7 +105,7 @@ fun CoupleHubScreen(
     val tiles = remember {
         listOf(
             HubTile("wishlist", "Wishlist", "Món đồ mong muốn của hai bạn", Icons.Rounded.CardGiftcard, Color(0xFFF43F5E)),
-            HubTile("screen_note", "Vẽ lên màn hình", "Lời nhắc nét vẽ realtime", Icons.Rounded.Brush, Color(0xFF2563EB)),
+            HubTile("screen_note", "Note", "Vẽ & gửi Note realtime", Icons.Rounded.Brush, Color(0xFF2563EB)),
             HubTile("chat", "Box Chat", "Nhắn tin & gửi sticker vẽ", Icons.Rounded.ChatBubble, Color(0xFFEC4899)),
             HubTile("daily_question", "Câu hỏi mỗi ngày", "Cùng trả lời để mở khóa", Icons.Rounded.MarkEmailRead, Color(0xFFDB2777)),
             HubTile("memories", "Album kỷ niệm", "Dòng thời gian của 2 đứa", Icons.Rounded.PhotoLibrary, Color(0xFF8B5CF6)),

@@ -513,7 +513,7 @@ fun SettingsScreen(
             tintAlpha = 0.72f
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Lời nhắc màn hình khóa & Máy chủ", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Text("Note màn hình khóa & Máy chủ", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Thông báo nét vẽ trên màn hình khóa", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
                     LiquidGlassSwitch(

@@ -6,11 +6,18 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.util.Base64
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -113,6 +121,7 @@ fun ScreenNoteScreen(
     var sending by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var showHistory by remember { mutableStateOf(false) }
+    var activeToolPanel by remember { mutableStateOf<String?>(null) } // null | "color" | "brush" | "bg"
     var historyItems by remember { mutableStateOf<List<ScreenNote>>(emptyList()) }
     var historyLoading by remember { mutableStateOf(false) }
     var historyFilter by remember { mutableStateOf("all") } // "all" | "partner" | "mine"
@@ -134,13 +143,36 @@ fun ScreenNoteScreen(
     LaunchedEffect(showHistory) {
         if (showHistory) refreshHistory()
     }
-    val inkColors = listOf(Color(0xFF7B6CCB), Color(0xFFEC4899), Color(0xFFF43F5E), Color(0xFF10B981), Color(0xFF2563EB), Color(0xFFF59E0B), Color(0xFF1F1635), Color.White)
+
+    // Rich Apple Notes-inspired ink palette (scrollable horizontal strip)
+    val inkColors = listOf(
+        Color(0xFF1C1C1E), // Apple Black
+        Color(0xFF636366), // Graphite
+        Color(0xFF8E8E93), // Silver Gray
+        Color(0xFFFFFFFF), // White
+        Color(0xFFFF3B30), // System Red
+        Color(0xFFFF6961), // Coral
+        Color(0xFFFF9500), // Tangerine
+        Color(0xFFFFCC00), // Sun Yellow
+        Color(0xFF34C759), // Apple Green
+        Color(0xFF30B0C7), // Teal
+        Color(0xFF007AFF), // System Blue
+        Color(0xFF5AC8FA), // Sky Blue
+        Color(0xFF5856D6), // Indigo
+        Color(0xFFAF52DE), // Purple
+        Color(0xFF7B6CCB), // Soft Lavender
+        Color(0xFFFF2D55), // Magenta Pink
+        Color(0xFFFF9BB5), // Pastel Pink
+        Color(0xFFA2845E), // Espresso Brown
+    )
+    val brushPresets = listOf(4f, 8f, 12f, 20f, 30f)
     val bgPresets = listOf(
         "white" to Color.White,
-        "lavender" to Color(0xFFF5F0FF),
-        "pink" to Color(0xFFFFEFF6),
         "cream" to Color(0xFFFFF8EC),
-        "midnight" to Color(0xFF18122B)
+        "pink" to Color(0xFFFFEFF6),
+        "lavender" to Color(0xFFF5F0FF),
+        "mint" to Color(0xFFECFDF5),
+        "midnight" to Color(0xFF18122B),
     )
 
     Column(
@@ -149,17 +181,11 @@ fun ScreenNoteScreen(
             .padding(bottom = 100.dp)
     ) {
         HieulyTopBar(
-            title = "Vẽ lên màn hình $partnerNick",
+            title = "Note",
             onBack = onBack,
             actions = {
                 GlassCircleIconButton(onClick = { showHistory = true }) {
-                    Icon(Icons.Default.History, contentDescription = "Lịch sử lời nhắc", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
-                }
-                GlassCircleIconButton(onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Hoàn tác", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
-                }
-                GlassCircleIconButton(onClick = { strokes.clear() }) {
-                    Icon(Icons.Default.Clear, contentDescription = "Xóa hết", tint = palette.danger, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.History, contentDescription = "Lịch sử Note", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
                 }
             }
         )
@@ -226,7 +252,7 @@ fun ScreenNoteScreen(
             }
             if (strokes.isEmpty() && activePoints.isEmpty() && drawTick >= 0) {
                 Text(
-                    text = "Vẽ lời nhắn dễ thương để hiện realtime trên màn hình khóa $partnerNick ❤️",
+                    text = "Vẽ Note dễ thương để hiện realtime trên màn hình khóa $partnerNick ❤️",
                     color = if (bgStyle == "midnight") Color.White.copy(alpha = 0.6f) else Color(0xFF7C7394),
                     fontSize = 13.sp,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
@@ -234,6 +260,7 @@ fun ScreenNoteScreen(
             }
         }
 
+        // Apple Notes-style compact Liquid Glass Toolbox
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -241,53 +268,247 @@ fun ScreenNoteScreen(
             cornerRadius = 26.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Color palette + Background presets
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Expandable Horizontal Color Palette (Apple Notes style)
+                AnimatedVisibility(
+                    visible = activeToolPanel == "color",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-                    inkColors.forEach { c ->
-                        Box(
-                            modifier = Modifier
-                                .size(if (activeColor == c) 32.dp else 25.dp)
-                                .background(c, CircleShape)
-                                .border(1.5.dp, if (activeColor == c) palette.accent else Color.Gray.copy(alpha = 0.3f), CircleShape)
-                                .clickable { activeColor = c }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        inkColors.forEach { c ->
+                            val selected = activeColor == c
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 34.dp else 28.dp)
+                                    .clip(CircleShape)
+                                    .background(c)
+                                    .border(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) palette.accent else Color.Gray.copy(alpha = 0.35f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { activeColor = c }
+                            )
+                        }
+                    }
+                }
+
+                // Expandable Horizontal Brush Thickness Picker (Apple Notes style)
+                AnimatedVisibility(
+                    visible = activeToolPanel == "brush",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            brushPresets.forEach { sizePx ->
+                                val selected = kotlin.math.abs(brushSize - sizePx) < 1.5f
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) palette.accent.copy(alpha = 0.18f) else Color.Transparent)
+                                        .clickable { brushSize = sizePx },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size((sizePx * 0.72f).coerceIn(5f, 22f).dp)
+                                            .background(activeColor.let { if (it == Color.White && !palette.isDark) Color(0xFF3E3550) else it }, CircleShape)
+                                    )
+                                }
+                            }
+                        }
+                        Slider(
+                            value = brushSize,
+                            onValueChange = { brushSize = it },
+                            valueRange = 3f..34f,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+
+                // Expandable Horizontal Paper Background Picker
+                AnimatedVisibility(
+                    visible = activeToolPanel == "bg",
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-                    Text("Nền:", fontSize = 12.sp, color = palette.textSecondary)
-                    bgPresets.forEach { (key, col) ->
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .background(col, RoundedCornerShape(8.dp))
-                                .border(2.dp, if (bgStyle == key) palette.accent else Color.Gray.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                .clickable { bgStyle = key; bgColor = col }
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Nền:", fontSize = 12.sp, color = palette.textSecondary, fontWeight = FontWeight.Medium)
+                        bgPresets.forEach { (key, col) ->
+                            val selected = bgStyle == key
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(col)
+                                    .border(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) palette.accent else Color.Gray.copy(alpha = 0.3f),
+                                        shape = RoundedCornerShape(9.dp)
+                                    )
+                                    .clickable { bgStyle = key; bgColor = col }
+                            )
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text("Nét", fontSize = 12.sp, color = palette.textSecondary)
-                    Slider(
-                        value = brushSize,
-                        onValueChange = { brushSize = it },
-                        valueRange = 4f..32f,
-                        modifier = Modifier.weight(1f)
+                }
+
+                // Main single-row Apple Notes-style Toolbar (Undo, Clear All, Background, Brush Size, Color Picker)
+                val rainbowBrush = remember {
+                    Brush.sweepGradient(
+                        listOf(
+                            Color(0xFFFF3B30),
+                            Color(0xFFFF9500),
+                            Color(0xFFFFCC00),
+                            Color(0xFF34C759),
+                            Color(0xFF007AFF),
+                            Color(0xFFAF52DE),
+                            Color(0xFFFF2D55),
+                            Color(0xFFFF3B30),
+                        )
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Undo
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f))
+                            .clickable(enabled = strokes.isNotEmpty()) {
+                                if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = "Hoàn tác",
+                            tint = if (strokes.isNotEmpty()) palette.textPrimary else palette.textSecondary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+
+                    // Clear All
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f))
+                            .clickable(enabled = strokes.isNotEmpty()) { strokes.clear() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteSweep,
+                            contentDescription = "Xóa toàn bộ chữ",
+                            tint = if (strokes.isNotEmpty()) palette.danger else palette.danger.copy(alpha = 0.35f),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+
+                    // Paper Background Selector button
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (activeToolPanel == "bg") palette.accent.copy(alpha = 0.18f)
+                                else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f)
+                            )
+                            .clickable { activeToolPanel = if (activeToolPanel == "bg") null else "bg" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(bgColor)
+                                .border(1.5.dp, Color.Gray.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        )
+                    }
+
+                    // Brush Thickness Selector button
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (activeToolPanel == "brush") palette.accent.copy(alpha = 0.18f)
+                                else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f)
+                            )
+                            .clickable { activeToolPanel = if (activeToolPanel == "brush") null else "brush" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size((brushSize * 0.72f).coerceIn(6f, 22f).dp)
+                                .background(
+                                    activeColor.let { if (it == Color.White && !palette.isDark) Color(0xFF3E3550) else it },
+                                    CircleShape
+                                )
+                        )
+                    }
+
+                    // Iconic Apple Notes Color Wheel Button
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (activeToolPanel == "color") palette.accent.copy(alpha = 0.18f)
+                                else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f)
+                            )
+                            .clickable { activeToolPanel = if (activeToolPanel == "color") null else "color" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .border(width = 3.dp, brush = rainbowBrush, shape = CircleShape)
+                                .padding(5.dp)
+                                .clip(CircleShape)
+                                .background(activeColor)
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = caption,
                     onValueChange = { caption = it.take(100) },
-                    placeholder = { Text("Lời nhắc ngắn (ví dụ: Nhớ uống nước nha!)") },
+                    placeholder = { Text("Ghi chú ngắn (ví dụ: Nhớ uống nước nha!)") },
                     singleLine = true,
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -300,7 +521,7 @@ fun ScreenNoteScreen(
                             val b64 = renderNoteBitmapBase64(strokes, bgColor, 960, 540)
                             container.api.sendScreenNote(b64, caption, bgStyle)
                                 .onSuccess {
-                                    statusMsg = "Đã gửi realtime lên màn hình $partnerNick! ❤️"
+                                    statusMsg = "Đã gửi Note realtime tới $partnerNick! ❤️"
                                     if (showHistory) refreshHistory()
                                 }
                                 .onFailure { statusMsg = it.message }
@@ -308,13 +529,13 @@ fun ScreenNoteScreen(
                         }
                     },
                     enabled = !sending && (strokes.isNotEmpty() || caption.isNotBlank()),
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(25.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (sending) "Đang gửi..." else "Gửi lên màn hình $partnerNick", fontWeight = FontWeight.Bold)
+                    Text(if (sending) "Đang gửi..." else "Gửi Note tới $partnerNick", fontWeight = FontWeight.Bold)
                 }
                 if (statusMsg != null) {
                     Text(statusMsg!!, fontSize = 12.sp, color = palette.accent, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -335,7 +556,7 @@ fun ScreenNoteScreen(
         AlertDialog(
             onDismissRequest = { showHistory = false },
             title = {
-                Text("Lịch sử lời nhắc màn hình", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Lịch sử Note", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
