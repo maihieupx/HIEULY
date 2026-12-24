@@ -11,7 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,11 +46,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,9 +101,12 @@ fun ScreenNoteScreen(
     val scope = rememberCoroutineScope()
 
     val strokes = remember { mutableStateListOf<NoteStroke>() }
-    var activePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    val activePoints = remember { ArrayList<Offset>() }
+    var drawTick by remember { mutableIntStateOf(0) }
     var activeColor by remember { mutableStateOf(Color(0xFF7B6CCB)) }
     var brushSize by remember { mutableFloatStateOf(12f) }
+    val currentColor by rememberUpdatedState(activeColor)
+    val currentBrushSize by rememberUpdatedState(brushSize)
     var bgColor by remember { mutableStateOf(Color.White) }
     var bgStyle by remember { mutableStateOf("white") }
     var caption by remember { mutableStateOf("") }
@@ -158,7 +164,7 @@ fun ScreenNoteScreen(
             }
         )
 
-        // Canvas area
+        // Canvas area — zero touch-slop, instant dot on tap, smooth quadratic Bezier curves at 120 FPS
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -167,39 +173,58 @@ fun ScreenNoteScreen(
                 .clip(RoundedCornerShape(28.dp))
                 .background(bgColor)
                 .border(1.5.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(28.dp))
-                .pointerInput(activeColor, brushSize) {
-                    detectDragGestures(
-                        onDragStart = { offset -> activePoints = listOf(offset) },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            activePoints = activePoints + change.position
-                        },
-                        onDragEnd = {
-                            if (activePoints.size > 1) {
-                                strokes.add(NoteStroke(activePoints, activeColor, brushSize))
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        activePoints.clear()
+                        activePoints.add(down.position)
+                        drawTick++
+
+                        val pointerId = down.id
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
                             }
-                            activePoints = emptyList()
+                            change.historical.forEach { hist ->
+                                val last = activePoints.lastOrNull()
+                                if (last == null || (hist.position - last).getDistanceSquared() >= 1f) {
+                                    activePoints.add(hist.position)
+                                }
+                            }
+                            val last = activePoints.lastOrNull()
+                            if (last == null || (change.position - last).getDistanceSquared() >= 1f) {
+                                activePoints.add(change.position)
+                            }
+                            change.consume()
+                            drawTick++
                         }
-                    )
+
+                        if (activePoints.isNotEmpty()) {
+                            strokes.add(NoteStroke(activePoints.toList(), currentColor, currentBrushSize))
+                            activePoints.clear()
+                            drawTick++
+                        }
+                    }
                 }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                // Read drawTick so Canvas invalidates immediately on every touch sample with 0 list copies
+                val tick = drawTick
+                @Suppress("UNUSED_EXPRESSION")
+                tick
+
                 strokes.forEach { s ->
-                    val path = Path().apply {
-                        s.points.firstOrNull()?.let { moveTo(it.x, it.y) }
-                        s.points.drop(1).forEach { lineTo(it.x, it.y) }
-                    }
-                    drawPath(path, s.color, style = Stroke(s.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawSmoothStroke(s.points, s.color, s.width)
                 }
-                if (activePoints.size > 1) {
-                    val path = Path().apply {
-                        moveTo(activePoints.first().x, activePoints.first().y)
-                        activePoints.drop(1).forEach { lineTo(it.x, it.y) }
-                    }
-                    drawPath(path, activeColor, style = Stroke(brushSize, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if (activePoints.isNotEmpty()) {
+                    drawSmoothStroke(activePoints, currentColor, currentBrushSize)
                 }
             }
-            if (strokes.isEmpty() && activePoints.isEmpty()) {
+            if (strokes.isEmpty() && activePoints.isEmpty() && drawTick >= 0) {
                 Text(
                     text = "Vẽ lời nhắn dễ thương để hiện realtime trên màn hình khóa $partnerNick ❤️",
                     color = if (bgStyle == "midnight") Color.White.copy(alpha = 0.6f) else Color(0xFF7C7394),
@@ -455,6 +480,33 @@ fun ScreenNoteScreen(
     }
 }
 
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSmoothStroke(
+    points: List<Offset>,
+    color: Color,
+    width: Float,
+) {
+    if (points.isEmpty()) return
+    if (points.size == 1) {
+        drawCircle(color = color, radius = width / 2f, center = points[0])
+        return
+    }
+    val path = Path().apply {
+        moveTo(points[0].x, points[0].y)
+        if (points.size == 2) {
+            lineTo(points[1].x, points[1].y)
+        } else {
+            for (i in 1 until points.size - 1) {
+                val p = points[i]
+                val next = points[i + 1]
+                quadraticTo(p.x, p.y, (p.x + next.x) * 0.5f, (p.y + next.y) * 0.5f)
+            }
+            val last = points.last()
+            lineTo(last.x, last.y)
+        }
+    }
+    drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
 private fun renderNoteBitmapBase64(strokes: List<NoteStroke>, bgColor: Color, w: Int, h: Int): String {
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(bmp)
@@ -475,17 +527,42 @@ private fun renderNoteBitmapBase64(strokes: List<NoteStroke>, bgColor: Color, w:
         val offsetY = (h - contentH * scale) / 2f - minY * scale
 
         strokes.forEach { s ->
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = s.color.toArgb()
-                style = Paint.Style.STROKE
-                strokeWidth = (s.width * scale).coerceAtLeast(6f)
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
+            val strokeW = (s.width * scale).coerceAtLeast(6f)
+            if (s.points.size == 1) {
+                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = s.color.toArgb()
+                    style = Paint.Style.FILL
+                }
+                val pt = s.points[0]
+                c.drawCircle(offsetX + pt.x * scale, offsetY + pt.y * scale, strokeW / 2f, dotPaint)
+            } else if (s.points.size > 1) {
+                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = s.color.toArgb()
+                    style = Paint.Style.STROKE
+                    strokeWidth = strokeW
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                val path = AndroidPath()
+                path.moveTo(offsetX + s.points[0].x * scale, offsetY + s.points[0].y * scale)
+                if (s.points.size == 2) {
+                    path.lineTo(offsetX + s.points[1].x * scale, offsetY + s.points[1].y * scale)
+                } else {
+                    for (i in 1 until s.points.size - 1) {
+                        val pt = s.points[i]
+                        val next = s.points[i + 1]
+                        path.quadTo(
+                            offsetX + pt.x * scale,
+                            offsetY + pt.y * scale,
+                            offsetX + (pt.x + next.x) * 0.5f * scale,
+                            offsetY + (pt.y + next.y) * 0.5f * scale,
+                        )
+                    }
+                    val last = s.points.last()
+                    path.lineTo(offsetX + last.x * scale, offsetY + last.y * scale)
+                }
+                c.drawPath(path, p)
             }
-            val path = AndroidPath()
-            s.points.firstOrNull()?.let { path.moveTo(offsetX + it.x * scale, offsetY + it.y * scale) }
-            s.points.drop(1).forEach { path.lineTo(offsetX + it.x * scale, offsetY + it.y * scale) }
-            c.drawPath(path, p)
         }
     }
     val out = ByteArrayOutputStream()
