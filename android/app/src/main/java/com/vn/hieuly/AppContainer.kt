@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import com.vn.hieuly.core.network.HieulyApiClient
 import com.vn.hieuly.core.network.RealtimeClient
 import com.vn.hieuly.core.notifications.HieulyNotificationManager
+import com.vn.hieuly.core.notifications.HieulyRealtimeService
 import com.vn.hieuly.core.notifications.MoodJarReminder
 import com.vn.hieuly.feature.extras.WidgetStore
 import com.vn.hieuly.feature.screennote.CachedPartnerNote
@@ -167,7 +168,10 @@ class AppContainer(val context: Context) {
                 }
                 if (sess.token.isNotBlank() && sess.couple != null) {
                     realtime.connect()
+                    HieulyRealtimeService.start(context)
                     MoodJarReminder.ensureScheduled(context)
+                } else if (sess.token.isBlank()) {
+                    HieulyRealtimeService.stop(context)
                 }
             }
         }

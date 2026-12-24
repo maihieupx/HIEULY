@@ -80,6 +80,18 @@ class RealtimeClient(
         openSocket(url)
     }
 
+    /** Immediately tears down stale sockets and opens a fresh WebSocket (e.g. on Wi-Fi <-> 5G switch). */
+    @Synchronized
+    fun reconnectNow() {
+        val token = tokenProvider()
+        if (token.isBlank()) return
+        shouldRun = true
+        backoffMs = 1000L
+        reconnectJob?.cancel()
+        val url = buildWsUrl(token)
+        openSocket(url)
+    }
+
     @Synchronized
     fun disconnect() {
         shouldRun = false

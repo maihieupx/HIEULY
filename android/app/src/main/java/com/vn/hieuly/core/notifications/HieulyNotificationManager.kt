@@ -13,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -24,12 +25,21 @@ import java.util.concurrent.atomic.AtomicInteger
 
 object HieulyNotificationManager {
     private const val CHANNEL_SCREEN_NOTE = "hieuly_screen_note_v3"
-    private const val CHANNEL_CHAT = "hieuly_chat_v3"
     private const val CHANNEL_UPDATES = "hieuly_updates_v3"
     private const val CHANNEL_MOOD_REMINDER = "hieuly_mood_reminder_v3"
 
     const val MOOD_REMINDER_NOTIF_ID = 1999
     private val nextId = AtomicInteger(2000)
+
+    private fun brieflyWakeCpu(context: Context) {
+        runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            @Suppress("DEPRECATION")
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HIEULY:NotifWake")
+            wl.setReferenceCounted(false)
+            wl.acquire(2500L)
+        }
+    }
 
     private fun defaultSoundUri(): Uri =
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -42,8 +52,8 @@ object HieulyNotificationManager {
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // Remove legacy v2 channels so the new v3 channels enforce heads-up + system default sound
-        listOf("hieuly_screen_note_v2", "hieuly_chat_v2", "hieuly_updates_v2").forEach { oldId ->
+        // Remove legacy v2 channels & removed chat channel
+        listOf("hieuly_screen_note_v2", "hieuly_chat_v2", "hieuly_chat_v3", "hieuly_updates_v2").forEach { oldId ->
             runCatching { nm.deleteNotificationChannel(oldId) }
         }
         val soundUri = defaultSoundUri()
@@ -56,19 +66,6 @@ object HieulyNotificationManager {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Hiển thị nét vẽ realtime từ người yêu trên màn hình khóa"
-            setSound(soundUri, audioAttrs)
-            enableVibration(true)
-            vibrationPattern = pattern
-            enableLights(true)
-            setShowBadge(true)
-            lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
-        }
-        val chatChannel = NotificationChannel(
-            CHANNEL_CHAT,
-            "Tin nhắn cặp đôi",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Thông báo tin nhắn, ảnh và nét vẽ mới từ người yêu"
             setSound(soundUri, audioAttrs)
             enableVibration(true)
             vibrationPattern = pattern
@@ -103,7 +100,7 @@ object HieulyNotificationManager {
             lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannels(
-            listOf(noteChannel, chatChannel, updatesChannel, moodReminderChannel)
+            listOf(noteChannel, updatesChannel, moodReminderChannel)
         )
     }
 
@@ -141,6 +138,7 @@ object HieulyNotificationManager {
         val body = caption.ifBlank { "Chạm để xem và vẽ lại cho người ấy" }
         UnreadActivityStore.add(context, title, body, "screen_note")
         if (!canPostNotifications(context)) return
+        brieflyWakeCpu(context)
         ensureChannels(context)
         runCatching {
             val builder = NotificationCompat.Builder(context, CHANNEL_SCREEN_NOTE)
@@ -168,29 +166,6 @@ object HieulyNotificationManager {
         }
     }
 
-    fun showChatNotification(context: Context, senderName: String, message: String) {
-        UnreadActivityStore.add(context, senderName, message, "chat")
-        if (!canPostNotifications(context)) return
-        ensureChannels(context)
-        runCatching {
-            val notif = NotificationCompat.Builder(context, CHANNEL_CHAT)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle(senderName)
-                .setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setSound(defaultSoundUri())
-                .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOnlyAlertOnce(false)
-                .setAutoCancel(true)
-                .setContentIntent(openAppIntent(context, "chat"))
-                .build()
-            NotificationManagerCompat.from(context).notify(nextId.incrementAndGet(), notif)
-        }
-    }
-
     fun showUpdateNotification(
         context: Context,
         title: String,
@@ -199,6 +174,7 @@ object HieulyNotificationManager {
     ) {
         UnreadActivityStore.add(context, title, body, route)
         if (!canPostNotifications(context)) return
+        brieflyWakeCpu(context)
         ensureChannels(context)
         runCatching {
             val notif = NotificationCompat.Builder(context, CHANNEL_UPDATES)
@@ -206,8 +182,8 @@ object HieulyNotificationManager {
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_EVENT)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setSound(defaultSoundUri())
                 .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE or NotificationCompat.DEFAULT_LIGHTS)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -227,6 +203,7 @@ object HieulyNotificationManager {
     ) {
         UnreadActivityStore.add(context, title, body, "mood", stableId = stableId, isTask = true)
         if (!canPostNotifications(context)) return
+        brieflyWakeCpu(context)
         ensureChannels(context)
         runCatching {
             val notif = NotificationCompat.Builder(context, CHANNEL_MOOD_REMINDER)

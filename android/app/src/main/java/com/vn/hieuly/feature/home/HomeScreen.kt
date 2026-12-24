@@ -307,6 +307,176 @@ fun HomeScreen(
                         textAlign = TextAlign.Center
                     )
                 }
+
+                // Merged Unread Notifications & Incomplete Tasks inside the same Liquid Glass card!
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = if (palette.isDark) 0.18f else 0.45f))
+                )
+                Spacer(Modifier.height(14.dp))
+
+                val noticeTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (pendingNotices.isNotEmpty()) Icons.Default.Notifications else Icons.Default.NotificationsNone,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = "Thông báo chưa xem",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = palette.textPrimary
+                            )
+                            if (pendingNotices.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color(0xFFEC4899), CircleShape)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${pendingNotices.size}",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                        if (pendingNotices.any { !it.isTask }) {
+                            Text(
+                                text = "Đã xem hết",
+                                fontSize = 12.sp,
+                                color = palette.accent,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable {
+                                    UnreadActivityStore.clearAllNonTasks(context)
+                                }
+                            )
+                        }
+                    }
+
+                    if (pendingNotices.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .background(
+                                    Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.28f),
+                                    RoundedCornerShape(16.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Bạn đã xem và hoàn thành hết thông báo rồi",
+                                fontSize = 12.5.sp,
+                                color = palette.textSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                    } else {
+                        pendingNotices.take(6).forEach { notice: PendingNotice ->
+                            val (icon, tint) = when (notice.route) {
+                                "screen_note" -> Icons.Default.Brush to Color(0xFF2563EB)
+                                "mood" -> Icons.Default.Mood to Color(0xFFF59E0B)
+                                "cycle" -> Icons.Default.CalendarMonth to Color(0xFFF43F5E)
+                                "wishlist" -> Icons.Default.CardGiftcard to Color(0xFF8B5CF6)
+                                "pet" -> Icons.Default.Pets to Color(0xFF10B981)
+                                else -> Icons.Default.Notifications to palette.accent
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.34f),
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .clickable {
+                                        if (!notice.isTask) {
+                                            UnreadActivityStore.dismiss(context, notice.id)
+                                        }
+                                        onNavigate(notice.route)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(tint.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = notice.title,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = palette.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                        )
+                                        Text(
+                                            text = if (notice.isTask) "Chưa xong" else noticeTimeFmt.format(Date(notice.createdAt)),
+                                            fontSize = 10.sp,
+                                            color = if (notice.isTask) Color(0xFFEA580C) else palette.textSecondary,
+                                            fontWeight = if (notice.isTask) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
+                                    Text(
+                                        text = notice.body,
+                                        fontSize = 11.5.sp,
+                                        color = palette.textSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (!notice.isTask) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .background(palette.accent.copy(alpha = 0.12f), CircleShape)
+                                            .clickable { UnreadActivityStore.dismiss(context, notice.id) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = "Đánh dấu đã xem",
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -360,173 +530,6 @@ fun HomeScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-        }
-
-        // 3. Thông báo mới chưa xem & việc chưa hoàn thành
-        val noticeTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-        LiquidGlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 24.dp
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (pendingNotices.isNotEmpty()) Icons.Default.Notifications else Icons.Default.NotificationsNone,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Text(
-                            text = "Thông báo chưa xem",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = palette.textPrimary
-                        )
-                        if (pendingNotices.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .background(Color(0xFFEC4899), CircleShape)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${pendingNotices.size}",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                    if (pendingNotices.any { !it.isTask }) {
-                        Text(
-                            text = "Đã xem hết",
-                            fontSize = 12.sp,
-                            color = palette.accent,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable {
-                                UnreadActivityStore.clearAllNonTasks(context)
-                            }
-                        )
-                    }
-                }
-
-                if (pendingNotices.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .background(
-                                Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.28f),
-                                RoundedCornerShape(16.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Bạn đã xem và hoàn thành hết thông báo rồi ✨",
-                            fontSize = 12.5.sp,
-                            color = palette.textSecondary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        )
-                    }
-                } else {
-                    pendingNotices.take(6).forEach { notice: PendingNotice ->
-                        val (icon, tint) = when (notice.route) {
-                            "chat" -> Icons.Default.ChatBubble to Color(0xFFEC4899)
-                            "screen_note" -> Icons.Default.Brush to Color(0xFF2563EB)
-                            "mood" -> Icons.Default.Mood to Color(0xFFF59E0B)
-                            "cycle" -> Icons.Default.CalendarMonth to Color(0xFFF43F5E)
-                            "wishlist" -> Icons.Default.CardGiftcard to Color(0xFF8B5CF6)
-                            "pet" -> Icons.Default.Pets to Color(0xFF10B981)
-                            else -> Icons.Default.Notifications to palette.accent
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.34f),
-                                    RoundedCornerShape(16.dp)
-                                )
-                                .clickable {
-                                    if (!notice.isTask) {
-                                        UnreadActivityStore.dismiss(context, notice.id)
-                                    }
-                                    onNavigate(notice.route)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .background(tint.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = notice.title,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
-                                    )
-                                    Text(
-                                        text = if (notice.isTask) "Chưa xong" else noticeTimeFmt.format(Date(notice.createdAt)),
-                                        fontSize = 10.sp,
-                                        color = if (notice.isTask) Color(0xFFEA580C) else palette.textSecondary,
-                                        fontWeight = if (notice.isTask) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
-                                Text(
-                                    text = notice.body,
-                                    fontSize = 11.5.sp,
-                                    color = palette.textSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (!notice.isTask) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .background(palette.accent.copy(alpha = 0.12f), CircleShape)
-                                        .clickable { UnreadActivityStore.dismiss(context, notice.id) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = "Đánh dấu đã xem",
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }

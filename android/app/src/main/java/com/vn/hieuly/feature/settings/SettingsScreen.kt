@@ -1,7 +1,11 @@
 package com.vn.hieuly.feature.settings
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -27,9 +31,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -151,16 +158,181 @@ fun SettingsScreen(
     val glass = LocalGlassConfig.current
     val scrollState = rememberScrollState()
     ObserveScrollForGlass(scrollState)
+    var showAppearanceGroup by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .verticalScroll(scrollState)
-            .padding(bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        HieulyTopBar(title = "Cài đặt & Kính lỏng", onBack = onBack)
+    val pm = remember { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+    var ignoringBatteryOpt by remember {
+        mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) == true)
+    }
+
+    if (showAppearanceGroup) {
+        val appearanceScroll = rememberScrollState()
+        ObserveScrollForGlass(appearanceScroll)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(appearanceScroll)
+                .padding(bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            HieulyTopBar(
+                title = "Giao diện, Hình nền & Widget",
+                onBack = { showAppearanceGroup = false }
+            )
+
+            // 1. Giao diện & Hiệu ứng Kính lỏng
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                cornerRadius = 24.dp,
+                tintAlpha = 0.72f
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Giao diện & Hiệu ứng Kính lỏng", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(ThemeMode.LIGHT to "Sáng", ThemeMode.DARK to "Tối", ThemeMode.SYSTEM to "Hệ thống").forEach { (m, label) ->
+                            FilterChip(
+                                selected = appearance.themeMode == m,
+                                onClick = { scope.launch { container.settings.setThemeMode(m) } },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    Text("Bảng màu", fontSize = 13.sp, color = palette.textSecondary)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ThemePalettes.allThemes.forEach { def ->
+                            val active = appearance.themeId == def.id
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable { scope.launch { container.settings.setThemeId(def.id) } }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(def.light.bgTop, def.light.orbPrimary, def.light.accent)))
+                                        .border(
+                                            if (active) 3.dp else 1.dp,
+                                            if (active) palette.textPrimary else Color(0xFFCBD5E1),
+                                            CircleShape
+                                        )
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(def.nameVi.split(" ").take(2).joinToString(" "), fontSize = 10.sp, color = palette.textSecondary)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Bật kính lỏng (AGSL Shader)", color = palette.textPrimary, fontSize = 14.sp)
+                        LiquidGlassSwitch(
+                            checked = appearance.glassEnabled,
+                            onCheckedChange = { scope.launch { container.settings.setGlassEnabled(it) } },
+                            palette = palette,
+                            glassEnabled = appearance.glassEnabled,
+                            backdrop = glass.cardBackdrop ?: glass.ambientBackdrop
+                        )
+                    }
+
+                    SliderRow("Độ phủ màu kính (${(appearance.glassOpacity * 100).toInt()}% • 0% = trong suốt hoàn toàn)", appearance.glassOpacity, 0f..0.45f) {
+                        scope.launch { container.settings.setGlassOpacity(it) }
+                    }
+                    SliderRow("Độ mờ kính (${appearance.glassBlurDp.toInt()} dp • 0 = trong vắt)", appearance.glassBlurDp, 0f..16f) {
+                        scope.launch { container.settings.setGlassBlurDp(it) }
+                    }
+                    SliderRow("Khúc xạ quang học (${"%.2f".format(appearance.glassRefraction)})", appearance.glassRefraction, 0.4f..2.2f) {
+                        scope.launch { container.settings.setGlassRefraction(it) }
+                    }
+                    SliderRow("Tán sắc cầu vồng (${"%.2f".format(appearance.glassDispersion)})", appearance.glassDispersion, 0f..2.6f) {
+                        scope.launch { container.settings.setGlassDispersion(it) }
+                    }
+                }
+            }
+
+            // 2. Tinh chỉnh hình nền
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                cornerRadius = 24.dp,
+                tintAlpha = 0.72f
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Tinh chỉnh hình nền", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            shape = RoundedCornerShape(20.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Chọn ảnh nền") }
+                        OutlinedButton(
+                            onClick = {
+                                WallpaperStore.clearWallpaper(context, appearance.wallpaperPath)
+                                scope.launch {
+                                    container.settings.setWallpaperPath("")
+                                    container.clearCloudWallpaper()
+                                }
+                                msg = "Đã đặt lại nền mây tím mặc định"
+                            },
+                            shape = RoundedCornerShape(20.dp)
+                        ) { Text("Mặc định") }
+                    }
+                    SliderRow("Độ làm dịu nền (${(appearance.wallpaperDimAlpha * 100).toInt()}%)", appearance.wallpaperDimAlpha, 0f..0.70f) {
+                        scope.launch { container.settings.setWallpaperDimAlpha(it) }
+                    }
+                }
+            }
+
+            // 3. Widget màn hình chính
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                cornerRadius = 24.dp,
+                tintAlpha = 0.72f
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("Widget màn hình chính", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        Text(
+                            "Đổi & cắt hình nền widget, xem trước avata hai đứa và ghim ra màn hình chính.",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary
+                        )
+                    }
+                    OutlinedButton(
+                        shape = RoundedCornerShape(18.dp),
+                        onClick = onOpenWidgetStudio
+                    ) {
+                        Text("Tùy chỉnh", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+
+            if (msg != null) {
+                Text(msg!!, color = palette.accent, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(scrollState)
+                .padding(bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            HieulyTopBar(title = "Cài đặt", onBack = onBack)
 
         // Profile & Couple Info
         LiquidGlassCard(
@@ -396,117 +568,103 @@ fun SettingsScreen(
             }
         }
 
-        // Liquid Glass & Theme Palettes (inherited from KKOPhim)
+        // Grouped Entry: Giao diện kính lỏng, Hình nền & Widget màn hình chính
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             cornerRadius = 24.dp,
-            tintAlpha = 0.72f
+            tintAlpha = 0.72f,
+            onClick = { showAppearanceGroup = true }
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Giao diện & Hiệu ứng Kính lỏng", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(ThemeMode.LIGHT to "Sáng", ThemeMode.DARK to "Tối", ThemeMode.SYSTEM to "Hệ thống").forEach { (m, label) ->
-                        FilterChip(
-                            selected = appearance.themeMode == m,
-                            onClick = { scope.launch { container.settings.setThemeMode(m) } },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-
-                Text("Bảng màu", fontSize = 13.sp, color = palette.textSecondary)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(palette.accent.copy(alpha = 0.16f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    ThemePalettes.allThemes.forEach { def ->
-                        val active = appearance.themeId == def.id
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { scope.launch { container.settings.setThemeId(def.id) } }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(def.light.bgTop, def.light.orbPrimary, def.light.accent)))
-                                    .border(
-                                        if (active) 3.dp else 1.dp,
-                                        if (active) palette.textPrimary else Color(0xFFCBD5E1),
-                                        CircleShape
-                                    )
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(def.nameVi.split(" ").take(2).joinToString(" "), fontSize = 10.sp, color = palette.textSecondary)
-                        }
-                    }
+                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Bật kính lỏng (AGSL Shader)", color = palette.textPrimary, fontSize = 14.sp)
-                    LiquidGlassSwitch(
-                        checked = appearance.glassEnabled,
-                        onCheckedChange = { scope.launch { container.settings.setGlassEnabled(it) } },
-                        palette = palette,
-                        glassEnabled = appearance.glassEnabled,
-                        backdrop = glass.cardBackdrop ?: glass.ambientBackdrop
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Giao diện, Hình nền & Widget", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
+                    Text(
+                        "Hiệu ứng kính lỏng, tinh chỉnh hình nền, widget màn hình chính",
+                        fontSize = 12.sp,
+                        color = palette.textSecondary
                     )
                 }
-
-                SliderRow("Độ phủ màu kính (${(appearance.glassOpacity * 100).toInt()}% • 0% = trong suốt hoàn toàn)", appearance.glassOpacity, 0f..0.45f) {
-                    scope.launch { container.settings.setGlassOpacity(it) }
-                }
-                SliderRow("Độ mờ kính (${appearance.glassBlurDp.toInt()} dp)", appearance.glassBlurDp, 0f..16f) {
-                    scope.launch { container.settings.setGlassBlurDp(it) }
-                }
-                SliderRow("Khúc xạ quang học (${"%.2f".format(appearance.glassRefraction)})", appearance.glassRefraction, 0.4f..2.2f) {
-                    scope.launch { container.settings.setGlassRefraction(it) }
-                }
-                SliderRow("Tán sắc cầu vồng (${"%.2f".format(appearance.glassDispersion)})", appearance.glassDispersion, 0f..2.6f) {
-                    scope.launch { container.settings.setGlassDispersion(it) }
-                }
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
 
-        // Custom Wallpaper Customization (inherited from KKOPhim)
+        // Realtime 24/7 Background Notification Reliability Card
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             cornerRadius = 24.dp,
             tintAlpha = 0.72f
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Tinh chỉnh hình nền", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = { wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        shape = RoundedCornerShape(20.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Chọn ảnh nền") }
-                    OutlinedButton(
-                        onClick = {
-                            WallpaperStore.clearWallpaper(context, appearance.wallpaperPath)
-                            scope.launch {
-                                container.settings.setWallpaperPath("")
-                                container.clearCloudWallpaper()
-                            }
-                            msg = "Đã đặt lại nền mây tím mặc định"
-                        },
-                        shape = RoundedCornerShape(20.dp)
-                    ) { Text("Mặc định") }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(
+                            (if (ignoringBatteryOpt) Color(0xFF10B981) else Color(0xFFF59E0B)).copy(alpha = 0.16f),
+                            RoundedCornerShape(14.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (ignoringBatteryOpt) Color(0xFF10B981) else Color(0xFFF59E0B),
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
-                SliderRow("Độ làm dịu nền (${(appearance.wallpaperDimAlpha * 100).toInt()}%)", appearance.wallpaperDimAlpha, 0f..0.70f) {
-                    scope.launch { container.settings.setWallpaperDimAlpha(it) }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Thông báo tức thì 24/7", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
+                    Text(
+                        if (ignoringBatteryOpt) "Đã bật chạy nền không giới hạn pin — không trễ thông báo khi khóa máy."
+                        else "Cho phép không tối ưu pin để nhận Note & thông báo ngay cả khi tắt app/khóa màn hình.",
+                        fontSize = 11.5.sp,
+                        color = palette.textSecondary
+                    )
+                }
+                if (!ignoringBatteryOpt) {
+                    OutlinedButton(
+                        shape = RoundedCornerShape(16.dp),
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                context.startActivity(intent)
+                            }.onFailure {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                }
+                            }
+                            ignoringBatteryOpt = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                        }
+                    ) {
+                        Text("Bật ngay", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
 
-        // Lock-screen doodle & Backend settings
+        // Backend server URL
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             cornerRadius = 24.dp,
@@ -530,34 +688,6 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Lưu URL máy chủ") }
-            }
-        }
-
-        // Home-Screen Widget Customization (background crop, dim, avatars, pin!)
-        LiquidGlassCard(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            cornerRadius = 24.dp,
-            tintAlpha = 0.72f
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text("Widget màn hình chính", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                    Text(
-                        "Đổi & cắt hình nền widget, xem trước avata hai đứa và ghim ra màn hình chính.",
-                        fontSize = 12.sp,
-                        color = palette.textSecondary
-                    )
-                }
-                OutlinedButton(
-                    shape = RoundedCornerShape(18.dp),
-                    onClick = onOpenWidgetStudio
-                ) {
-                    Text("Tùy chỉnh", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
-                }
             }
         }
 
@@ -618,6 +748,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
         ) {
             Text("Đăng xuất tài khoản", color = palette.danger)
+        }
         }
     }
 

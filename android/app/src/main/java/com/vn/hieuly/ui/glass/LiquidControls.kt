@@ -459,7 +459,7 @@ fun LiquidGlassBottomDock(
                         tintColor = dockBg,
                         matteColor = dockMatteBg,
                         matteBorderColor = palette.stroke,
-                        blurRadius = (blurDp * 0.70f).coerceIn(1.5f, 8.5f).dp,
+                        blurRadius = if (blurDp <= 0.1f) 0.dp else (blurDp * 0.70f).coerceIn(0f, 8.5f).dp,
                         refractionHeight = (15f * refractionScale).dp,
                         refractionAmount = (22f * refractionScale).dp,
                         depthEffect = 0.24f,
