@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mood
-import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +62,7 @@ private val bottomTabs = listOf(
     NavTab("home", "Trang chủ", Icons.Rounded.Home),
     NavTab("mood", "Tâm trạng", Icons.Rounded.Mood),
     NavTab("extras", "Tiện ích", Icons.Rounded.AutoAwesome),
-    NavTab("pet", "Thú cưng", Icons.Rounded.Pets),
+    NavTab("screen_note", "Note", Icons.Rounded.Brush),
     NavTab("cycle", "Chu kỳ", Icons.Rounded.CalendarMonth),
 )
 
@@ -242,7 +242,7 @@ fun AppNavHost(
                             onBack = { currentRoute = "extras" }
                         )
                         "pet" -> CouplePetScreen(
-                            onBack = { currentRoute = "home" }
+                            onBack = { currentRoute = "extras" }
                         )
                         "wellness" -> WellnessScreen(
                             user = user,

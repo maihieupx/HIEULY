@@ -68,6 +68,8 @@ class AppContainer(val context: Context) {
     var cachedPetLogs: List<PetLog> = emptyList()
     @Volatile
     var cachedWishlist: List<WishlistItem>? = null
+    @Volatile
+    var cachedScreenNotes: List<ScreenNote>? = null
     val cachedMoodsByMonth = ConcurrentHashMap<String, List<MoodEntry>>()
 
     fun clearScreenCaches() {
@@ -77,6 +79,7 @@ class AppContainer(val context: Context) {
         cachedPet = null
         cachedPetLogs = emptyList()
         cachedWishlist = null
+        cachedScreenNotes = null
         cachedMoodsByMonth.clear()
     }
 
@@ -104,6 +107,11 @@ class AppContainer(val context: Context) {
         appScope.launch {
             api.getWishlist().onSuccess { list ->
                 cachedWishlist = list
+            }
+        }
+        appScope.launch {
+            api.getScreenNotes().onSuccess { list ->
+                cachedScreenNotes = list.sortedByDescending { it.createdAt }
             }
         }
     }
@@ -183,54 +191,6 @@ class AppContainer(val context: Context) {
                                 showNotif = appSettings.lockScreenNotifEnabled
                             )
                         }
-                    }
-
-                    "chat_message" -> if (isFromPartner) {
-                        val text = payload.str("content")
-                        val msgType = payload.str("msgType")
-                        val preview = when (msgType) {
-                            "drawing" -> "Đã gửi một nét vẽ 🎨"
-                            "image" -> "Đã gửi một hình ảnh 📷"
-                            else -> text.ifBlank { "Tin nhắn mới" }
-                        }
-                        HieulyNotificationManager.showChatNotification(context, partnerName, preview)
-                    }
-
-                    "chat_reaction" -> if (isFromPartner) {
-                        val reactions = payload?.get("reactions") as? JsonObject
-                        val emoji = env.senderId?.let { reactions?.get(it)?.jsonPrimitive?.contentOrNull }
-                        if (!emoji.isNullOrBlank()) {
-                            HieulyNotificationManager.showChatNotification(
-                                context,
-                                partnerName,
-                                "Đã thả cảm xúc $emoji vào tin nhắn của bạn"
-                            )
-                        }
-                    }
-
-                    "chat_pin" -> if (isFromPartner) {
-                        val isPinned = payload.bool("isPinned") == true
-                        if (isPinned) {
-                            HieulyNotificationManager.showChatNotification(
-                                context,
-                                partnerName,
-                                "Đã ghim một tin nhắn quan trọng 📌"
-                            )
-                        }
-                    }
-
-                    "vanish_mode" -> if (isFromPartner) {
-                        val enabled = payload.bool("enabled") == true
-                        val status = if (enabled) "bật chế độ tin nhắn tự hủy" else "tắt chế độ tin nhắn tự hủy"
-                        HieulyNotificationManager.showChatNotification(context, partnerName, "Đã $status")
-                    }
-
-                    "vanish_cleared" -> if (isFromPartner) {
-                        HieulyNotificationManager.showChatNotification(
-                            context,
-                            partnerName,
-                            "Đã dọn sạch tin nhắn tự hủy"
-                        )
                     }
 
                     "mood_dropped" -> {
@@ -455,19 +415,6 @@ class AppContainer(val context: Context) {
                                 route = "pet"
                             )
                         }
-                    }
-
-                    "coupon_updated" -> if (isFromPartner && payload.bool("deleted") != true) {
-                        val title = payload.str("title")
-                        val action = payload.str("action")
-                        val header = if (action == "redeemed") "$partnerName vừa dùng Phiếu yêu thương 🎟️"
-                        else "$partnerName vừa tặng bạn Phiếu yêu thương 🎁"
-                        HieulyNotificationManager.showUpdateNotification(
-                            context = context,
-                            title = header,
-                            body = title.ifBlank { "Chạm để xem chi tiết phiếu" },
-                            route = "coupons"
-                        )
                     }
                 }
             }

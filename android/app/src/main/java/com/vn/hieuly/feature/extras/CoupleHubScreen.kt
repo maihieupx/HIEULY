@@ -23,14 +23,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Casino
-import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Icon
@@ -101,12 +100,11 @@ fun CoupleHubScreen(
         prefs.edit().putString("layout_mode", next.key).apply()
     }
 
-    // 8 balanced items (4 symmetrical 2-column rows in GRID mode)
+    // Pet stands first in Tiện ích (Note is now on the main bottom dock; dead Box Chat removed)
     val tiles = remember {
         listOf(
+            HubTile("pet", "Thú cưng", "Chăm sóc & chơi cùng Mèo Tom", Icons.Rounded.Pets, Color(0xFFF59E0B)),
             HubTile("wishlist", "Wishlist", "Món đồ mong muốn của hai bạn", Icons.Rounded.CardGiftcard, Color(0xFFF43F5E)),
-            HubTile("screen_note", "Note", "Vẽ & gửi Note realtime", Icons.Rounded.Brush, Color(0xFF2563EB)),
-            HubTile("chat", "Box Chat", "Nhắn tin & gửi sticker vẽ", Icons.Rounded.ChatBubble, Color(0xFFEC4899)),
             HubTile("daily_question", "Câu hỏi mỗi ngày", "Cùng trả lời để mở khóa", Icons.Rounded.MarkEmailRead, Color(0xFFDB2777)),
             HubTile("memories", "Album kỷ niệm", "Dòng thời gian của 2 đứa", Icons.Rounded.PhotoLibrary, Color(0xFF8B5CF6)),
             HubTile("events", "Lịch hẹn & Đếm ngược", "Kỷ niệm, sinh nhật, chuyến đi", Icons.Rounded.Event, Color(0xFF06B6D4)),

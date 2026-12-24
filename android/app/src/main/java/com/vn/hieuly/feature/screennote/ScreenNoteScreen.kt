@@ -95,7 +95,9 @@ import com.vn.hieuly.core.theme.LocalHlyPalette
 import com.vn.hieuly.ui.GlassCircleIconButton
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -144,19 +146,22 @@ fun ScreenNoteScreen(
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var showHistory by remember { mutableStateOf(false) }
     var activeToolPanel by remember { mutableStateOf<String?>(null) } // null | "tools" | "color" | "brush" | "bg" | "sticker"
-    var historyItems by remember { mutableStateOf<List<ScreenNote>>(emptyList()) }
-    var historyLoading by remember { mutableStateOf(false) }
+    var historyItems by remember { mutableStateOf(container.cachedScreenNotes ?: emptyList()) }
+    var historyLoading by remember { mutableStateOf(container.cachedScreenNotes == null) }
     var historyFilter by remember { mutableStateOf("all") } // "all" | "partner" | "mine"
     val thumbnailCache = remember { mutableStateMapOf<String, ImageBitmap>() }
+    val stickerPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
 
     val partnerNick = couple.partnerCoupleNickname(user.id)
 
     fun refreshHistory() {
         scope.launch {
-            historyLoading = true
+            if (historyItems.isEmpty()) historyLoading = true
             container.api.getScreenNotes().onSuccess { list ->
                 // Strictly newest -> oldest from top to bottom
-                historyItems = list.sortedByDescending { it.createdAt }
+                val sorted = list.sortedByDescending { it.createdAt }
+                historyItems = sorted
+                container.cachedScreenNotes = sorted
             }
             historyLoading = false
         }
@@ -316,13 +321,10 @@ fun ScreenNoteScreen(
                 strokes.forEach { s ->
                     if (s.sticker != null && s.points.isNotEmpty()) {
                         val pt = s.points[0]
-                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            textSize = s.width
-                            textAlign = Paint.Align.CENTER
-                        }
-                        val fm = paint.fontMetrics
+                        stickerPaint.textSize = s.width
+                        val fm = stickerPaint.fontMetrics
                         val cy = pt.y - (fm.ascent + fm.descent) / 2f
-                        drawContext.canvas.nativeCanvas.drawText(s.sticker, pt.x, cy, paint)
+                        drawContext.canvas.nativeCanvas.drawText(s.sticker, pt.x, cy, stickerPaint)
                     } else {
                         val drawCol = if (s.isEraser) bgColor else s.color
                         drawSmoothStroke(s.points, drawCol, s.width)
@@ -751,12 +753,22 @@ fun ScreenNoteScreen(
                         scope.launch {
                             sending = true
                             statusMsg = null
-                            val b64 = renderNoteBitmapBase64(strokes, bgColor, 960, 540)
-                            container.api.sendScreenNote(b64, caption, bgStyle)
-                                .onSuccess {
+                            val strokesSnapshot = strokes.toList()
+                            val bgColorSnapshot = bgColor
+                            val bgStyleSnapshot = bgStyle
+                            val captionSnapshot = caption
+                            val b64 = withContext(Dispatchers.Default) {
+                                renderNoteBitmapBase64(strokesSnapshot, bgColorSnapshot, 960, 540)
+                            }
+                            container.api.sendScreenNote(b64, captionSnapshot, bgStyleSnapshot)
+                                .onSuccess { sentNote ->
                                     resetToBlankPage()
+                                    val updated = (listOf(sentNote) + (container.cachedScreenNotes ?: emptyList()))
+                                        .distinctBy { it.id }
+                                        .sortedByDescending { it.createdAt }
+                                    container.cachedScreenNotes = updated
+                                    historyItems = updated
                                     statusMsg = "Đã gửi Note realtime tới $partnerNick! ❤️"
-                                    if (showHistory) refreshHistory()
                                 }
                                 .onFailure { statusMsg = it.message }
                             sending = false

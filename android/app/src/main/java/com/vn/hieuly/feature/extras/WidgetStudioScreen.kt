@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Button
@@ -340,7 +340,7 @@ private fun WidgetPinCard(
                 shape = RoundedCornerShape(14.dp),
                 onClick = onPin
             ) {
-                Icon(Icons.Rounded.AddToHomeScreen, null, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Ghim", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
             }

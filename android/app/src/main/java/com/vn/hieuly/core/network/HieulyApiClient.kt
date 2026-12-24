@@ -74,9 +74,9 @@ class HieulyApiClient(
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     val okHttp: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
         .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
         .pingInterval(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
@@ -107,7 +107,7 @@ class HieulyApiClient(
         body: JsonObject? = null,
         requiresAuth: Boolean = true,
     ): Result<String> = withContext(Dispatchers.IO) {
-        val maxAttempts = 2
+        val maxAttempts = 3
         var lastError: Throwable? = null
         for (attempt in 1..maxAttempts) {
             try {
@@ -135,17 +135,17 @@ class HieulyApiClient(
                     return@withContext Result.success(text)
                 }
             } catch (e: ApiHttpException) {
-                // Retry once only on transient gateway/server errors (502/503/504)
-                if (attempt < maxAttempts && e.code in listOf(502, 503, 504)) {
+                // Retry on transient gateway/timeout/rate-limit/server errors
+                if (attempt < maxAttempts && e.code in listOf(408, 429, 500, 502, 503, 504)) {
                     lastError = e
-                    delay(500)
+                    delay(if (attempt == 1) 350L else 850L)
                 } else {
                     return@withContext Result.failure(e)
                 }
             } catch (e: IOException) {
                 lastError = e
                 if (attempt < maxAttempts) {
-                    delay(500)
+                    delay(if (attempt == 1) 350L else 850L)
                 } else {
                     return@withContext Result.failure(IOException(friendlyNetworkMessage(e), e))
                 }
@@ -352,7 +352,7 @@ class HieulyApiClient(
         ).mapCatching { json.decodeFromString<MediaUploadResponse>(it) }
 
     suspend fun downloadBytes(url: String): Result<ByteArray> = withContext(Dispatchers.IO) {
-        val maxAttempts = 2
+        val maxAttempts = 3
         var lastError: Throwable? = null
         for (attempt in 1..maxAttempts) {
             try {
@@ -363,15 +363,15 @@ class HieulyApiClient(
                     return@withContext Result.success(bytes)
                 }
             } catch (e: ApiHttpException) {
-                if (attempt < maxAttempts && e.code in listOf(502, 503, 504)) {
+                if (attempt < maxAttempts && e.code in listOf(408, 429, 500, 502, 503, 504)) {
                     lastError = e
-                    delay(400)
+                    delay(if (attempt == 1) 350L else 800L)
                 } else {
                     return@withContext Result.failure(e)
                 }
             } catch (e: IOException) {
                 lastError = e
-                if (attempt < maxAttempts) delay(400)
+                if (attempt < maxAttempts) delay(if (attempt == 1) 350L else 800L)
                 else return@withContext Result.failure(IOException(friendlyNetworkMessage(e), e))
             }
         }
