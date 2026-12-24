@@ -157,7 +157,7 @@ class SettingsRepository(private val context: Context) {
             dto.glassRefraction?.let { p[Keys.GLASS_REFRACTION] = it.coerceIn(0.4f, 2.2f) }
             dto.glassDispersion?.let { p[Keys.GLASS_DISPERSION] = it.coerceIn(0f, 2.6f) }
             dto.wallpaperDimAlpha?.let { p[Keys.WALLPAPER_DIM] = it.coerceIn(0f, 0.70f) }
-            dto.autoLockWallpaper?.let { p[Keys.AUTO_LOCK_WALLPAPER] = it }
+            p[Keys.AUTO_LOCK_WALLPAPER] = false
             dto.lockScreenNotifEnabled?.let { p[Keys.LOCK_NOTIF] = it }
             dto.chatBorderEffect?.takeIf { it.isNotBlank() }?.let { p[Keys.CHAT_BORDER_EFFECT] = it }
             wallpaperPath?.let { p[Keys.WALLPAPER_PATH] = it }

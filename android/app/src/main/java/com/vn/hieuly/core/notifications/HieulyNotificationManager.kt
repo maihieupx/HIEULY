@@ -257,15 +257,13 @@ object HieulyNotificationManager {
         showUpdateNotification(context, title, body, route)
     }
 
-    /** Optional user-enabled feature: sets lock screen wallpaper only (Google Play compliant). */
-    suspend fun applyLockScreenWallpaper(context: Context, bitmap: Bitmap): Result<Unit> =
+    /** One-time cleanup: restores the phone's lock screen wallpaper back to its original state if this app had previously overwritten it. */
+    suspend fun restoreOriginalLockScreenWallpaper(context: Context): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val wm = WallpaperManager.getInstance(context)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_LOCK)
-                } else {
-                    wm.setBitmap(bitmap)
+                    wm.clear(WallpaperManager.FLAG_LOCK)
                 }
                 Unit
             }

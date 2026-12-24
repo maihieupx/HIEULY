@@ -139,6 +139,18 @@ class AppContainer(val context: Context) {
 
     init {
         HieulyNotificationManager.ensureChannels(context)
+        // One-time cleanup: if the removed lock-screen wallpaper feature was ever enabled, restore the device's original lock screen wallpaper
+        appScope.launch {
+            val prefs = context.getSharedPreferences("hieuly_migrations", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("lock_wp_restored_v180", false)) {
+                val currentApp = settings.appearance.first()
+                if (currentApp.autoLockWallpaper) {
+                    HieulyNotificationManager.restoreOriginalLockScreenWallpaper(context)
+                    settings.setAutoLockWallpaper(false)
+                }
+                prefs.edit().putBoolean("lock_wp_restored_v180", true).apply()
+            }
+        }
         appScope.launch {
             settings.appearance.collect { app ->
                 cachedBaseUrl = app.serverUrl
@@ -187,7 +199,6 @@ class AppContainer(val context: Context) {
                                 note = note,
                                 myId = myId,
                                 authorName = partnerName,
-                                autoLockWallpaper = appSettings.autoLockWallpaper,
                                 showNotif = appSettings.lockScreenNotifEnabled
                             )
                         }
@@ -425,7 +436,6 @@ class AppContainer(val context: Context) {
         note: ScreenNote,
         myId: String,
         authorName: String,
-        autoLockWallpaper: Boolean,
         showNotif: Boolean,
     ) {
         // Screen notes are strictly one-way: only display notes drawn by the partner, never our own.
@@ -458,9 +468,6 @@ class AppContainer(val context: Context) {
         if (showNotif) {
             HieulyNotificationManager.showScreenNoteNotification(context, resolvedAuthor, note.caption, bitmap)
         }
-        if (autoLockWallpaper && bitmap != null) {
-            HieulyNotificationManager.applyLockScreenWallpaper(context, bitmap)
-        }
     }
 
     private fun toCloudDto(app: AppearanceSettings): CloudAppearanceDto = CloudAppearanceDto(
@@ -472,7 +479,7 @@ class AppContainer(val context: Context) {
         glassRefraction = app.glassRefraction,
         glassDispersion = app.glassDispersion,
         wallpaperDimAlpha = app.wallpaperDimAlpha,
-        autoLockWallpaper = app.autoLockWallpaper,
+        autoLockWallpaper = false,
         lockScreenNotifEnabled = app.lockScreenNotifEnabled,
         chatBorderEffect = app.chatBorderEffect,
         widgetBgDim = WidgetStore.getBgDim(context),
