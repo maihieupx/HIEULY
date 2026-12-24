@@ -152,6 +152,17 @@ class AppContainer(val context: Context) {
             }
         }
         appScope.launch {
+            var wasConnected = false
+            realtime.connected.collect { isConnected ->
+                if (isConnected && !wasConnected && cachedToken.isNotBlank()) {
+                    // Catch up immediately on any missed screen notes / moods after WebSocket reconnect
+                    appScope.launch { syncPartnerScreenNotesForWidget() }
+                    appScope.launch { syncTodayMoodsForWidget() }
+                }
+                wasConnected = isConnected
+            }
+        }
+        appScope.launch {
             realtime.events.collect { env ->
                 val sess = sessionStore.current()
                 val myId = sess.user?.id.orEmpty()
@@ -494,7 +505,7 @@ class AppContainer(val context: Context) {
             ),
             resetToNewest = true
         )
-        runCatching { ScreenNoteWidget().updateAll(context) }
+        runCatching { ScreenNoteWidget.refreshAll(context, resetToNewest = true) }
 
         val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
         if (showNotif) {
@@ -686,7 +697,7 @@ class AppContainer(val context: Context) {
                         sessionStore.saveLatestScreenNote(nf.absolutePath, newest.caption, partnerName, newest.createdAt)
                     }
                 }
-                runCatching { ScreenNoteWidget().updateAll(context) }
+                runCatching { ScreenNoteWidget.refreshAll(context, resetToNewest = true) }
             }
         }
     }

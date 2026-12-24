@@ -58,6 +58,33 @@ private val KEY_REFRESH_TICK = intPreferencesKey("refresh_tick")
 
 class ScreenNoteWidget : GlanceAppWidget() {
 
+    companion object {
+        /**
+         * Forces every placed ScreenNoteWidget instance to recompose immediately via Preferences state.
+         * Passing resetToNewest=true also jumps the widget straight to index 0 (the newest note).
+         */
+        suspend fun refreshAll(context: Context, resetToNewest: Boolean = false) {
+            val mgr = androidx.glance.appwidget.GlanceAppWidgetManager(context)
+            val ids = mgr.getGlanceIds(ScreenNoteWidget::class.java)
+            if (resetToNewest) {
+                ScreenNoteHistoryStore.setWidgetIndex(context, 0)
+            }
+            for (glanceId in ids) {
+                runCatching {
+                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        prefs.toMutablePreferences().apply {
+                            if (resetToNewest) {
+                                this[KEY_ACTIVE_NOTE_INDEX] = 0
+                            }
+                            this[KEY_REFRESH_TICK] = (prefs[KEY_REFRESH_TICK] ?: 0) + 1
+                        }
+                    }
+                    ScreenNoteWidget().update(context, glanceId)
+                }
+            }
+        }
+    }
+
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {

@@ -40,6 +40,7 @@ import com.vn.hieuly.core.theme.HieulyTheme
 import com.vn.hieuly.core.theme.ThemePalettes
 import com.vn.hieuly.navigation.AppNavHost
 import com.vn.hieuly.ui.glass.rememberLiquidBackdropState
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -105,6 +106,9 @@ class MainActivity : ComponentActivity() {
         applyPreferredRefreshRate()
         if (appContainer.cachedToken.isNotBlank()) {
             appContainer.realtime.connect()
+            appContainer.appScope.launch {
+                appContainer.syncPartnerScreenNotesForWidget()
+            }
         }
     }
 

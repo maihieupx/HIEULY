@@ -478,7 +478,7 @@ object WidgetStore {
         runCatching { LoveDaysWidget().updateAll(context) }
         runCatching { CycleSummaryWidget().updateAll(context) }
         runCatching { PetStatusWidget().updateAll(context) }
-        runCatching { ScreenNoteWidget().updateAll(context) }
+        runCatching { ScreenNoteWidget.refreshAll(context, resetToNewest = false) }
         runCatching { MoodJarWidget().updateAll(context) }
     }
 
