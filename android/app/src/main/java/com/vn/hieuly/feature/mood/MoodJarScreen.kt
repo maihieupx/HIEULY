@@ -179,7 +179,16 @@ fun MoodJarScreen(
         else if (selectedDate == today.minusDays(1)) "Hôm qua • ${selectedDate.format(dateFmt)}"
         else selectedDate.format(dateFmt)
     }
-    val partnerNick = couple.partnerCoupleNickname(user.id)
+    val myNick = when {
+        user.isMale -> "Hiếu"
+        user.isFemale -> "Ly"
+        else -> couple.myCoupleNickname(user.id)
+    }
+    val partnerNick = when {
+        user.isMale -> "Ly"
+        user.isFemale -> "Hiếu"
+        else -> couple.partnerCoupleNickname(user.id)
+    }
 
     val myTodayEntries = remember(entries, user.id, todayIso) {
         entries.filter { it.userId == user.id && it.entryDate == todayIso }
@@ -637,9 +646,8 @@ fun MoodJarScreen(
             }
         )
 
-        // 2 Daily Slot Bars (Liquid Glass): Row 1 = Mình, Row 2 = Người yêu
+        // 2 Daily Slot Bars (Liquid Glass): Row 1 = myNick (Hiếu/Ly), Row 2 = partnerNick (Ly/Hiếu)
         // Once a mood is dropped for a slot, display the dropped mood icon right there instead of "Sáng/Trưa/Tối"!
-        val myNick = couple.myCoupleNickname(user.id)
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1069,7 +1077,7 @@ fun MoodJarScreen(
         val mood = MoodType.fromKey(entry.moodType)
         val slot = MoodSlot.fromKey(entry.slot)
         val timeText = if (entry.createdAt > 0L) timeFmt.format(Date(entry.createdAt)) else "--:--"
-        val ownerName = if (entry.userId == user.id) "Mình" else partnerNick
+        val ownerName = if (entry.userId == user.id) myNick else partnerNick
         AlertDialog(
             onDismissRequest = { inspectedEntry = null },
             title = { Text("Cảm xúc: ${mood.labelVi}") },
@@ -1138,7 +1146,7 @@ fun MoodJarScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = palette.textPrimary
                                         )
-                                        listOf("Bạn" to myEntry, partnerNick to partnerEntry).forEach { (who, entry) ->
+                                        listOf(myNick to myEntry, partnerNick to partnerEntry).forEach { (who, entry) ->
                                             val mood = entry?.let { MoodType.fromKey(it.moodType) }
                                             val timeStr = if (entry != null && entry.createdAt > 0L) timeFmt.format(Date(entry.createdAt)) else ""
                                             Column(
