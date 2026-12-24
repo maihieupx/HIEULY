@@ -513,17 +513,7 @@ fun SettingsScreen(
             tintAlpha = 0.72f
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Note màn hình khóa & Máy chủ", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Thông báo Note trên màn hình khóa", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
-                    LiquidGlassSwitch(
-                        checked = appearance.lockScreenNotifEnabled,
-                        onCheckedChange = { scope.launch { container.settings.setLockScreenNotifEnabled(it) } },
-                        palette = palette,
-                        glassEnabled = appearance.glassEnabled,
-                        backdrop = glass.cardBackdrop ?: glass.ambientBackdrop
-                    )
-                }
+                Text("Máy chủ", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 OutlinedTextField(
                     value = serverUrl,
                     onValueChange = { serverUrl = it },

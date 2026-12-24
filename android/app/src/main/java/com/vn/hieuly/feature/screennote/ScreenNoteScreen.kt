@@ -128,7 +128,7 @@ fun ScreenNoteScreen(
     val redoStack = remember { mutableStateListOf<NoteStroke>() }
     val activePoints = remember { ArrayList<Offset>() }
     var drawTick by remember { mutableIntStateOf(0) }
-    var activeColor by remember { mutableStateOf(Color(0xFF7B6CCB)) }
+    var activeColor by remember { mutableStateOf(Color(0xFFFF3B30)) } // Default red ink
     var brushSize by remember { mutableFloatStateOf(12f) }
     var activeTool by remember { mutableStateOf(NoteTool.PEN) }
     var selectedSticker by remember { mutableStateOf("❤️") }
@@ -171,28 +171,51 @@ fun ScreenNoteScreen(
         if (showHistory) refreshHistory()
     }
 
-    // Rich Apple Notes-inspired ink palette (scrollable horizontal strip)
+    // Rich curated Apple Notes + aesthetic ink palette (36 colors, scrollable horizontal strip)
     val inkColors = listOf(
+        // Reds & Pinks (Red default first)
+        Color(0xFFFF3B30), // System Red (Default)
+        Color(0xFFDC143C), // Crimson
+        Color(0xFF991B1B), // Wine Red
+        Color(0xFFFF6961), // Coral
+        Color(0xFFFF2D55), // Magenta Pink
+        Color(0xFFEC4899), // Hot Pink
+        Color(0xFFFF85A2), // Sakura
+        Color(0xFFFFB6C1), // Baby Pink
+        // Oranges & Yellows
+        Color(0xFFFF5722), // Vermilion
+        Color(0xFFFF9500), // Tangerine
+        Color(0xFFFB923C), // Peach Orange
+        Color(0xFFFBBF24), // Honey Amber
+        Color(0xFFFFCC00), // Sun Yellow
+        Color(0xFFFDE047), // Lemon
+        // Greens & Teals
+        Color(0xFFA3E635), // Lime
+        Color(0xFF34C759), // Apple Green
+        Color(0xFF84A98C), // Matcha Sage
+        Color(0xFF059669), // Emerald
+        Color(0xFF14B8A6), // Mint Teal
+        Color(0xFF30B0C7), // Aqua Teal
+        // Blues & Indigos
+        Color(0xFF5AC8FA), // Sky Blue
+        Color(0xFF38BDF8), // Ice Blue
+        Color(0xFF007AFF), // System Blue
+        Color(0xFF1D4ED8), // Royal Blue
+        Color(0xFF1E3A8A), // Navy
+        Color(0xFF5856D6), // Indigo
+        // Purples
+        Color(0xFF7B6CCB), // Soft Lavender
+        Color(0xFFAF52DE), // Purple
+        Color(0xFFC084FC), // Lilac
+        Color(0xFF6B21A8), // Deep Plum
+        // Earth & Neutrals
+        Color(0xFFC2714F), // Terracotta
+        Color(0xFFA2845E), // Espresso Brown
         Color(0xFF1C1C1E), // Apple Black
         Color(0xFF636366), // Graphite
-        Color(0xFF8E8E93), // Silver Gray
+        Color(0xFFAEAEB2), // Silver Gray
         Color(0xFFFFFFFF), // White
-        Color(0xFFFF3B30), // System Red
-        Color(0xFFFF6961), // Coral
-        Color(0xFFFF9500), // Tangerine
-        Color(0xFFFFCC00), // Sun Yellow
-        Color(0xFF34C759), // Apple Green
-        Color(0xFF30B0C7), // Teal
-        Color(0xFF007AFF), // System Blue
-        Color(0xFF5AC8FA), // Sky Blue
-        Color(0xFF5856D6), // Indigo
-        Color(0xFFAF52DE), // Purple
-        Color(0xFF7B6CCB), // Soft Lavender
-        Color(0xFFFF2D55), // Magenta Pink
-        Color(0xFFFF9BB5), // Pastel Pink
-        Color(0xFFA2845E), // Espresso Brown
     )
-    val brushPresets = listOf(4f, 8f, 12f, 20f, 30f)
     val bgPresets = listOf(
         "white" to Color.White,
         "cream" to Color(0xFFFFF8EC),
@@ -398,7 +421,7 @@ fun ScreenNoteScreen(
                     }
                 }
 
-                // Expandable Horizontal Brush Thickness Picker (Apple Notes style)
+                // Expandable Brush Thickness Picker: single live preview dot on top + slider below
                 AnimatedVisibility(
                     visible = activeToolPanel == "brush",
                     enter = expandVertically() + fadeIn(),
@@ -408,31 +431,22 @@ fun ScreenNoteScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(
+                            modifier = Modifier.height(32.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            brushPresets.forEach { sizePx ->
-                                val selected = kotlin.math.abs(brushSize - sizePx) < 1.5f
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(if (selected) palette.accent.copy(alpha = 0.18f) else Color.Transparent)
-                                        .clickable { brushSize = sizePx },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size((sizePx * 0.72f).coerceIn(5f, 22f).dp)
-                                            .background(activeColor.let { if (it == Color.White && !palette.isDark) Color(0xFF3E3550) else it }, CircleShape)
+                            Box(
+                                modifier = Modifier
+                                    .size(brushSize.coerceIn(3f, 32f).dp)
+                                    .background(
+                                        activeColor.let { if (it == Color.White && !palette.isDark) Color(0xFF3E3550) else it },
+                                        CircleShape
                                     )
-                                }
-                            }
+                            )
                         }
                         Slider(
                             value = brushSize,
