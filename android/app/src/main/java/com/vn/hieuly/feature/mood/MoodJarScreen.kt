@@ -668,12 +668,13 @@ fun MoodJarScreen(
                 ) {
                     Text(
                         text = myNick,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.width(68.dp)
+                        modifier = Modifier.width(50.dp)
                     )
                     MoodSlot.entries.forEach { slot ->
                         val droppedEntry = displayedMyEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
@@ -748,12 +749,13 @@ fun MoodJarScreen(
                 ) {
                     Text(
                         text = partnerNick,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textSecondary,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.width(68.dp)
+                        modifier = Modifier.width(50.dp)
                     )
                     MoodSlot.entries.forEach { slot ->
                         val droppedEntry = displayedPartnerEntries.lastOrNull { MoodSlot.fromKey(it.slot) == slot }
