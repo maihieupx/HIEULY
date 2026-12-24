@@ -22,8 +22,8 @@ android {
         applicationId = "com.vn.hieuly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 70
-        versionName = "1.8.2"
+        versionCode = 71
+        versionName = "1.8.3"
         vectorDrawables { useSupportLibrary = true }
 
         buildConfigField("String", "API_BASE_URL", "\"https://hieuly-api.hieuly-api.workers.dev\"")

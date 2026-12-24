@@ -346,7 +346,11 @@ fun Modifier.liquidGlassSurface(
                 drawRect(tintColor)
             }
 
-            drawRect(cachedOverlayBrush)
+            // Scale specular sheen veil smoothly with tintColor.alpha so 0% opacity is genuinely crystal clear!
+            val overlayFactor = (tintColor.alpha / 0.16f).coerceIn(0f, 1f)
+            if (overlayFactor > 0.01f) {
+                drawRect(cachedOverlayBrush, alpha = overlayFactor)
+            }
 
             interactiveHighlight?.drawOverlay(this)
 

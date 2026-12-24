@@ -243,7 +243,7 @@ fun SettingsScreen(
                         )
                     }
 
-                    SliderRow("Độ phủ màu kính (${(appearance.glassOpacity * 100).toInt()}% • 0% = trong suốt hoàn toàn)", appearance.glassOpacity, 0f..0.45f) {
+                    SliderRow("Độ phủ màu kính (${(appearance.glassOpacity * 100).toInt()}% • 0% = trong suốt hoàn toàn)", appearance.glassOpacity, 0f..0.75f) {
                         scope.launch { container.settings.setGlassOpacity(it) }
                     }
                     SliderRow("Độ mờ kính (${appearance.glassBlurDp.toInt()} dp • 0 = trong vắt)", appearance.glassBlurDp, 0f..16f) {

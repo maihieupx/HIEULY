@@ -309,6 +309,7 @@ fun LiquidGlassBottomDock(
     refractionScale: Float = 1.15f,
     dispersionScale: Float = 1.25f,
     blurDp: Float = 6f,
+    glassOpacity: Float = 0.22f,
     scrollTrigger: () -> Float = { 0f },
     modifier: Modifier = Modifier
 ) {
@@ -356,9 +357,9 @@ fun LiquidGlassBottomDock(
 
         val dockShape = RoundedCornerShape(32.dp)
         val dockBg = if (palette.isDark) {
-            Color(0xFF101622).copy(alpha = if (glassEnabled) 0.22f else 0.94f)
+            Color(0xFF101622).copy(alpha = if (glassEnabled) glassOpacity.coerceIn(0f, 0.80f) else 0.94f)
         } else {
-            Color(0xFFFAFAFD).copy(alpha = if (glassEnabled) 0.28f else 0.96f)
+            Color(0xFFFAFAFD).copy(alpha = if (glassEnabled) glassOpacity.coerceIn(0f, 0.80f) else 0.96f)
         }
         val dockMatteBg = if (palette.isDark) {
             Color(0xFF141923).copy(alpha = 0.94f)

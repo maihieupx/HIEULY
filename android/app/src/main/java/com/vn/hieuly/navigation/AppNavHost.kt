@@ -294,6 +294,7 @@ fun AppNavHost(
                     refractionScale = appearance.glassRefraction,
                     dispersionScale = appearance.glassDispersion,
                     blurDp = appearance.glassBlurDp,
+                    glassOpacity = appearance.glassOpacity,
                     scrollTrigger = scrollTrigger,
                 )
             }

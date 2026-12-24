@@ -207,14 +207,10 @@ fun LiquidGlassBackdropCanvas(
 }
 
 /**
- * Tính độ mờ nền kính lỏng có sàn tương phản để chữ luôn rõ nét trên mọi hình nền (sáng/tối).
+ * Trả về đúng độ phủ màu kính người dùng chọn (0% = trong suốt hoàn toàn, giữ lại khúc xạ & viền kính).
  */
-private fun resolveReadableGlassAlpha(isDark: Boolean, rawOpacity: Float): Float {
-    return if (isDark) {
-        (0.42f + rawOpacity * 0.45f).coerceIn(0.42f, 0.72f)
-    } else {
-        (0.48f + rawOpacity * 0.45f).coerceIn(0.48f, 0.78f)
-    }
+private fun resolveReadableGlassAlpha(@Suppress("UNUSED_PARAMETER") isDark: Boolean, rawOpacity: Float): Float {
+    return rawOpacity.coerceIn(0f, 0.80f)
 }
 
 /**

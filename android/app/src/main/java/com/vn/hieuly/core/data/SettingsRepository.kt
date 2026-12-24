@@ -65,7 +65,7 @@ class SettingsRepository(private val context: Context) {
             themeId = p[Keys.THEME_ID]?.takeIf { it.isNotBlank() } ?: "lavender_cloud",
             glassEnabled = p[Keys.GLASS_ENABLED] ?: true,
             glassBlurDp = (p[Keys.GLASS_BLUR] ?: 3f).coerceIn(0f, 16f),
-            glassOpacity = (p[Keys.GLASS_OPACITY] ?: 0.07f).coerceIn(0f, 0.45f),
+            glassOpacity = (p[Keys.GLASS_OPACITY] ?: 0.07f).coerceIn(0f, 0.75f),
             glassRefraction = (p[Keys.GLASS_REFRACTION] ?: 1.30f).coerceIn(0.4f, 2.2f),
             glassDispersion = (p[Keys.GLASS_DISPERSION] ?: 1.45f).coerceIn(0f, 2.6f),
             wallpaperPath = p[Keys.WALLPAPER_PATH].orEmpty(),
@@ -94,7 +94,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setGlassOpacity(opacity: Float) {
-        context.settingsStore.edit { it[Keys.GLASS_OPACITY] = opacity.coerceIn(0f, 0.45f) }
+        context.settingsStore.edit { it[Keys.GLASS_OPACITY] = opacity.coerceIn(0f, 0.75f) }
     }
 
     suspend fun setGlassRefraction(refraction: Float) {
@@ -153,7 +153,7 @@ class SettingsRepository(private val context: Context) {
             dto.themeId?.takeIf { it.isNotBlank() }?.let { p[Keys.THEME_ID] = it }
             dto.glassEnabled?.let { p[Keys.GLASS_ENABLED] = it }
             dto.glassBlurDp?.let { p[Keys.GLASS_BLUR] = it.coerceIn(0f, 16f) }
-            dto.glassOpacity?.let { p[Keys.GLASS_OPACITY] = it.coerceIn(0f, 0.45f) }
+            dto.glassOpacity?.let { p[Keys.GLASS_OPACITY] = it.coerceIn(0f, 0.75f) }
             dto.glassRefraction?.let { p[Keys.GLASS_REFRACTION] = it.coerceIn(0.4f, 2.2f) }
             dto.glassDispersion?.let { p[Keys.GLASS_DISPERSION] = it.coerceIn(0f, 2.6f) }
             dto.wallpaperDimAlpha?.let { p[Keys.WALLPAPER_DIM] = it.coerceIn(0f, 0.70f) }
