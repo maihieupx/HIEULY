@@ -118,11 +118,8 @@ fun ScreenNoteScreen(
         scope.launch {
             historyLoading = true
             container.api.getScreenNotes().onSuccess { list ->
-                // Prioritize partner's notes FIRST, then my own notes (each newest -> oldest)
-                historyItems = list.sortedWith(
-                    compareBy<ScreenNote> { if (it.authorId == user.id) 1 else 0 }
-                        .thenByDescending { it.createdAt }
-                )
+                // Strictly newest -> oldest from top to bottom
+                historyItems = list.sortedByDescending { it.createdAt }
             }
             historyLoading = false
         }
