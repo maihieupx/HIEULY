@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -31,7 +30,7 @@ class RealtimeClient(
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
+        .pingInterval(45, TimeUnit.SECONDS) // Single battery-friendly protocol-level ping
         .retryOnConnectionFailure(true)
         .build()
 
@@ -48,7 +47,6 @@ class RealtimeClient(
     private var shouldRun = false
 
     private var reconnectJob: Job? = null
-    private var heartbeatJob: Job? = null
     private var backoffMs = 1500L
 
     private val _events = MutableSharedFlow<RealtimeEnvelope>(extraBufferCapacity = 64)
@@ -98,38 +96,15 @@ class RealtimeClient(
         isConnecting = false
         activeUrl = ""
         reconnectJob?.cancel()
-        heartbeatJob?.cancel()
         socket?.close(1000, "Client closed")
         socket = null
         _connected.value = false
-    }
-
-    fun sendTyping(isTyping: Boolean) {
-        val payload = """{"type":"chat_typing","payload":{"isTyping":$isTyping}}"""
-        socket?.send(payload)
-    }
-
-    private fun startHeartbeat(ws: WebSocket) {
-        heartbeatJob?.cancel()
-        heartbeatJob = scope.launch {
-            while (isActive && shouldRun && socket === ws) {
-                delay(25_000L)
-                if (socket !== ws || !shouldRun) break
-                val sent = ws.send("""{"type":"ping"}""")
-                if (!sent) {
-                    _connected.value = false
-                    scheduleReconnect()
-                    break
-                }
-            }
-        }
     }
 
     @Synchronized
     private fun openSocket(url: String) {
         isConnecting = true
         activeUrl = url
-        heartbeatJob?.cancel()
         socket?.cancel()
         val req = Request.Builder().url(url).build()
         val ws = wsOkHttp.newWebSocket(req, object : WebSocketListener() {
@@ -138,11 +113,9 @@ class RealtimeClient(
                 isConnecting = false
                 backoffMs = 1500L
                 _connected.value = true
-                startHeartbeat(webSocket)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (text.contains("\"type\":\"pong\"")) return
                 runCatching { json.decodeFromString<RealtimeEnvelope>(text) }
                     .getOrNull()
                     ?.let { _events.tryEmit(it) }
@@ -152,7 +125,6 @@ class RealtimeClient(
                 if (socket !== webSocket) return
                 isConnecting = false
                 _connected.value = false
-                heartbeatJob?.cancel()
                 if (shouldRun) scheduleReconnect()
             }
 
@@ -160,7 +132,6 @@ class RealtimeClient(
                 if (socket !== webSocket) return
                 isConnecting = false
                 _connected.value = false
-                heartbeatJob?.cancel()
                 if (shouldRun) scheduleReconnect()
             }
         })

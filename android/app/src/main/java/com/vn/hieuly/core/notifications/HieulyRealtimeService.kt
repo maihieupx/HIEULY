@@ -59,7 +59,7 @@ class HieulyRealtimeService : Service() {
             }
         }
 
-        fun scheduleWatchdog(context: Context, delayMs: Long = 3 * 60_000L) {
+        fun scheduleWatchdog(context: Context, delayMs: Long = 12 * 60_000L) {
             val appCtx = context.applicationContext
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val intent = Intent(appCtx, HieulyRealtimeWatchdogReceiver::class.java).apply {
@@ -136,7 +136,7 @@ class HieulyRealtimeService : Service() {
                 if (container.cachedToken.isNotBlank() && !container.realtime.connected.value) {
                     container.realtime.reconnectNow()
                 }
-                delay(20_000L)
+                delay(60_000L)
             }
         }
     }
