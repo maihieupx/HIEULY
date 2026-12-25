@@ -59,7 +59,7 @@ class HieulyRealtimeService : Service() {
             }
         }
 
-        fun scheduleWatchdog(context: Context, delayMs: Long = 12 * 60_000L) {
+        fun scheduleWatchdog(context: Context, delayMs: Long = 5 * 60_000L) {
             val appCtx = context.applicationContext
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val intent = Intent(appCtx, HieulyRealtimeWatchdogReceiver::class.java).apply {
@@ -132,11 +132,21 @@ class HieulyRealtimeService : Service() {
         if (monitorJob?.isActive == true) return
         monitorJob = serviceScope.launch {
             val container = applicationContext.appContainer
+            var loopTick = 0
             while (isActive) {
-                if (container.cachedToken.isNotBlank() && !container.realtime.connected.value) {
-                    container.realtime.reconnectNow()
+                if (container.cachedToken.isNotBlank()) {
+                    val wsUp = container.realtime.connected.value
+                    if (!wsUp) {
+                        container.realtime.reconnectNow()
+                        // Fast fallback sync while WebSocket is down so Notes never lag
+                        container.syncPartnerScreenNotesForWidget()
+                    } else if (loopTick % 4 == 0) {
+                        // Lightweight safety-net poll every ~2 min even when WS looks alive
+                        container.syncPartnerScreenNotesForWidget()
+                    }
                 }
-                delay(60_000L)
+                loopTick++
+                delay(30_000L)
             }
         }
     }

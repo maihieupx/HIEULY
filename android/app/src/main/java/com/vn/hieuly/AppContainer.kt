@@ -623,8 +623,11 @@ class AppContainer(val context: Context) {
         api.getScreenNotes().onSuccess { list ->
             val partnerNotes = list.filter { it.authorId != myId }.sortedByDescending { it.createdAt }.take(15)
             val dir = ScreenNoteHistoryStore.notesDir(context)
-            val existingIds = ScreenNoteHistoryStore.getPartnerNotes(context).mapTo(HashSet()) { it.id }
+            val existingNotes = ScreenNoteHistoryStore.getPartnerNotes(context)
+            val existingIds = existingNotes.mapTo(HashSet()) { it.id }
+            val prevNewestTime = existingNotes.maxOfOrNull { it.createdAt } ?: 0L
             var changed = false
+            var newestUnseen: Pair<ScreenNote, File>? = null
 
             partnerNotes.forEach { note ->
                 val historyFile = File(dir, "partner_${note.id}.png")
@@ -643,6 +646,11 @@ class AppContainer(val context: Context) {
                             ),
                             resetToNewest = false
                         )
+                        if (existingIds.isNotEmpty() && note.createdAt > prevNewestTime &&
+                            (newestUnseen == null || note.createdAt > newestUnseen!!.first.createdAt)
+                        ) {
+                            newestUnseen = note to historyFile
+                        }
                         changed = true
                     }
                 }
@@ -656,6 +664,12 @@ class AppContainer(val context: Context) {
                     }
                 }
                 runCatching { ScreenNoteWidget.refreshAll(context, resetToNewest = true) }
+
+                // Fire notification if a brand-new partner Note arrived while WebSocket was down/missed
+                newestUnseen?.let { (note, nf) ->
+                    val bmp = runCatching { BitmapFactory.decodeFile(nf.absolutePath) }.getOrNull()
+                    HieulyNotificationManager.showScreenNoteNotification(context, partnerName, note.caption, bmp)
+                }
             }
         }
     }
