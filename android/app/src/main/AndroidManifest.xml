@@ -81,8 +81,7 @@
 
         <service
             android:name=".core.notifications.HieulyRealtimeService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:exported="false" />
 
         <receiver
             android:name=".core.notifications.HieulyRealtimeWatchdogReceiver"
