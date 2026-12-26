@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
                     scrollTrigger = appearanceTrigger,
                     staticTrigger = staticBackdropTrigger,
                     notifyScrollDelta = { delta ->
-                        if (kotlin.math.abs(delta - scrollTick.floatValue) >= 4f) {
+                        if (kotlin.math.abs(delta - scrollTick.floatValue) >= 10f) {
                             scrollTick.floatValue = delta
                         }
                     },

@@ -199,12 +199,24 @@ class AppContainer(val context: Context) {
                     "screen_note_updated" -> {
                         val note = payload?.let { runCatching { json.decodeFromJsonElement<ScreenNote>(it) }.getOrNull() }
                         if (note != null) {
+                            cachedScreenNotes = (listOf(note) + (cachedScreenNotes ?: emptyList()))
+                                .distinctBy { it.id }
+                                .sortedByDescending { it.createdAt }
                             handleIncomingScreenNote(
                                 note = note,
                                 myId = myId,
                                 authorName = partnerName,
                                 showNotif = appSettings.lockScreenNotifEnabled
                             )
+                        }
+                    }
+
+                    "screen_note_deleted" -> {
+                        val deletedId = payload.str("id")
+                        if (deletedId.isNotBlank()) {
+                            cachedScreenNotes = cachedScreenNotes?.filterNot { it.id == deletedId }
+                            ScreenNoteHistoryStore.removePartnerNote(context, deletedId)
+                            runCatching { ScreenNoteWidget.refreshAll(context, resetToNewest = false) }
                         }
                     }
 

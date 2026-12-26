@@ -1,16 +1,23 @@
 package com.vn.hieuly.feature.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,8 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Notifications
@@ -36,19 +42,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vn.hieuly.appContainer
 import com.vn.hieuly.core.cycle.CycleCalculator
@@ -360,16 +374,22 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        if (pendingNotices.any { !it.isTask }) {
-                            Text(
-                                text = "Đã xem hết",
-                                fontSize = 12.sp,
-                                color = palette.accent,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable {
-                                    UnreadActivityStore.clearAllNonTasks(context)
-                                }
-                            )
+                        if (pendingNotices.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.danger.copy(alpha = 0.14f))
+                                    .clickable { UnreadActivityStore.clearAll(context) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Xóa tất cả",
+                                    fontSize = 11.5.sp,
+                                    color = palette.danger,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
 
@@ -394,85 +414,20 @@ fun HomeScreen(
                         }
                     } else {
                         pendingNotices.take(6).forEach { notice: PendingNotice ->
-                            val (icon, tint) = when (notice.route) {
-                                "screen_note" -> Icons.Default.Brush to Color(0xFF2563EB)
-                                "mood" -> Icons.Default.Mood to Color(0xFFF59E0B)
-                                "cycle" -> Icons.Default.CalendarMonth to Color(0xFFF43F5E)
-                                "wishlist" -> Icons.Default.CardGiftcard to Color(0xFF8B5CF6)
-                                "pet" -> Icons.Default.Pets to Color(0xFF10B981)
-                                else -> Icons.Default.Notifications to palette.accent
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.34f),
-                                        RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable {
+                            key(notice.id) {
+                                SwipeToDeleteNoticeRow(
+                                    notice = notice,
+                                    noticeTimeFmt = noticeTimeFmt,
+                                    onOpen = {
                                         if (!notice.isTask) {
                                             UnreadActivityStore.dismiss(context, notice.id)
                                         }
                                         onNavigate(notice.route)
+                                    },
+                                    onDelete = {
+                                        UnreadActivityStore.dismiss(context, notice.id)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .background(tint.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = notice.title,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            color = palette.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f).padding(end = 6.dp)
-                                        )
-                                        Text(
-                                            text = if (notice.isTask) "Chưa xong" else noticeTimeFmt.format(Date(notice.createdAt)),
-                                            fontSize = 10.sp,
-                                            color = if (notice.isTask) Color(0xFFEA580C) else palette.textSecondary,
-                                            fontWeight = if (notice.isTask) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    }
-                                    Text(
-                                        text = notice.body,
-                                        fontSize = 11.5.sp,
-                                        color = palette.textSecondary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (!notice.isTask) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .background(palette.accent.copy(alpha = 0.12f), CircleShape)
-                                            .clickable { UnreadActivityStore.dismiss(context, notice.id) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = "Đánh dấu đã xem",
-                                            tint = palette.accent,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
+                                )
                             }
                         }
                     }
@@ -531,6 +486,169 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Silky 120Hz swipe-left-to-reveal-delete row: dragging left exposes a crisp red Delete button
+ * in the revealed gap on the right, snapping open/closed with spring physics.
+ */
+@Composable
+private fun SwipeToDeleteNoticeRow(
+    notice: PendingNotice,
+    noticeTimeFmt: SimpleDateFormat,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = LocalHlyPalette.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val revealWidthDp = 76.dp
+    val revealWidthPx = with(density) { revealWidthDp.toPx() }
+    val offsetX = remember { Animatable(0f) }
+
+    val (icon, tint) = when (notice.route) {
+        "screen_note" -> Icons.Default.Brush to Color(0xFF2563EB)
+        "mood" -> Icons.Default.Mood to Color(0xFFF59E0B)
+        "cycle" -> Icons.Default.CalendarMonth to Color(0xFFF43F5E)
+        "wishlist" -> Icons.Default.CardGiftcard to Color(0xFF8B5CF6)
+        "pet" -> Icons.Default.Pets to Color(0xFF10B981)
+        else -> Icons.Default.Notifications to palette.accent
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(16.dp))
+    ) {
+        // Revealed right-side Delete button (visible in the exposed gap when swiped left)
+        if (offsetX.value < -2f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(revealWidthDp - 4.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFFEF4444))
+                    .clickable {
+                        scope.launch {
+                            offsetX.snapTo(0f)
+                            onDelete()
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Xóa thông báo",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Xóa",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Foreground draggable notification row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.42f),
+                    RoundedCornerShape(16.dp)
+                )
+                .pointerInput(revealWidthPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            scope.launch {
+                                val target = if (offsetX.value <= -revealWidthPx * 0.42f) -revealWidthPx else 0f
+                                offsetX.animateTo(
+                                    target,
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                offsetX.animateTo(
+                                    0f,
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                                )
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            val next = (offsetX.value + dragAmount).coerceIn(-revealWidthPx, 0f)
+                            if (next != offsetX.value) {
+                                change.consume()
+                                scope.launch { offsetX.snapTo(next) }
+                            }
+                        }
+                    )
+                }
+                .clickable {
+                    if (offsetX.value < -8f) {
+                        scope.launch {
+                            offsetX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium))
+                        }
+                    } else {
+                        onOpen()
+                    }
+                }
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(tint.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = notice.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                    )
+                    Text(
+                        text = if (notice.isTask) "Chưa xong" else noticeTimeFmt.format(Date(notice.createdAt)),
+                        fontSize = 10.sp,
+                        color = if (notice.isTask) Color(0xFFEA580C) else palette.textSecondary,
+                        fontWeight = if (notice.isTask) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+                Text(
+                    text = notice.body,
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

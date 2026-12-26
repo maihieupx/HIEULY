@@ -454,6 +454,9 @@ class HieulyApiClient(
             }
         ).mapCatching { json.decodeFromString<ScreenNoteItemResponse>(it).item }
 
+    suspend fun deleteScreenNote(id: String): Result<Unit> =
+        execute("DELETE", "/api/screen-notes/$id").map { }
+
     // Daily Question (SumOne style)
     suspend fun getDailyQuestion(): Result<DailyQuestionResponse> =
         execute("GET", "/api/daily-question")

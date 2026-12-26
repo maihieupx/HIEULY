@@ -1839,6 +1839,44 @@ app.post("/api/screen-notes", async (c) => {
   return c.json({ item: note }, 201);
 });
 
+app.delete("/api/screen-notes/:id", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare(
+    `SELECT id, author_id, image_key FROM screen_notes WHERE id = ? AND couple_id = ?`,
+  )
+    .bind(id, user.couple_id)
+    .first<{ id: string; author_id: string; image_key: string }>();
+
+  if (!row) return c.json({ error: "Không tìm thấy Note" }, 404);
+  if (row.author_id !== user.id) {
+    return c.json({ error: "Bạn chỉ có thể xóa Note do chính mình viết" }, 403);
+  }
+
+  await c.env.DB.prepare(`DELETE FROM screen_notes WHERE id = ? AND couple_id = ?`)
+    .bind(id, user.couple_id)
+    .run();
+
+  if (row.image_key) {
+    c.executionCtx.waitUntil(
+      c.env.DB.prepare(`DELETE FROM media_blobs WHERE key = ?`).bind(row.image_key).run().catch(() => {}),
+    );
+  }
+
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, user.couple_id, {
+      type: "screen_note_deleted",
+      senderId: user.id,
+      timestamp: Date.now(),
+      payload: { id },
+    }),
+  );
+
+  return c.json({ deleted: true, id });
+});
+
 // ---------- Generic Media Upload to R2 (for Chat drawings / photos) ----------
 app.post("/api/media/upload", async (c) => {
   const user = c.get("user");

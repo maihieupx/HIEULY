@@ -85,4 +85,18 @@ object ScreenNoteHistoryStore {
         }
         editor.apply()
     }
+
+    fun removePartnerNote(context: Context, noteId: String) {
+        if (noteId.isBlank()) return
+        val existing = getPartnerNotes(context)
+        val removed = existing.filter { it.id == noteId }
+        if (removed.isEmpty()) return
+        removed.forEach { runCatching { File(it.filePath).delete() } }
+        val kept = existing.filterNot { it.id == noteId }
+        val newIdx = if (kept.isEmpty()) 0 else getWidgetIndex(context, kept.size).coerceIn(0, kept.size - 1)
+        prefs(context).edit()
+            .putString(KEY_LIST, json.encodeToString(kept))
+            .putInt(KEY_INDEX, newIdx)
+            .apply()
+    }
 }

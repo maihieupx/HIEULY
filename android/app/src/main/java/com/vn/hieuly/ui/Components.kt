@@ -439,7 +439,7 @@ fun ObserveScrollForGlass(scrollState: ScrollState) {
         var lastReported = -100f
         snapshotFlow { scrollState.value.toFloat() }
             .collect { offset ->
-                if (abs(offset - lastReported) >= 4f) {
+                if (abs(offset - lastReported) >= 10f) {
                     lastReported = offset
                     glass.notifyScrollDelta(offset)
                 }

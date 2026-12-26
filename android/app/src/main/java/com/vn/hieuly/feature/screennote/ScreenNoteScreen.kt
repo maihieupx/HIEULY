@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoFixNormal
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -111,6 +114,7 @@ private data class NoteStroke(
     val width: Float,
     val isEraser: Boolean = false,
     val sticker: String? = null,
+    val cachedPath: Path? = if (sticker == null && points.size > 1) buildSmoothPath(points) else null,
 )
 
 @Composable
@@ -145,12 +149,16 @@ fun ScreenNoteScreen(
     var sending by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var showHistory by remember { mutableStateOf(false) }
+    var inspectedNote by remember { mutableStateOf<ScreenNote?>(null) }
+    var deletingNoteId by remember { mutableStateOf<String?>(null) }
+    var deleteNoteError by remember { mutableStateOf<String?>(null) }
     var activeToolPanel by remember { mutableStateOf<String?>(null) } // null | "tools" | "color" | "brush" | "bg" | "sticker"
     var historyItems by remember { mutableStateOf(container.cachedScreenNotes ?: emptyList()) }
     var historyLoading by remember { mutableStateOf(container.cachedScreenNotes == null) }
     var historyFilter by remember { mutableStateOf("all") } // "all" | "partner" | "mine"
     val thumbnailCache = remember { mutableStateMapOf<String, ImageBitmap>() }
     val stickerPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
+    val activeStrokePath = remember { Path() }
 
     val partnerNick = couple.partnerCoupleNickname(user.id)
 
@@ -169,6 +177,13 @@ fun ScreenNoteScreen(
 
     LaunchedEffect(showHistory) {
         if (showHistory) refreshHistory()
+    }
+    LaunchedEffect(Unit) {
+        container.realtime.events.collect { env ->
+            if (env.type == "screen_note_updated" || env.type == "screen_note_deleted") {
+                refreshHistory()
+            }
+        }
     }
 
     // Rich curated Apple Notes + aesthetic ink palette (36 colors, scrollable horizontal strip)
@@ -350,7 +365,11 @@ fun ScreenNoteScreen(
                         drawContext.canvas.nativeCanvas.drawText(s.sticker, pt.x, cy, stickerPaint)
                     } else {
                         val drawCol = if (s.isEraser) bgColor else s.color
-                        drawSmoothStroke(s.points, drawCol, s.width)
+                        if (s.points.size == 1) {
+                            drawCircle(color = drawCol, radius = s.width / 2f, center = s.points[0])
+                        } else if (s.cachedPath != null) {
+                            drawPath(s.cachedPath, drawCol, style = Stroke(s.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
                     }
                 }
                 if (activePoints.isNotEmpty()) {
@@ -364,7 +383,12 @@ fun ScreenNoteScreen(
                         NoteTool.HIGHLIGHTER -> (currentBrushSize * 2.4f).coerceAtLeast(24f)
                         else -> currentBrushSize
                     }
-                    drawSmoothStroke(activePoints, liveColor, liveW)
+                    if (activePoints.size == 1) {
+                        drawCircle(color = liveColor, radius = liveW / 2f, center = activePoints[0])
+                    } else {
+                        buildSmoothPathInto(activePoints, activeStrokePath)
+                        drawPath(activeStrokePath, liveColor, style = Stroke(liveW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
                 }
             }
             if (strokes.isEmpty() && activePoints.isEmpty() && drawTick >= 0) {
@@ -881,9 +905,12 @@ fun ScreenNoteScreen(
                                         if (thumbnailCache[note.id] == null && note.imageKey.isNotBlank()) {
                                             container.api.downloadBytes(container.api.mediaUrl(note.imageKey))
                                                 .onSuccess { bytes ->
-                                                    runCatching {
-                                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                                                    }.getOrNull()?.let { thumbnailCache[note.id] = it }
+                                                    val decoded = withContext(Dispatchers.Default) {
+                                                        runCatching {
+                                                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                                                        }.getOrNull()
+                                                    }
+                                                    decoded?.let { thumbnailCache[note.id] = it }
                                                 }
                                         }
                                     }
@@ -895,6 +922,10 @@ fun ScreenNoteScreen(
                                                 if (isPartner) palette.accent.copy(alpha = 0.10f)
                                                 else Color.Gray.copy(alpha = 0.08f)
                                             )
+                                            .clickable {
+                                                deleteNoteError = null
+                                                inspectedNote = note
+                                            }
                                             .padding(8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -959,33 +990,150 @@ fun ScreenNoteScreen(
             }
         )
     }
+
+    // Full Note Detail Dialog (inspect partner's or own Note, and delete own Note!)
+    inspectedNote?.let { note ->
+        val fmt = remember { SimpleDateFormat("HH:mm • dd/MM/yyyy", Locale.getDefault()) }
+        val isMine = note.authorId == user.id
+        val senderLabel = if (isMine) "Bạn" else partnerNick
+        val thumb = thumbnailCache[note.id]
+        val isDeleting = deletingNoteId == note.id
+
+        LaunchedEffect(note.id, note.imageKey) {
+            if (thumbnailCache[note.id] == null && note.imageKey.isNotBlank()) {
+                container.api.downloadBytes(container.api.mediaUrl(note.imageKey))
+                    .onSuccess { bytes ->
+                        val decoded = withContext(Dispatchers.Default) {
+                            runCatching {
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                        decoded?.let { thumbnailCache[note.id] = it }
+                    }
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { if (!isDeleting) inspectedNote = null },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isMine) "Note của bạn" else "Note từ $senderLabel",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        text = fmt.format(Date(note.createdAt)),
+                        fontSize = 11.sp,
+                        color = palette.textSecondary
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White)
+                            .border(1.dp, Color.Gray.copy(alpha = 0.22f), RoundedCornerShape(18.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (thumb != null) {
+                            Image(
+                                bitmap = thumb,
+                                contentDescription = "Chi tiết Note từ $senderLabel",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(4.dp)
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                color = palette.accent,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = note.caption.ifBlank { "(Chỉ có nét vẽ)" },
+                        fontSize = 14.sp,
+                        color = palette.textPrimary
+                    )
+                    if (deleteNoteError != null) {
+                        Text(deleteNoteError!!, fontSize = 12.sp, color = palette.danger)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDeleting,
+                    onClick = { inspectedNote = null }
+                ) {
+                    Text("Đóng", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = if (isMine) {
+                {
+                    TextButton(
+                        enabled = !isDeleting,
+                        onClick = {
+                            scope.launch {
+                                deletingNoteId = note.id
+                                deleteNoteError = null
+                                container.api.deleteScreenNote(note.id)
+                                    .onSuccess {
+                                        val remaining = historyItems.filterNot { it.id == note.id }
+                                        historyItems = remaining
+                                        container.cachedScreenNotes = remaining
+                                        thumbnailCache.remove(note.id)
+                                        inspectedNote = null
+                                        statusMsg = "Đã xóa Note!"
+                                    }
+                                    .onFailure {
+                                        deleteNoteError = it.message ?: "Không xóa được Note"
+                                    }
+                                deletingNoteId = null
+                            }
+                        }
+                    ) {
+                        if (isDeleting) {
+                            CircularProgressIndicator(color = palette.danger, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        } else {
+                            Icon(Icons.Default.Delete, contentDescription = null, tint = palette.danger, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Xóa Note", color = palette.danger, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else null
+        )
+    }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSmoothStroke(
-    points: List<Offset>,
-    color: Color,
-    width: Float,
-) {
-    if (points.isEmpty()) return
-    if (points.size == 1) {
-        drawCircle(color = color, radius = width / 2f, center = points[0])
+private fun buildSmoothPath(points: List<Offset>): Path = Path().also {
+    buildSmoothPathInto(points, it)
+}
+
+private fun buildSmoothPathInto(points: List<Offset>, out: Path) {
+    out.reset()
+    if (points.size < 2) return
+    out.moveTo(points[0].x, points[0].y)
+    if (points.size == 2) {
+        out.lineTo(points[1].x, points[1].y)
         return
     }
-    val path = Path().apply {
-        moveTo(points[0].x, points[0].y)
-        if (points.size == 2) {
-            lineTo(points[1].x, points[1].y)
-        } else {
-            for (i in 1 until points.size - 1) {
-                val p = points[i]
-                val next = points[i + 1]
-                quadraticTo(p.x, p.y, (p.x + next.x) * 0.5f, (p.y + next.y) * 0.5f)
-            }
-            val last = points.last()
-            lineTo(last.x, last.y)
-        }
+    for (i in 1 until points.size - 1) {
+        val p = points[i]
+        val next = points[i + 1]
+        out.quadraticTo(p.x, p.y, (p.x + next.x) * 0.5f, (p.y + next.y) * 0.5f)
     }
-    drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    val last = points.last()
+    out.lineTo(last.x, last.y)
 }
 
 private fun renderNoteBitmapBase64(strokes: List<NoteStroke>, bgColor: Color, w: Int, h: Int): String {

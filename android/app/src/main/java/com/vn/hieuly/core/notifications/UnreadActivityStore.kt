@@ -111,4 +111,11 @@ object UnreadActivityStore {
         val next = _items.value.filter { it.isTask }
         persist(context, next)
     }
+
+    fun clearAll(context: Context) {
+        ensureLoaded(context)
+        if (_items.value.isNotEmpty()) {
+            persist(context, emptyList())
+        }
+    }
 }
