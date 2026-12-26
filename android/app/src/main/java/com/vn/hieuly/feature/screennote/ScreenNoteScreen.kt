@@ -6,20 +6,15 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.util.Base64
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,31 +25,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.AutoFixNormal
-import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,21 +64,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vn.hieuly.appContainer
@@ -105,13 +102,15 @@ import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private enum class NoteTool { PEN, HIGHLIGHTER, ERASER, STICKER }
+import kotlin.math.cos
+import kotlin.math.sin
 
 private data class NoteStroke(
+    val id: Long = System.nanoTime(),
     val points: List<Offset>,
     val color: Color,
     val width: Float,
+    val tool: AppleNoteTool = AppleNoteTool.PEN,
     val isEraser: Boolean = false,
     val sticker: String? = null,
     val cachedPath: Path? = if (sticker == null && points.size > 1) buildSmoothPath(points) else null,
@@ -131,19 +130,41 @@ fun ScreenNoteScreen(
     val strokes = remember { mutableStateListOf<NoteStroke>() }
     val redoStack = remember { mutableStateListOf<NoteStroke>() }
     val activePoints = remember { ArrayList<Offset>() }
+    val lassoPolygon = remember { ArrayList<Offset>() }
+    val selectedStrokeIds = remember { mutableStateListOf<Long>() }
     var drawTick by remember { mutableIntStateOf(0) }
-    var activeColor by remember { mutableStateOf(Color(0xFFFF3B30)) } // Default red ink
-    var brushSize by remember { mutableFloatStateOf(12f) }
-    var activeTool by remember { mutableStateOf(NoteTool.PEN) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Apple Notes PencilKit tool state (Default Red ink #FF3B30!)
+    var activeTool by remember { mutableStateOf(AppleNoteTool.PEN) }
+    var activeColor by remember { mutableStateOf(Color(0xFFFF3B30)) }
+    var brushSize by remember { mutableFloatStateOf(10f) }
+    var brushOpacity by remember { mutableFloatStateOf(1f) }
+    var eraserMode by remember { mutableStateOf(EraserMode.OBJECT) }
     var selectedSticker by remember { mutableStateOf("❤️") }
+    var selectedShape by remember { mutableStateOf(NoteShapeKind.HEART) }
     var bgColor by remember { mutableStateOf(Color.White) }
     var bgStyle by remember { mutableStateOf("white") }
+    var paperPattern by remember { mutableStateOf(PaperPattern.BLANK) }
+    var openPopover by remember { mutableStateOf<ApplePopoverKind?>(null) }
+
+    // Interactive Apple Ruler state
+    var rulerEnabled by remember { mutableStateOf(false) }
+    var rulerCenter by remember { mutableStateOf(Offset(450f, 450f)) }
+    var rulerInitialized by remember { mutableStateOf(false) }
+    var rulerAngleDeg by remember { mutableFloatStateOf(0f) }
 
     val currentColor by rememberUpdatedState(activeColor)
     val currentBrushSize by rememberUpdatedState(brushSize)
+    val currentOpacity by rememberUpdatedState(brushOpacity)
     val currentTool by rememberUpdatedState(activeTool)
+    val currentEraserMode by rememberUpdatedState(eraserMode)
     val currentSticker by rememberUpdatedState(selectedSticker)
+    val currentShape by rememberUpdatedState(selectedShape)
     val currentBgColor by rememberUpdatedState(bgColor)
+    val currentRulerEnabled by rememberUpdatedState(rulerEnabled)
+    val currentRulerCenter by rememberUpdatedState(rulerCenter)
+    val currentRulerAngle by rememberUpdatedState(rulerAngleDeg)
 
     var caption by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -152,13 +173,15 @@ fun ScreenNoteScreen(
     var inspectedNote by remember { mutableStateOf<ScreenNote?>(null) }
     var deletingNoteId by remember { mutableStateOf<String?>(null) }
     var deleteNoteError by remember { mutableStateOf<String?>(null) }
-    var activeToolPanel by remember { mutableStateOf<String?>(null) } // null | "tools" | "color" | "brush" | "bg" | "sticker"
     var historyItems by remember { mutableStateOf(container.cachedScreenNotes ?: emptyList()) }
     var historyLoading by remember { mutableStateOf(container.cachedScreenNotes == null) }
     var historyFilter by remember { mutableStateOf("all") } // "all" | "partner" | "mine"
     val thumbnailCache = remember { mutableStateMapOf<String, ImageBitmap>() }
     val stickerPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
     val activeStrokePath = remember { Path() }
+    val lassoPath = remember { Path() }
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f) }
+    val pencilDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 3f), 0f) }
 
     val partnerNick = couple.partnerCoupleNickname(user.id)
 
@@ -166,7 +189,6 @@ fun ScreenNoteScreen(
         scope.launch {
             if (historyItems.isEmpty()) historyLoading = true
             container.api.getScreenNotes().onSuccess { list ->
-                // Strictly newest -> oldest from top to bottom
                 val sorted = list.sortedByDescending { it.createdAt }
                 historyItems = sorted
                 container.cachedScreenNotes = sorted
@@ -186,176 +208,327 @@ fun ScreenNoteScreen(
         }
     }
 
-    // Rich curated Apple Notes + aesthetic ink palette (36 colors, scrollable horizontal strip)
-    val inkColors = listOf(
-        // Reds & Pinks (Red default first)
-        Color(0xFFFF3B30), // System Red (Default)
-        Color(0xFFDC143C), // Crimson
-        Color(0xFF991B1B), // Wine Red
-        Color(0xFFFF6961), // Coral
-        Color(0xFFFF2D55), // Magenta Pink
-        Color(0xFFEC4899), // Hot Pink
-        Color(0xFFFF85A2), // Sakura
-        Color(0xFFFFB6C1), // Baby Pink
-        // Oranges & Yellows
-        Color(0xFFFF5722), // Vermilion
-        Color(0xFFFF9500), // Tangerine
-        Color(0xFFFB923C), // Peach Orange
-        Color(0xFFFBBF24), // Honey Amber
-        Color(0xFFFFCC00), // Sun Yellow
-        Color(0xFFFDE047), // Lemon
-        // Greens & Teals
-        Color(0xFFA3E635), // Lime
-        Color(0xFF34C759), // Apple Green
-        Color(0xFF84A98C), // Matcha Sage
-        Color(0xFF059669), // Emerald
-        Color(0xFF14B8A6), // Mint Teal
-        Color(0xFF30B0C7), // Aqua Teal
-        // Blues & Indigos
-        Color(0xFF5AC8FA), // Sky Blue
-        Color(0xFF38BDF8), // Ice Blue
-        Color(0xFF007AFF), // System Blue
-        Color(0xFF1D4ED8), // Royal Blue
-        Color(0xFF1E3A8A), // Navy
-        Color(0xFF5856D6), // Indigo
-        // Purples
-        Color(0xFF7B6CCB), // Soft Lavender
-        Color(0xFFAF52DE), // Purple
-        Color(0xFFC084FC), // Lilac
-        Color(0xFF6B21A8), // Deep Plum
-        // Earth & Neutrals
-        Color(0xFFC2714F), // Terracotta
-        Color(0xFFA2845E), // Espresso Brown
-        Color(0xFF1C1C1E), // Apple Black
-        Color(0xFF636366), // Graphite
-        Color(0xFFAEAEB2), // Silver Gray
-        Color(0xFFFFFFFF), // White
-    )
-    val bgPresets = listOf(
-        "white" to Color.White,
-        "cream" to Color(0xFFFFF8EC),
-        "pink" to Color(0xFFFFEFF6),
-        "lavender" to Color(0xFFF5F0FF),
-        "mint" to Color(0xFFECFDF5),
-        "midnight" to Color(0xFF18122B),
-    )
-
-    val stickerPresets = listOf("❤️", "💕", "😘", "🥺", "✨", "🔥", "🌸", "🍀", "⭐", "🌙", "🎀", "🧸", "🍓", "🫶", "💌", "😊")
-
-    // Helper: reset canvas back to a crisp blank white page after sending
     fun resetToBlankPage() {
         strokes.clear()
         redoStack.clear()
         activePoints.clear()
+        lassoPolygon.clear()
+        selectedStrokeIds.clear()
         caption = ""
         bgStyle = "white"
         bgColor = Color.White
-        activeTool = NoteTool.PEN
-        activeToolPanel = null
+        paperPattern = PaperPattern.BLANK
+        activeTool = AppleNoteTool.PEN
+        rulerEnabled = false
+        openPopover = null
         drawTick++
+    }
+
+    fun computeSelectionBounds(): Pair<Offset, Offset>? {
+        val pts = strokes.filter { it.id in selectedStrokeIds }.flatMap { it.points }
+        if (pts.isEmpty()) return null
+        val pad = 18f
+        val minX = pts.minOf { it.x } - pad
+        val minY = pts.minOf { it.y } - pad
+        val maxX = pts.maxOf { it.x } + pad
+        val maxY = pts.maxOf { it.y } + pad
+        return Offset(minX, minY) to Offset(maxX, maxY)
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = 100.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 86.dp)
     ) {
+        // Apple Notes-style Top Bar: Undo, Redo, History
         HieulyTopBar(
             title = "Note",
             onBack = onBack,
             actions = {
+                GlassCircleIconButton(
+                    onClick = {
+                        if (strokes.isNotEmpty()) {
+                            val removed = strokes.removeAt(strokes.lastIndex)
+                            redoStack.add(removed)
+                            selectedStrokeIds.remove(removed.id)
+                            drawTick++
+                        }
+                    }
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = "Hoàn tác",
+                        tint = if (strokes.isNotEmpty()) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                GlassCircleIconButton(
+                    onClick = {
+                        if (redoStack.isNotEmpty()) {
+                            strokes.add(redoStack.removeAt(redoStack.lastIndex))
+                            drawTick++
+                        }
+                    }
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Redo,
+                        contentDescription = "Làm lại",
+                        tint = if (redoStack.isNotEmpty()) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
                 GlassCircleIconButton(onClick = { showHistory = true }) {
-                    Icon(Icons.Default.History, contentDescription = "Lịch sử Note", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.History, contentDescription = "Lịch sử Note", tint = palette.textPrimary, modifier = Modifier.size(19.dp))
                 }
             }
         )
 
-        // Canvas area — zero touch-slop, instant dot/sticker on tap, smooth quadratic Bezier curves at 120 FPS
+        // Main Drawing Canvas + Floating Ruler + Lasso Action Pill + Floating Bouncy Liquid Glass Popover
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 14.dp, vertical = 4.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .background(bgColor)
                 .border(1.5.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(28.dp))
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-
-                        if (currentTool == NoteTool.STICKER) {
-                            strokes.add(
-                                NoteStroke(
-                                    points = listOf(down.position),
-                                    color = currentColor,
-                                    width = (currentBrushSize * 3.2f).coerceIn(36f, 96f),
-                                    sticker = currentSticker,
-                                )
-                            )
-                            redoStack.clear()
-                            drawTick++
-                            return@awaitEachGesture
-                        }
-
-                        activePoints.clear()
-                        activePoints.add(down.position)
-                        drawTick++
-
-                        val pointerId = down.id
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                            if (!change.pressed) {
-                                change.consume()
-                                break
-                            }
-                            change.historical.forEach { hist ->
-                                val last = activePoints.lastOrNull()
-                                if (last == null || (hist.position - last).getDistanceSquared() >= 1f) {
-                                    activePoints.add(hist.position)
-                                }
-                            }
-                            val last = activePoints.lastOrNull()
-                            if (last == null || (change.position - last).getDistanceSquared() >= 1f) {
-                                activePoints.add(change.position)
-                            }
-                            change.consume()
-                            drawTick++
-                        }
-
-                        if (activePoints.isNotEmpty()) {
-                            val strokeColor = when (currentTool) {
-                                NoteTool.ERASER -> currentBgColor
-                                NoteTool.HIGHLIGHTER -> currentColor.copy(alpha = 0.36f)
-                                else -> currentColor
-                            }
-                            val strokeW = when (currentTool) {
-                                NoteTool.ERASER -> (currentBrushSize * 2.2f).coerceAtLeast(22f)
-                                NoteTool.HIGHLIGHTER -> (currentBrushSize * 2.4f).coerceAtLeast(24f)
-                                else -> currentBrushSize
-                            }
-                            strokes.add(
-                                NoteStroke(
-                                    points = activePoints.toList(),
-                                    color = strokeColor,
-                                    width = strokeW,
-                                    isEraser = currentTool == NoteTool.ERASER,
-                                )
-                            )
-                            redoStack.clear()
-                            activePoints.clear()
-                            drawTick++
-                        }
+                .onSizeChanged { sz ->
+                    canvasSize = sz
+                    if (!rulerInitialized && sz.width > 0 && sz.height > 0) {
+                        rulerCenter = Offset(sz.width * 0.5f, sz.height * 0.5f)
+                        rulerInitialized = true
                     }
                 }
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                // Read drawTick so Canvas invalidates immediately on every touch sample with 0 list copies
+            // Interactive Drawing Surface (0px touch-slop, 120 FPS cached Path, Ruler snap, Object/Pixel Eraser, Lasso, Shapes, Stickers!)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            // Close any open detail popover as soon as the user touches the paper (exact Apple Notes UX!)
+                            if (openPopover != null) openPopover = null
+
+                            val tool = currentTool
+
+                            // 1. Sticker stamp
+                            if (tool == AppleNoteTool.STICKER) {
+                                strokes.add(
+                                    NoteStroke(
+                                        points = listOf(down.position),
+                                        color = currentColor,
+                                        width = (currentBrushSize * 3.4f).coerceIn(38f, 96f),
+                                        tool = AppleNoteTool.STICKER,
+                                        sticker = currentSticker,
+                                    )
+                                )
+                                redoStack.clear()
+                                drawTick++
+                                return@awaitEachGesture
+                            }
+
+                            // 2. Lasso Selection: drag existing selection OR draw new dashed loop
+                            if (tool == AppleNoteTool.LASSO) {
+                                val selBounds = computeSelectionBounds()
+                                val insideSelection = selBounds != null &&
+                                    down.position.x in selBounds.first.x..selBounds.second.x &&
+                                    down.position.y in selBounds.first.y..selBounds.second.y
+
+                                val pointerId = down.id
+                                if (insideSelection) {
+                                    var prevPos = down.position
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        val delta = change.position - prevPos
+                                        if (delta.getDistanceSquared() >= 1f) {
+                                            prevPos = change.position
+                                            for (i in strokes.indices) {
+                                                val s = strokes[i]
+                                                if (s.id in selectedStrokeIds) {
+                                                    val movedPts = s.points.map { it + delta }
+                                                    strokes[i] = s.copy(
+                                                        points = movedPts,
+                                                        cachedPath = if (s.sticker == null && movedPts.size > 1) buildSmoothPath(movedPts) else null
+                                                    )
+                                                }
+                                            }
+                                            drawTick++
+                                        }
+                                        change.consume()
+                                    }
+                                    return@awaitEachGesture
+                                } else {
+                                    selectedStrokeIds.clear()
+                                    lassoPolygon.clear()
+                                    lassoPolygon.add(down.position)
+                                    drawTick++
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        val last = lassoPolygon.lastOrNull()
+                                        if (last == null || (change.position - last).getDistanceSquared() >= 16f) {
+                                            lassoPolygon.add(change.position)
+                                            drawTick++
+                                        }
+                                        change.consume()
+                                    }
+                                    if (lassoPolygon.size >= 3) {
+                                        val poly = lassoPolygon.toList()
+                                        strokes.forEach { s ->
+                                            if (s.points.any { isPointInPolygon(it, poly) }) {
+                                                selectedStrokeIds.add(s.id)
+                                            }
+                                        }
+                                    }
+                                    lassoPolygon.clear()
+                                    drawTick++
+                                    return@awaitEachGesture
+                                }
+                            }
+
+                            // 3. Object Eraser: wipe entire strokes on touch!
+                            if (tool == AppleNoteTool.ERASER && currentEraserMode == EraserMode.OBJECT) {
+                                val pointerId = down.id
+                                val eraseRadius = (currentBrushSize * 1.6f).coerceIn(22f, 52f)
+                                fun eraseAt(pos: Offset) {
+                                    val hitIdx = strokes.indexOfLast { s -> strokeHitByPoint(s.points, pos, eraseRadius) }
+                                    if (hitIdx >= 0) {
+                                        val removed = strokes.removeAt(hitIdx)
+                                        redoStack.add(removed)
+                                        selectedStrokeIds.remove(removed.id)
+                                        drawTick++
+                                    }
+                                }
+                                eraseAt(down.position)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    change.historical.forEach { eraseAt(it.position) }
+                                    eraseAt(change.position)
+                                    change.consume()
+                                }
+                                return@awaitEachGesture
+                            }
+
+                            // 4. Geometric Shape drawing (Apple Markup `+` Shapes)
+                            if (tool == AppleNoteTool.SHAPE) {
+                                val startPos = down.position
+                                val pointerId = down.id
+                                activePoints.clear()
+                                activePoints.add(startPos)
+                                drawTick++
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    activePoints.clear()
+                                    activePoints.addAll(generateShapePoints(currentShape, startPos, change.position))
+                                    change.consume()
+                                    drawTick++
+                                }
+                                if (activePoints.size >= 2) {
+                                    strokes.add(
+                                        NoteStroke(
+                                            points = activePoints.toList(),
+                                            color = currentColor.copy(alpha = currentOpacity),
+                                            width = currentBrushSize,
+                                            tool = AppleNoteTool.PEN,
+                                        )
+                                    )
+                                    redoStack.clear()
+                                }
+                                activePoints.clear()
+                                drawTick++
+                                return@awaitEachGesture
+                            }
+
+                            // 5. Standard Inking Tools (Pen, Fountain, Highlighter, Pencil, Watercolor, Pixel Eraser) + Ruler snap!
+                            val snapToRuler = currentRulerEnabled &&
+                                tool.isInking &&
+                                distanceToRulerLine(down.position, currentRulerCenter, currentRulerAngle) <= 72f
+
+                            fun resolvePoint(raw: Offset): Offset =
+                                if (snapToRuler) projectPointOntoRuler(raw, currentRulerCenter, currentRulerAngle) else raw
+
+                            activePoints.clear()
+                            activePoints.add(resolvePoint(down.position))
+                            drawTick++
+
+                            val pointerId = down.id
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                change.historical.forEach { hist ->
+                                    val pt = resolvePoint(hist.position)
+                                    val last = activePoints.lastOrNull()
+                                    if (last == null || (pt - last).getDistanceSquared() >= 1f) {
+                                        activePoints.add(pt)
+                                    }
+                                }
+                                val pt = resolvePoint(change.position)
+                                val last = activePoints.lastOrNull()
+                                if (last == null || (pt - last).getDistanceSquared() >= 1f) {
+                                    activePoints.add(pt)
+                                }
+                                change.consume()
+                                drawTick++
+                            }
+
+                            if (activePoints.isNotEmpty()) {
+                                val isPixEraser = tool == AppleNoteTool.ERASER
+                                val finalColor = if (isPixEraser) {
+                                    currentBgColor
+                                } else {
+                                    currentColor.copy(alpha = resolveEffectiveOpacity(tool, currentOpacity))
+                                }
+                                val finalWidth = resolveEffectiveWidth(tool, currentBrushSize)
+                                strokes.add(
+                                    NoteStroke(
+                                        points = activePoints.toList(),
+                                        color = finalColor,
+                                        width = finalWidth,
+                                        tool = tool,
+                                        isEraser = isPixEraser,
+                                    )
+                                )
+                                redoStack.clear()
+                                activePoints.clear()
+                                drawTick++
+                            }
+                        }
+                    }
+            ) {
                 val tick = drawTick
                 @Suppress("UNUSED_EXPRESSION")
                 tick
 
+                // Paper pattern (Blank / Lined / Grid)
+                drawPaperPatternCompose(paperPattern, isMidnight = bgStyle == "midnight")
+
+                // Completed strokes (cached Path — 0 allocations per frame!)
                 strokes.forEach { s ->
                     if (s.sticker != null && s.points.isNotEmpty()) {
                         val pt = s.points[0]
@@ -365,43 +538,310 @@ fun ScreenNoteScreen(
                         drawContext.canvas.nativeCanvas.drawText(s.sticker, pt.x, cy, stickerPaint)
                     } else {
                         val drawCol = if (s.isEraser) bgColor else s.color
-                        if (s.points.size == 1) {
-                            drawCircle(color = drawCol, radius = s.width / 2f, center = s.points[0])
-                        } else if (s.cachedPath != null) {
-                            drawPath(s.cachedPath, drawCol, style = Stroke(s.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        drawAppleStroke(
+                            points = s.points,
+                            cachedPath = s.cachedPath,
+                            color = drawCol,
+                            width = s.width,
+                            tool = s.tool,
+                            pencilDash = pencilDashEffect,
+                        )
+                    }
+                }
+
+                // Active stroke in progress
+                if (activePoints.isNotEmpty()) {
+                    val isPixEraser = currentTool == AppleNoteTool.ERASER
+                    val liveColor = if (isPixEraser) {
+                        bgColor
+                    } else {
+                        currentColor.copy(alpha = resolveEffectiveOpacity(currentTool, currentOpacity))
+                    }
+                    val liveW = resolveEffectiveWidth(currentTool, currentBrushSize)
+                    if (activePoints.size == 1) {
+                        drawCircle(liveColor, radius = liveW / 2f, center = activePoints[0])
+                    } else {
+                        buildSmoothPathInto(activePoints, activeStrokePath)
+                        drawAppleStroke(
+                            points = activePoints,
+                            cachedPath = activeStrokePath,
+                            color = liveColor,
+                            width = liveW,
+                            tool = currentTool,
+                            pencilDash = pencilDashEffect,
+                        )
+                    }
+                }
+
+                // Active Lasso polygon dashed line
+                if (lassoPolygon.size >= 2) {
+                    lassoPath.reset()
+                    lassoPath.moveTo(lassoPolygon[0].x, lassoPolygon[0].y)
+                    for (i in 1 until lassoPolygon.size) {
+                        lassoPath.lineTo(lassoPolygon[i].x, lassoPolygon[i].y)
+                    }
+                    drawPath(
+                        lassoPath,
+                        color = Color(0xFF007AFF),
+                        style = Stroke(width = 2.5.dp.toPx(), pathEffect = dashEffect, cap = StrokeCap.Round)
+                    )
+                }
+
+                // Lasso Selection Bounding Box
+                val selBounds = computeSelectionBounds()
+                if (selBounds != null) {
+                    val (tl, br) = selBounds
+                    drawRect(
+                        color = Color(0xFF007AFF).copy(alpha = 0.08f),
+                        topLeft = tl,
+                        size = Size(br.x - tl.x, br.y - tl.y)
+                    )
+                    drawRect(
+                        color = Color(0xFF007AFF),
+                        topLeft = tl,
+                        size = Size(br.x - tl.x, br.y - tl.y),
+                        style = Stroke(width = 2.dp.toPx(), pathEffect = dashEffect)
+                    )
+                }
+
+                // Interactive Apple Ruler Visual Overlay
+                if (rulerEnabled) {
+                    val rulerLen = maxOf(size.width, size.height) * 1.4f
+                    val rulerThick = 46.dp.toPx()
+                    rotate(degrees = rulerAngleDeg, pivot = rulerCenter) {
+                        val topLeft = Offset(rulerCenter.x - rulerLen / 2f, rulerCenter.y - rulerThick / 2f)
+                        drawRect(
+                            color = Color(0xCCEEF2FF),
+                            topLeft = topLeft,
+                            size = Size(rulerLen, rulerThick)
+                        )
+                        drawLine(
+                            color = Color(0xFF007AFF),
+                            start = Offset(topLeft.x, topLeft.y),
+                            end = Offset(topLeft.x + rulerLen, topLeft.y),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                        drawLine(
+                            color = Color(0xFF94A3B8),
+                            start = Offset(topLeft.x, topLeft.y + rulerThick),
+                            end = Offset(topLeft.x + rulerLen, topLeft.y + rulerThick),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                        // Ruler millimeter ticks
+                        var tx = topLeft.x
+                        var idx = 0
+                        while (tx < topLeft.x + rulerLen) {
+                            val tickH = if (idx % 5 == 0) 14.dp.toPx() else 7.dp.toPx()
+                            drawLine(
+                                color = Color(0xFF475569),
+                                start = Offset(tx, topLeft.y),
+                                end = Offset(tx, topLeft.y + tickH),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                            tx += 10.dp.toPx()
+                            idx++
                         }
                     }
                 }
-                if (activePoints.isNotEmpty()) {
-                    val liveColor = when (currentTool) {
-                        NoteTool.ERASER -> bgColor
-                        NoteTool.HIGHLIGHTER -> currentColor.copy(alpha = 0.36f)
-                        else -> currentColor
-                    }
-                    val liveW = when (currentTool) {
-                        NoteTool.ERASER -> (currentBrushSize * 2.2f).coerceAtLeast(22f)
-                        NoteTool.HIGHLIGHTER -> (currentBrushSize * 2.4f).coerceAtLeast(24f)
-                        else -> currentBrushSize
-                    }
-                    if (activePoints.size == 1) {
-                        drawCircle(color = liveColor, radius = liveW / 2f, center = activePoints[0])
-                    } else {
-                        buildSmoothPathInto(activePoints, activeStrokePath)
-                        drawPath(activeStrokePath, liveColor, style = Stroke(liveW, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    }
-                }
             }
+
+            // Empty canvas prompt
             if (strokes.isEmpty() && activePoints.isEmpty() && drawTick >= 0) {
                 Text(
-                    text = "Vẽ Note dễ thương để hiện realtime trên màn hình khóa $partnerNick ❤️",
-                    color = if (bgStyle == "midnight") Color.White.copy(alpha = 0.6f) else Color(0xFF7C7394),
+                    text = "Vẽ Note dễ thương gửi tới $partnerNick ❤️",
+                    color = if (bgStyle == "midnight") Color.White.copy(alpha = 0.55f) else Color(0xFF7C7394),
                     fontSize = 13.sp,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
                 )
             }
+
+            // Interactive Ruler Drag & Angle Liquid Glass Control Pill (top-center when Ruler is ON)
+            if (rulerEnabled) {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp)
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                rulerCenter = Offset(
+                                    (rulerCenter.x + dragAmount.x).coerceIn(40f, (canvasSize.width - 40f).coerceAtLeast(80f)),
+                                    (rulerCenter.y + dragAmount.y).coerceIn(40f, (canvasSize.height - 40f).coerceAtLeast(80f))
+                                )
+                            }
+                        },
+                    cornerRadius = 18.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Thước ${rulerAngleDeg.toInt()}°",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent
+                        )
+                        listOf("-15°" to -15f, "0°" to 0f, "45°" to 45f, "90°" to 90f, "+15°" to 15f).forEach { (lbl, valDeg) ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.accent.copy(alpha = 0.14f))
+                                    .clickable {
+                                        rulerAngleDeg = when (lbl) {
+                                            "-15°", "+15°" -> ((rulerAngleDeg + valDeg + 360f) % 360f)
+                                            else -> valDeg
+                                        }
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(lbl, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Lasso Selection Floating Liquid Glass Action Bar (Duplicate / Recolor / Delete!)
+            if (selectedStrokeIds.isNotEmpty()) {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = if (rulerEnabled) 56.dp else 10.dp),
+                    cornerRadius = 18.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Đã chọn ${selectedStrokeIds.size}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.accent)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    val copies = strokes.filter { it.id in selectedStrokeIds }.map { s ->
+                                        val shifted = s.points.map { it + Offset(26f, 26f) }
+                                        s.copy(
+                                            id = System.nanoTime(),
+                                            points = shifted,
+                                            cachedPath = if (s.sticker == null && shifted.size > 1) buildSmoothPath(shifted) else null
+                                        )
+                                    }
+                                    strokes.addAll(copies)
+                                    selectedStrokeIds.clear()
+                                    selectedStrokeIds.addAll(copies.map { it.id })
+                                    drawTick++
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Nhân đôi", tint = palette.textPrimary, modifier = Modifier.size(14.dp))
+                            Text("Nhân đôi", fontSize = 11.sp, color = palette.textPrimary)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    for (i in strokes.indices) {
+                                        val s = strokes[i]
+                                        if (s.id in selectedStrokeIds && !s.isEraser && s.sticker == null) {
+                                            strokes[i] = s.copy(color = activeColor.copy(alpha = resolveEffectiveOpacity(s.tool, brushOpacity)))
+                                        }
+                                    }
+                                    drawTick++
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Default.Palette, contentDescription = "Đổi màu", tint = activeColor, modifier = Modifier.size(14.dp))
+                            Text("Đổi màu", fontSize = 11.sp, color = palette.textPrimary)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    strokes.removeAll { it.id in selectedStrokeIds }
+                                    selectedStrokeIds.clear()
+                                    drawTick++
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Xóa chọn", tint = palette.danger, modifier = Modifier.size(14.dp))
+                            Text("Xóa", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.danger)
+                        }
+                    }
+                }
+            }
+
+            // Bouncy Liquid Glass Tool Detail Popover floating seamlessly over the bottom of the canvas!
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+            ) {
+                AppleBouncyToolPopover(
+                    visiblePopover = openPopover,
+                    activeTool = activeTool,
+                    activeColor = activeColor,
+                    brushSize = brushSize,
+                    brushOpacity = brushOpacity,
+                    eraserMode = eraserMode,
+                    bgStyle = bgStyle,
+                    paperPattern = paperPattern,
+                    selectedSticker = selectedSticker,
+                    selectedShape = selectedShape,
+                    onBrushSizeChange = { brushSize = it },
+                    onBrushOpacityChange = { brushOpacity = it },
+                    onEraserModeChange = { eraserMode = it },
+                    onClearCanvas = {
+                        strokes.clear()
+                        redoStack.clear()
+                        selectedStrokeIds.clear()
+                        openPopover = null
+                        drawTick++
+                    },
+                    onColorSelected = { col ->
+                        activeColor = col
+                        if (activeTool == AppleNoteTool.ERASER || activeTool == AppleNoteTool.LASSO || activeTool == AppleNoteTool.STICKER) {
+                            activeTool = AppleNoteTool.PEN
+                        }
+                    },
+                    onPaperColorSelected = { key, col ->
+                        bgStyle = key
+                        bgColor = col
+                    },
+                    onPaperPatternSelected = { pat -> paperPattern = pat },
+                    onStickerPicked = { emoji ->
+                        selectedSticker = emoji
+                        activeTool = AppleNoteTool.STICKER
+                        openPopover = null
+                    },
+                    onShapePicked = { shape ->
+                        selectedShape = shape
+                        activeTool = AppleNoteTool.SHAPE
+                        openPopover = null
+                    },
+                )
+            }
         }
 
-        // Apple Notes-style compact Liquid Glass Toolbox
+        // Apple Notes PencilKit Bottom Liquid Glass Dock (Scrollable Tools + Compact Caption & Send)
+        val rainbowBrush = remember {
+            Brush.sweepGradient(
+                listOf(
+                    Color(0xFFFF3B30), Color(0xFFFF9500), Color(0xFFFFCC00),
+                    Color(0xFF34C759), Color(0xFF007AFF), Color(0xFFAF52DE),
+                    Color(0xFFFF2D55), Color(0xFFFF3B30),
+                )
+            )
+        }
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -409,425 +849,174 @@ fun ScreenNoteScreen(
             cornerRadius = 26.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Expandable Horizontal Color Palette (Apple Notes style)
-                AnimatedVisibility(
-                    visible = activeToolPanel == "color",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        inkColors.forEach { c ->
-                            val selected = activeColor == c
-                            Box(
-                                modifier = Modifier
-                                    .size(if (selected) 34.dp else 28.dp)
-                                    .clip(CircleShape)
-                                    .background(c)
-                                    .border(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) palette.accent else Color.Gray.copy(alpha = 0.35f),
-                                        shape = CircleShape
-                                    )
-                                    .clickable { activeColor = c }
-                            )
-                        }
-                    }
-                }
-
-                // Expandable Brush Thickness Picker: single live preview dot on top + slider below
-                AnimatedVisibility(
-                    visible = activeToolPanel == "brush",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.height(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(brushSize.coerceIn(3f, 32f).dp)
-                                    .background(
-                                        activeColor.let { if (it == Color.White && !palette.isDark) Color(0xFF3E3550) else it },
-                                        CircleShape
-                                    )
-                            )
-                        }
-                        Slider(
-                            value = brushSize,
-                            onValueChange = { brushSize = it },
-                            valueRange = 3f..34f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // Expandable Horizontal Paper Background Picker
-                AnimatedVisibility(
-                    visible = activeToolPanel == "bg",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Nền:", fontSize = 12.sp, color = palette.textSecondary, fontWeight = FontWeight.Medium)
-                        bgPresets.forEach { (key, col) ->
-                            val selected = bgStyle == key
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(col)
-                                    .border(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) palette.accent else Color.Gray.copy(alpha = 0.3f),
-                                        shape = RoundedCornerShape(9.dp)
-                                    )
-                                    .clickable { bgStyle = key; bgColor = col }
-                            )
-                        }
-                    }
-                }
-
-                // Expandable Emoji Sticker Strip
-                AnimatedVisibility(
-                    visible = activeToolPanel == "sticker",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        stickerPresets.forEach { emoji ->
-                            val selected = activeTool == NoteTool.STICKER && selectedSticker == emoji
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) palette.accent.copy(alpha = 0.22f) else Color.Transparent)
-                                    .clickable {
-                                        selectedSticker = emoji
-                                        activeTool = NoteTool.STICKER
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(emoji, fontSize = 20.sp)
-                            }
-                        }
-                    }
-                }
-
-                // Expandable Tool Mode Picker (Pen / Highlighter / Eraser)
-                AnimatedVisibility(
-                    visible = activeToolPanel == "tools",
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.45f), RoundedCornerShape(18.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf(
-                            Triple(NoteTool.PEN, "Bút", Icons.Default.Edit),
-                            Triple(NoteTool.HIGHLIGHTER, "Dạ quang", Icons.Default.Brush),
-                            Triple(NoteTool.ERASER, "Tẩy", Icons.Default.AutoFixNormal),
-                        ).forEach { (tool, label, icon) ->
-                            val active = activeTool == tool
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (active) palette.accent else Color.Transparent)
-                                    .clickable { activeTool = tool }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(icon, contentDescription = label, tint = if (active) Color.White else palette.textPrimary, modifier = Modifier.size(16.dp))
-                                Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (active) Color.White else palette.textPrimary)
-                            }
-                        }
-                    }
-                }
-
-                // Main single-row Apple Notes-style Toolbar (Undo, Redo, Clear All, Tool Mode, Sticker, Paper Bg, Brush Size, Color Wheel)
-                val rainbowBrush = remember {
-                    Brush.sweepGradient(
-                        listOf(
-                            Color(0xFFFF3B30),
-                            Color(0xFFFF9500),
-                            Color(0xFFFFCC00),
-                            Color(0xFF34C759),
-                            Color(0xFF007AFF),
-                            Color(0xFFAF52DE),
-                            Color(0xFFFF2D55),
-                            Color(0xFFFF3B30),
-                        )
-                    )
-                }
+                // Row 1: Authentic Apple Notes PencilKit Tool Tray (Pen, Fountain, Highlighter, Pencil, Watercolor, Eraser, Lasso, Ruler | Color Wheel + Add)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Undo
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f))
-                            .clickable(enabled = strokes.isNotEmpty()) {
-                                if (strokes.isNotEmpty()) {
-                                    redoStack.add(strokes.removeAt(strokes.lastIndex))
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        listOf(
+                            AppleNoteTool.PEN,
+                            AppleNoteTool.FOUNTAIN,
+                            AppleNoteTool.HIGHLIGHTER,
+                            AppleNoteTool.PENCIL,
+                            AppleNoteTool.WATERCOLOR,
+                            AppleNoteTool.ERASER,
+                            AppleNoteTool.LASSO,
+                        ).forEach { tool ->
+                            val isSelected = activeTool == tool
+                            AppleToolNibButton(
+                                tool = tool,
+                                inkColor = activeColor,
+                                selected = isSelected,
+                                onClick = {
+                                    selectedStrokeIds.clear()
+                                    if (isSelected) {
+                                        // Tap ALREADY-SELECTED tool -> spring-bounce open its Liquid Glass detail popover (authentic iOS!)
+                                        openPopover = when (tool) {
+                                            AppleNoteTool.ERASER -> if (openPopover == ApplePopoverKind.ERASER_DETAIL) null else ApplePopoverKind.ERASER_DETAIL
+                                            AppleNoteTool.LASSO -> null
+                                            else -> if (openPopover == ApplePopoverKind.TOOL_DETAIL) null else ApplePopoverKind.TOOL_DETAIL
+                                        }
+                                    } else {
+                                        activeTool = tool
+                                        openPopover = null
+                                    }
                                 }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Undo,
-                            contentDescription = "Hoàn tác",
-                            tint = if (strokes.isNotEmpty()) palette.textPrimary else palette.textSecondary.copy(alpha = 0.4f),
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    // Redo
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f))
-                            .clickable(enabled = redoStack.isNotEmpty()) {
-                                if (redoStack.isNotEmpty()) {
-                                    strokes.add(redoStack.removeAt(redoStack.lastIndex))
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Redo,
-                            contentDescription = "Làm lại",
-                            tint = if (redoStack.isNotEmpty()) palette.textPrimary else palette.textSecondary.copy(alpha = 0.4f),
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    // Clear All
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f))
-                            .clickable(enabled = strokes.isNotEmpty()) {
-                                strokes.clear()
-                                redoStack.clear()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.DeleteSweep,
-                            contentDescription = "Xóa toàn bộ chữ",
-                            tint = if (strokes.isNotEmpty()) palette.danger else palette.danger.copy(alpha = 0.35f),
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    // Tool Mode button (Pen / Highlighter / Eraser)
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (activeToolPanel == "tools" || activeTool == NoteTool.HIGHLIGHTER || activeTool == NoteTool.ERASER)
-                                    palette.accent.copy(alpha = 0.18f)
-                                else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f)
                             )
-                            .clickable { activeToolPanel = if (activeToolPanel == "tools") null else "tools" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val toolIcon = when (activeTool) {
-                            NoteTool.HIGHLIGHTER -> Icons.Default.Brush
-                            NoteTool.ERASER -> Icons.Default.AutoFixNormal
-                            else -> Icons.Default.Edit
                         }
-                        Icon(toolIcon, contentDescription = "Chọn bút", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
-                    }
 
-                    // Sticker button
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (activeToolPanel == "sticker" || activeTool == NoteTool.STICKER)
-                                    palette.accent.copy(alpha = 0.18f)
-                                else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f)
-                            )
-                            .clickable {
-                                activeToolPanel = if (activeToolPanel == "sticker") null else "sticker"
-                                activeTool = NoteTool.STICKER
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Mood, contentDescription = "Nhãn dán", tint = palette.textPrimary, modifier = Modifier.size(19.dp))
-                    }
-
-                    // Paper Background Selector button
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (activeToolPanel == "bg") palette.accent.copy(alpha = 0.18f)
-                                else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f)
-                            )
-                            .clickable { activeToolPanel = if (activeToolPanel == "bg") null else "bg" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(19.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(bgColor)
-                                .border(1.5.dp, Color.Gray.copy(alpha = 0.45f), RoundedCornerShape(5.dp))
+                        // Apple Ruler toggle tool
+                        AppleRulerToolButton(
+                            active = rulerEnabled,
+                            onClick = {
+                                rulerEnabled = !rulerEnabled
+                                openPopover = null
+                            }
                         )
                     }
 
-                    // Brush Thickness Selector button
+                    // Thin vertical glass divider before Color Wheel & '+' Add button
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (activeToolPanel == "brush") palette.accent.copy(alpha = 0.18f)
-                                else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f)
-                            )
-                            .clickable { activeToolPanel = if (activeToolPanel == "brush") null else "brush" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size((brushSize * 0.68f).coerceIn(6f, 20f).dp)
-                                .background(
-                                    activeColor.let { if (it == Color.White && !palette.isDark) Color(0xFF3E3550) else it },
-                                    CircleShape
-                                )
-                        )
-                    }
+                            .width(1.dp)
+                            .height(30.dp)
+                            .background(Color.Gray.copy(alpha = 0.28f))
+                    )
 
-                    // Iconic Apple Notes Color Wheel Button
+                    // Iconic Apple Rainbow Color Wheel
                     Box(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
                             .background(
-                                if (activeToolPanel == "color") palette.accent.copy(alpha = 0.18f)
-                                else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.50f)
+                                if (openPopover == ApplePopoverKind.COLOR_PICKER) palette.accent.copy(alpha = 0.18f)
+                                else Color.Transparent
                             )
                             .clickable {
-                                activeToolPanel = if (activeToolPanel == "color") null else "color"
-                                if (activeTool == NoteTool.ERASER || activeTool == NoteTool.STICKER) {
-                                    activeTool = NoteTool.PEN
-                                }
+                                openPopover = if (openPopover == ApplePopoverKind.COLOR_PICKER) null else ApplePopoverKind.COLOR_PICKER
                             },
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
-                                .border(width = 2.8.dp, brush = rainbowBrush, shape = CircleShape)
+                                .size(30.dp)
+                                .border(width = 3.dp, brush = rainbowBrush, shape = CircleShape)
                                 .padding(5.dp)
                                 .clip(CircleShape)
                                 .background(activeColor)
                         )
                     }
+
+                    // Iconic Apple Markup '+' Button (Shapes, Stickers, Paper Background & Grid)
+                    ApplePlusToolButton(
+                        active = openPopover == ApplePopoverKind.PLUS_MENU || activeTool == AppleNoteTool.SHAPE || activeTool == AppleNoteTool.STICKER,
+                        onClick = {
+                            openPopover = if (openPopover == ApplePopoverKind.PLUS_MENU) null else ApplePopoverKind.PLUS_MENU
+                        }
+                    )
                 }
 
-                OutlinedTextField(
-                    value = caption,
-                    onValueChange = { caption = it.take(100) },
-                    placeholder = { Text("Ghi chú") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = {
-                        scope.launch {
-                            sending = true
-                            statusMsg = null
-                            val strokesSnapshot = strokes.toList()
-                            val bgColorSnapshot = bgColor
-                            val bgStyleSnapshot = bgStyle
-                            val captionSnapshot = caption
-                            val b64 = withContext(Dispatchers.Default) {
-                                renderNoteBitmapBase64(strokesSnapshot, bgColorSnapshot, 960, 540)
-                            }
-                            container.api.sendScreenNote(b64, captionSnapshot, bgStyleSnapshot)
-                                .onSuccess { sentNote ->
-                                    resetToBlankPage()
-                                    val updated = (listOf(sentNote) + (container.cachedScreenNotes ?: emptyList()))
-                                        .distinctBy { it.id }
-                                        .sortedByDescending { it.createdAt }
-                                    container.cachedScreenNotes = updated
-                                    historyItems = updated
-                                    statusMsg = "Đã gửi Note realtime tới $partnerNick! ❤️"
-                                }
-                                .onFailure { statusMsg = it.message }
-                            sending = false
-                        }
-                    },
-                    enabled = !sending && (strokes.isNotEmpty() || caption.isNotBlank()),
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                // Row 2: Compact Caption ("Ghi chú") + Circular Send Button (maximizes drawing space!)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (sending) "Đang gửi..." else "Gửi Note tới $partnerNick", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = caption,
+                        onValueChange = { caption = it.take(100) },
+                        placeholder = { Text("Ghi chú", fontSize = 13.5.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    val canSend = !sending && (strokes.isNotEmpty() || caption.isNotBlank())
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) palette.accent else palette.accent.copy(alpha = 0.35f))
+                            .clickable(enabled = canSend) {
+                                scope.launch {
+                                    sending = true
+                                    statusMsg = null
+                                    openPopover = null
+                                    val strokesSnapshot = strokes.toList()
+                                    val bgColorSnapshot = bgColor
+                                    val bgStyleSnapshot = bgStyle
+                                    val patternSnapshot = paperPattern
+                                    val captionSnapshot = caption
+                                    val b64 = withContext(Dispatchers.Default) {
+                                        renderNoteBitmapBase64(strokesSnapshot, bgColorSnapshot, patternSnapshot, bgStyleSnapshot == "midnight", 960, 540)
+                                    }
+                                    container.api.sendScreenNote(b64, captionSnapshot, bgStyleSnapshot)
+                                        .onSuccess { sentNote ->
+                                            resetToBlankPage()
+                                            val updated = (listOf(sentNote) + (container.cachedScreenNotes ?: emptyList()))
+                                                .distinctBy { it.id }
+                                                .sortedByDescending { it.createdAt }
+                                            container.cachedScreenNotes = updated
+                                            historyItems = updated
+                                            statusMsg = "Đã gửi Note realtime tới $partnerNick! ❤️"
+                                        }
+                                        .onFailure { statusMsg = it.message }
+                                    sending = false
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (sending) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Gửi Note tới $partnerNick",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                 }
+
                 if (statusMsg != null) {
-                    Text(statusMsg!!, fontSize = 12.sp, color = palette.accent, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    Text(statusMsg!!, fontSize = 11.5.sp, color = palette.accent, modifier = Modifier.align(Alignment.CenterHorizontally))
                 }
             }
         }
     }
 
+    // History Dialog
     if (showHistory) {
         val fmt = remember { SimpleDateFormat("HH:mm • dd/MM/yyyy", Locale.getDefault()) }
         val filtered = remember(historyItems, historyFilter, user.id) {
@@ -881,7 +1070,7 @@ fun ScreenNoteScreen(
                                 modifier = Modifier.fillMaxWidth().height(120.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("Đang tải lịch sử...", fontSize = 13.sp, color = palette.textSecondary)
+                                CircularProgressIndicator(color = palette.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
                             }
                         }
                         filtered.isEmpty() -> {
@@ -889,7 +1078,7 @@ fun ScreenNoteScreen(
                                 modifier = Modifier.fillMaxWidth().height(120.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("Chưa có lời nhắc nào ở mục này.", fontSize = 13.sp, color = palette.textSecondary)
+                                Text("Chưa có Note nào ở mục này.", fontSize = 13.sp, color = palette.textSecondary)
                             }
                         }
                         else -> {
@@ -1115,6 +1304,45 @@ fun ScreenNoteScreen(
     }
 }
 
+private fun DrawScope.drawAppleStroke(
+    points: List<Offset>,
+    cachedPath: Path?,
+    color: Color,
+    width: Float,
+    tool: AppleNoteTool,
+    pencilDash: PathEffect,
+) {
+    if (points.isEmpty()) return
+    if (points.size == 1) {
+        drawCircle(color = color, radius = width / 2f, center = points[0])
+        return
+    }
+    val p = cachedPath ?: return
+    when (tool) {
+        AppleNoteTool.HIGHLIGHTER -> {
+            drawPath(p, color, style = Stroke(width, cap = StrokeCap.Square, join = StrokeJoin.Bevel))
+        }
+        AppleNoteTool.WATERCOLOR -> {
+            // Soft outer wet halo + rich core layer
+            drawPath(p, color.copy(alpha = color.alpha * 0.35f), style = Stroke(width * 1.45f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(p, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        AppleNoteTool.PENCIL -> {
+            // Textured graphite core + soft grainy stipple overlay
+            drawPath(p, color.copy(alpha = color.alpha * 0.65f), style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(p, color, style = Stroke(width * 0.62f, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = pencilDash))
+        }
+        AppleNoteTool.FOUNTAIN -> {
+            // Expressive calligraphic ink with crisp slightly wider body
+            drawPath(p, color, style = Stroke(width * 1.15f, cap = StrokeCap.Butt, join = StrokeJoin.Round))
+            drawPath(p, color, style = Stroke(width * 0.65f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        else -> {
+            drawPath(p, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
 private fun buildSmoothPath(points: List<Offset>): Path = Path().also {
     buildSmoothPathInto(points, it)
 }
@@ -1136,10 +1364,18 @@ private fun buildSmoothPathInto(points: List<Offset>, out: Path) {
     out.lineTo(last.x, last.y)
 }
 
-private fun renderNoteBitmapBase64(strokes: List<NoteStroke>, bgColor: Color, w: Int, h: Int): String {
+private fun renderNoteBitmapBase64(
+    strokes: List<NoteStroke>,
+    bgColor: Color,
+    pattern: PaperPattern,
+    isMidnight: Boolean,
+    w: Int,
+    h: Int,
+): String {
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(bmp)
     c.drawColor(bgColor.toArgb())
+    drawPaperPatternAndroid(c, pattern, isMidnight, w, h)
 
     val allPts = strokes.flatMap { it.points }
     if (allPts.isNotEmpty()) {
@@ -1176,13 +1412,6 @@ private fun renderNoteBitmapBase64(strokes: List<NoteStroke>, bgColor: Color, w:
                     val pt = s.points[0]
                     c.drawCircle(offsetX + pt.x * scale, offsetY + pt.y * scale, strokeW / 2f, dotPaint)
                 } else if (s.points.size > 1) {
-                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = strokeColor
-                        style = Paint.Style.STROKE
-                        strokeWidth = strokeW
-                        strokeCap = Paint.Cap.ROUND
-                        strokeJoin = Paint.Join.ROUND
-                    }
                     val path = AndroidPath()
                     path.moveTo(offsetX + s.points[0].x * scale, offsetY + s.points[0].y * scale)
                     if (s.points.size == 2) {
@@ -1200,6 +1429,21 @@ private fun renderNoteBitmapBase64(strokes: List<NoteStroke>, bgColor: Color, w:
                         }
                         val last = s.points.last()
                         path.lineTo(offsetX + last.x * scale, offsetY + last.y * scale)
+                    }
+
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = strokeColor
+                        style = Paint.Style.STROKE
+                        strokeWidth = strokeW
+                        strokeCap = if (s.tool == AppleNoteTool.HIGHLIGHTER) Paint.Cap.SQUARE else Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    }
+                    if (s.tool == AppleNoteTool.WATERCOLOR) {
+                        val halo = Paint(p).apply {
+                            strokeWidth = strokeW * 1.45f
+                            alpha = (p.alpha * 0.35f).toInt()
+                        }
+                        c.drawPath(path, halo)
                     }
                     c.drawPath(path, p)
                 }
