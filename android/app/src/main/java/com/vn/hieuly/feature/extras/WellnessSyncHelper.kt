@@ -26,13 +26,16 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.vn.hieuly.core.model.AppUsageEntry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
 data class HourlyBucket(
@@ -103,7 +106,7 @@ object WellnessSyncHelper {
         "com.oplus.wallpapers",
     )
 
-    private val appIconCache = mutableMapOf<String, ImageBitmap>()
+    private val appIconCache = ConcurrentHashMap<String, ImageBitmap>()
 
     fun getAppIconBitmap(context: Context, packageName: String): ImageBitmap? {
         if (packageName.isBlank()) return null
@@ -412,6 +415,9 @@ object WellnessSyncHelper {
                 )
             }
 
+        // Pre-warm launcher icons off the main UI thread so scrolling app usage rows never janks!
+        topApps.forEach { entry -> getAppIconBitmap(context, entry.packageName) }
+
         val buckets = (0..23).map { h ->
             HourlyBucket(
                 socialMins = hourlySocial[h].coerceAtMost(60f),
@@ -497,13 +503,13 @@ object WellnessSyncHelper {
         return (reading - base).coerceAtLeast(0)
     }
 
-    suspend fun collectTodaySnapshot(context: Context): LocalWellnessSnapshot {
+    suspend fun collectTodaySnapshot(context: Context): LocalWellnessSnapshot = withContext(Dispatchers.Default) {
         val detailed = readDetailedScreenTimeToday(context)
         val hcGranted = hasHealthConnectPermissions(context)
         val (hcSteps, hcSleep) = if (hcGranted) readHealthConnectData(context) else (0 to 0)
         val steps = if (hcSteps > 0) hcSteps else readHardwareStepsSnapshot(context)
         val source = detectHealthAppLabel(context)
-        return LocalWellnessSnapshot(
+        LocalWellnessSnapshot(
             screenTimeMinutes = detailed.totalMinutes,
             topApps = detailed.topApps,
             steps = steps,

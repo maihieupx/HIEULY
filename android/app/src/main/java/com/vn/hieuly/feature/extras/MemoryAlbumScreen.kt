@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -54,7 +55,9 @@ import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.bitmapToJpegBase64
 import com.vn.hieuly.ui.decodeBitmapFromUri
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 @Composable
@@ -64,12 +67,19 @@ fun MemoryAlbumScreen(onBack: () -> Unit) {
     val palette = LocalHlyPalette.current
     val scope = rememberCoroutineScope()
 
-    var items by remember { mutableStateOf<List<MemoryItem>>(emptyList()) }
+    var items by remember { mutableStateOf(container.cachedMemories ?: emptyList()) }
+    var loading by remember { mutableStateOf(container.cachedMemories == null) }
     var showAdd by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
-            container.api.getMemories().onSuccess { items = it }
+            container.api.getMemories().onSuccess {
+                items = it
+                container.cachedMemories = it
+                loading = false
+            }.onFailure {
+                loading = false
+            }
         }
     }
 
@@ -96,7 +106,11 @@ fun MemoryAlbumScreen(onBack: () -> Unit) {
             }
         )
 
-        if (items.isEmpty()) {
+        if (loading && items.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = palette.accent, strokeWidth = 3.dp)
+            }
+        } else if (items.isEmpty()) {
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text("Chưa có kỷ niệm nào. Nhấn dấu + để lưu khoảnh khắc đầu tiên!", color = palette.textSecondary, fontSize = 13.5.sp)
             }
@@ -118,7 +132,16 @@ fun MemoryAlbumScreen(onBack: () -> Unit) {
                                     Text(m.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                                 }
                                 IconButton(onClick = {
-                                    scope.launch { container.api.deleteMemory(m.id).onSuccess { refresh() } }
+                                    val prev = items
+                                    val optimistic = items.filterNot { it.id == m.id }
+                                    items = optimistic
+                                    container.cachedMemories = optimistic
+                                    scope.launch {
+                                        container.api.deleteMemory(m.id).onFailure {
+                                            items = prev
+                                            container.cachedMemories = prev
+                                        }
+                                    }
                                 }) {
                                     Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = palette.danger, modifier = Modifier.size(18.dp))
                                 }
@@ -155,8 +178,10 @@ fun MemoryAlbumScreen(onBack: () -> Unit) {
             if (uri != null) {
                 imgUri = uri
                 scope.launch {
-                    val bmp = decodeBitmapFromUri(context, uri, 1080)
-                    if (bmp != null) imgB64 = bitmapToJpegBase64(bmp, 82)
+                    imgB64 = withContext(Dispatchers.Default) {
+                        val bmp = decodeBitmapFromUri(context, uri, 1080)
+                        if (bmp != null) bitmapToJpegBase64(bmp, 82) else null
+                    }
                 }
             }
         }

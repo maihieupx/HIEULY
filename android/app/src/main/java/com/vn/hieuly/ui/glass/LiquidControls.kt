@@ -90,6 +90,7 @@ class LiquidInteractiveHighlight(
     } else {
         null
     }
+    private val glowBrush = glowShader?.let { ShaderBrush(it) }
 
     val pressProgress: Float get() = pressAnim.value
     val dragOffset: Offset get() = dragDeltaAnim.value
@@ -161,7 +162,7 @@ class LiquidInteractiveHighlight(
                     posAnim.value.x.fastCoerceIn(0f, size.width),
                     posAnim.value.y.fastCoerceIn(0f, size.height)
                 )
-                drawRect(ShaderBrush(glowShader), blendMode = BlendMode.Plus)
+                drawRect(glowBrush!!, blendMode = BlendMode.Plus)
             } else {
                 drawRect(Color.White.copy(alpha = 0.18f * p), blendMode = BlendMode.Plus)
             }

@@ -47,6 +47,11 @@ object WidgetStore {
     private const val AVATAR_ME_FILE = "widget_avatar_me.png"
     private const val AVATAR_PARTNER_FILE = "widget_avatar_partner.png"
 
+    @Volatile
+    private var cachedGlassBgKey: String = ""
+    @Volatile
+    private var cachedGlassBgBitmap: Bitmap? = null
+
     fun bgFile(context: Context): File = File(context.filesDir, BG_FILE)
     fun avatarMeFile(context: Context): File = File(context.filesDir, AVATAR_ME_FILE)
     fun avatarPartnerFile(context: Context): File = File(context.filesDir, AVATAR_PARTNER_FILE)
@@ -62,10 +67,14 @@ object WidgetStore {
         FileOutputStream(f).use { out ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
         }
+        cachedGlassBgKey = ""
+        cachedGlassBgBitmap = null
     }
 
     fun clearBg(context: Context) {
         bgFile(context).delete()
+        cachedGlassBgKey = ""
+        cachedGlassBgBitmap = null
     }
 
     fun getBgDim(context: Context): Float =
@@ -698,17 +707,18 @@ object WidgetStore {
 
         val maxLift = (jarBottom - jarTop) * 0.54f
         if (!isMonthMode) {
-            val blobR = outW * 0.105f // Sweet spot for Today mode: slightly bigger, still roomy to bounce!
-            val usableW = (jarRight - jarLeft) - blobR * 2f - 12f
-            val stepX = blobR * 2.12f
+            // Hũ ngày (up to 6 entries): bigger, expressive blobs!
+            val blobR = outW * 0.114f
+            val usableW = (jarRight - jarLeft) - blobR * 2f - 10f
+            val stepX = blobR * 2.08f
             val cols = (usableW / stepX).toInt().coerceAtLeast(3)
             orderedEntries.take(6).forEachIndexed { idx, entry ->
                 val row = idx / cols
                 val col = idx % cols
-                val stagger = if (row % 2 == 1) blobR * 0.50f else 0f
-                val baseX = jarLeft + blobR + 10f + col * stepX + stagger
-                val baseY = jarBottom - blobR - 8f - row * blobR * 1.92f
-                val restJitterX = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * blobR * 0.9f else 0f
+                val stagger = if (row % 2 == 1) blobR * 0.45f else 0f
+                val baseX = jarLeft + blobR + 8f + col * stepX + stagger
+                val baseY = jarBottom - blobR - 8f - row * blobR * 1.90f
+                val restJitterX = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * blobR * 0.85f else 0f
                 val restAngle = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * 32f else 0f
 
                 val factor = 0.74f + (idx % 3) * 0.18f
@@ -716,51 +726,64 @@ object WidgetStore {
                 val liftY = -maxLift * heightCurve * factor
                 val angle = restAngle + (if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 38f * heightCurve else 0f)
 
-                val cx = (baseX + restJitterX + swayX).coerceIn(jarLeft + blobR + 5f, jarRight - blobR - 5f)
-                val cy = (baseY + liftY).coerceIn(jarTop + blobR + 5f, jarBottom - blobR - 5f)
+                val cx = (baseX + restJitterX + swayX).coerceIn(jarLeft + blobR + 4f, jarRight - blobR - 4f)
+                val cy = (baseY + liftY).coerceIn(jarTop + blobR + 4f, jarBottom - blobR - 4f)
                 drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType), angleDeg = angle)
             }
         } else {
-            // Sized so a FULL month (31 days x 2 partners x 3 slots = up to 186 entries) fits inside the jar!
-            val blobR = 6.8f
-            val usableW = (jarRight - jarLeft) - blobR * 2f - 8f
-            val stepX = blobR * 2.02f
-            val cols = (usableW / stepX).toInt().coerceAtLeast(10)
+            // Hũ tháng: 15 cols × 13 hexagonal rows @ r=5.75px -> fits ALL 186 entries (31d × 2p × 3) with ~28px top headspace!
+            val blobR = 5.75f
+            val usableW = (jarRight - jarLeft) - blobR * 2f - 6f
+            val stepX = blobR * 2.00f
+            val rowStepY = blobR * 1.76f
+            val cols = (usableW / stepX).toInt().coerceAtLeast(15)
             orderedEntries.take(186).forEachIndexed { idx, entry ->
                 val row = idx / cols
                 val col = idx % cols
-                val stagger = if (row % 2 == 1) blobR * 0.45f else 0f
-                val restJitterX = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * blobR * 0.5f else 0f
+                val stagger = if (row % 2 == 1) blobR * 0.48f else 0f
+                val restJitterX = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * blobR * 0.45f else 0f
                 val restAngle = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * 26f else 0f
 
                 val factor = 0.65f + (idx % 4) * 0.13f
                 val swayX = if (heightCurve > 0f) kotlin.math.sin(t * 9.0 + idx * 1.7 + shuffleSeed).toFloat() * 9f * heightCurve else 0f
-                val liftY = -maxLift * 0.60f * heightCurve * factor
+                val liftY = -maxLift * 0.48f * heightCurve * factor
                 val angle = restAngle + (if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 24f * heightCurve else 0f)
-                val cx = (jarLeft + blobR + 6f + col * stepX + stagger + restJitterX + swayX)
+                val cx = (jarLeft + blobR + 5f + col * stepX + stagger + restJitterX + swayX)
                     .coerceIn(jarLeft + blobR + 3f, jarRight - blobR - 3f)
-                val cy = (jarBottom - blobR - 6f - row * blobR * 1.82f + liftY)
+                val cy = (jarBottom - blobR - 6f - row * rowStepY + liftY)
                     .coerceIn(jarTop + blobR + 3f, jarBottom - blobR - 3f)
                 drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType), angleDeg = angle)
             }
         }
         canvas.restore()
 
-        // Jar specular rim & lid
+        // Jar specular rim & distinct lid color (Rose-Pink for Hũ ngày vs Lavender for Hũ tháng)
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 3.5f
             color = if (hasBg) Color.argb(200, 255, 255, 255) else Color.argb(185, 150, 130, 210)
         }
         canvas.drawRoundRect(jarRect, 36f, 36f, rimPaint)
-        val lidRect = RectF(outW * 0.18f, outH * 0.07f, outW * 0.82f, outH * 0.17f)
+        val lidRect = RectF(outW * 0.17f, outH * 0.07f, outW * 0.83f, outH * 0.17f)
         val lidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(236, 152, 174)
+            color = if (isMonthMode) Color.rgb(182, 140, 232) else Color.rgb(236, 152, 174)
         }
         canvas.drawRoundRect(lidRect, 12f, 12f, lidPaint)
         val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         canvas.drawCircle(outW * 0.50f, outH * 0.06f, 9f, knobPaint)
         return bmp
+    }
+
+    suspend fun refreshMoodWidgetOnly(context: Context) {
+        runCatching { MoodJarWidget().updateAll(context) }
+    }
+
+    suspend fun refreshPetWidgetOnly(context: Context) {
+        runCatching { PetStatusWidget().updateAll(context) }
+    }
+
+    suspend fun refreshCycleWidgetOnly(context: Context) {
+        runCatching { CycleSummaryWidget().updateAll(context) }
     }
 
     suspend fun refreshAllWidgets(context: Context) {
@@ -785,6 +808,13 @@ object WidgetStore {
         outH: Int = 360,
         cornerRadiusPx: Float = 44f,
     ): Bitmap? {
+        val f = bgFile(context)
+        if (!f.exists()) return null
+        val cacheKey = "${f.lastModified()}_${f.length()}_${glassEnabled}_${"%.1f".format(glassBlurDp)}_${"%.2f".format(glassOpacity)}_${"%.2f".format(dimAlpha)}_${outW}x${outH}"
+        val existing = cachedGlassBgBitmap
+        if (existing != null && !existing.isRecycled && cachedGlassBgKey == cacheKey) {
+            return existing
+        }
         val raw = loadBgBitmap(context) ?: return null
         return runCatching {
             val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
@@ -854,6 +884,8 @@ object WidgetStore {
                 }
                 canvas.drawRect(dstRect, sheenPaint)
             }
+            cachedGlassBgKey = cacheKey
+            cachedGlassBgBitmap = out
             out
         }.getOrNull()
     }

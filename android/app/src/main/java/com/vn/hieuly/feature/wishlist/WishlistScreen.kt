@@ -391,9 +391,17 @@ fun WishlistScreen(
                                     IconButton(
                                         modifier = Modifier.size(34.dp),
                                         onClick = {
+                                            val newFulfilled = !item.isFulfilled
+                                            val prev = items
+                                            val optimistic = items.map { if (it.id == item.id) it.copy(isFulfilled = newFulfilled) else it }
+                                            items = optimistic
+                                            container.cachedWishlist = optimistic
                                             scope.launch {
-                                                container.api.toggleWishlistFulfilled(item.id, !item.isFulfilled)
-                                                refresh()
+                                                container.api.toggleWishlistFulfilled(item.id, newFulfilled)
+                                                    .onFailure {
+                                                        items = prev
+                                                        container.cachedWishlist = prev
+                                                    }
                                             }
                                         }
                                     ) {
@@ -407,9 +415,16 @@ fun WishlistScreen(
                                     IconButton(
                                         modifier = Modifier.size(34.dp),
                                         onClick = {
+                                            val prev = items
+                                            val optimistic = items.filterNot { it.id == item.id }
+                                            items = optimistic
+                                            container.cachedWishlist = optimistic
                                             scope.launch {
                                                 container.api.deleteWishlistItem(item.id)
-                                                refresh()
+                                                    .onFailure {
+                                                        items = prev
+                                                        container.cachedWishlist = prev
+                                                    }
                                             }
                                         }
                                     ) {

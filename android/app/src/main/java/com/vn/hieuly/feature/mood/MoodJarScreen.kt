@@ -128,16 +128,41 @@ private data class JarBounds(
     val blobRadius: Float,
 )
 
-private fun computeJarBounds(canvasW: Float, canvasH: Float, density: Float): JarBounds {
-    val jarW = minOf(canvasW * 0.90f, 336f * density)
-    val jarH = minOf(canvasH * 0.92f, 385f * density)
+private fun computeJarBounds(
+    canvasW: Float,
+    canvasH: Float,
+    density: Float,
+    isMonthMode: Boolean,
+): JarBounds {
+    val jarW = if (isMonthMode) {
+        minOf(canvasW * 0.93f, 348f * density)
+    } else {
+        minOf(canvasW * 0.88f, 326f * density)
+    }
+    val jarH = if (isMonthMode) {
+        minOf(canvasH * 0.95f, 396f * density)
+    } else {
+        minOf(canvasH * 0.93f, 385f * density)
+    }
     val left = (canvasW - jarW) / 2f
-    val top = (canvasH - jarH) / 2f + 6f * density
-    val bodyTop = top + 30f * density
+    val top = (canvasH - jarH) / 2f + 5f * density
+    val bodyTop = top + 28f * density
     val bodyBottom = top + jarH - 8f * density
-    val cornerR = jarW * 0.22f
-    // Smaller cute blobs so 90+ entries (30 days × 3/day) fit comfortably inside the jar!
-    val blobR = (jarW / 24f).coerceIn(9.5f * density, 13.5f * density)
+    val cornerR = if (isMonthMode) jarW * 0.16f else jarW * 0.22f
+
+    val usableW = (jarW - 18f * density).coerceAtLeast(60f * density)
+    val usableH = (bodyBottom - bodyTop - 14f * density).coerceAtLeast(60f * density)
+
+    val blobR = if (!isMonthMode) {
+        // Hũ ngày (tối đa 6 icon của 2 người): icon to tròn, biểu cảm rõ nét!
+        minOf(usableW * 0.115f, usableH * 0.145f)
+            .coerceIn(20f * density, 31f * density)
+    } else {
+        // Hũ tháng (tối đa 31 ngày × 2 người × 3 buổi = 186 icon):
+        // Tính toán chính xác theo diện tích thực tế của hũ trên màn hình để 186 icon luôn vừa vặn và còn ~22% khoảng trống phía trên để lắc!
+        val maxMonthR = sqrt((usableW * usableH * 0.78f) / (186f * 4.10f))
+        maxMonthR.coerceIn(6.0f * density, 10.0f * density)
+    }
     return JarBounds(left, top, jarW, jarH, bodyTop, bodyBottom, cornerR, blobR)
 }
 
@@ -210,6 +235,8 @@ fun MoodJarScreen(
     }
     val remainingToday = (3 - completedSlots.size).coerceAtLeast(0)
 
+    val isMonthMode = viewMode == "month"
+
     fun refreshMoods() {
         val cached = container.cachedMoodsByMonth[monthKey]
         if (cached != null) {
@@ -222,16 +249,22 @@ fun MoodJarScreen(
                 val merged = list + temps.filter { t -> list.none { it.entryDate == t.entryDate && it.slot == t.slot && it.userId == t.userId } }
                 entries = merged
                 container.cachedMoodsByMonth[monthKey] = merged
-                val todayDone = entries.filter { it.userId == user.id && it.entryDate == todayIso }
-                MoodJarReminder.syncDoneSlotsFromServerList(context, user.id, todayIso, entries)
-                com.vn.hieuly.feature.extras.WidgetStore.saveTodayMoods(context, todayIso, entries)
-                container.appScope.launch { com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context) }
-                val doneSet = todayDone.map { MoodSlot.fromKey(it.slot) }.toSet()
-                if (selectedSlot in doneSet) {
-                    MoodSlot.entries.firstOrNull { it !in doneSet && it.isUnlocked(currentHour) }?.let { selectedSlot = it }
-                        ?: MoodSlot.entries.firstOrNull { it !in doneSet }?.let { selectedSlot = it }
+
+                // Only sync Today's reminders & Home-Screen Widget when loaded month IS the current month!
+                if (monthKey == todayIso.take(7)) {
+                    val todayDone = merged.filter { it.userId == user.id && it.entryDate == todayIso }
+                    MoodJarReminder.syncDoneSlotsFromServerList(context, user.id, todayIso, merged)
+                    com.vn.hieuly.feature.extras.WidgetStore.saveTodayMoods(context, todayIso, merged)
+                    container.appScope.launch {
+                        com.vn.hieuly.feature.extras.WidgetStore.refreshMoodWidgetOnly(context)
+                    }
+                    val doneSet = todayDone.map { MoodSlot.fromKey(it.slot) }.toSet()
+                    if (selectedSlot in doneSet) {
+                        MoodSlot.entries.firstOrNull { it !in doneSet && it.isUnlocked(currentHour) }?.let { selectedSlot = it }
+                            ?: MoodSlot.entries.firstOrNull { it !in doneSet }?.let { selectedSlot = it }
+                    }
+                    selectedMood = todayDone.lastOrNull()?.let { MoodType.fromKey(it.moodType) }
                 }
-                selectedMood = todayDone.lastOrNull()?.let { MoodType.fromKey(it.moodType) }
             }
         }
     }
@@ -286,44 +319,85 @@ fun MoodJarScreen(
         physicsTick++
     }
 
-    // Sync bodies when switching date/mode or receiving remote entries
+    // Sync bodies when switching date/mode (Hũ ngày <-> Hũ tháng) or receiving remote entries
     LaunchedEffect(visibleEntries, viewMode, selectedDate, canvasSize) {
         if (canvasSize.width <= 0 || canvasSize.height <= 0) return@LaunchedEffect
-        val bounds = computeJarBounds(canvasSize.width.toFloat(), canvasSize.height.toFloat(), density)
+        val bounds = computeJarBounds(
+            canvasSize.width.toFloat(),
+            canvasSize.height.toFloat(),
+            density,
+            isMonthMode = viewMode == "month"
+        )
         val viewSig = "$viewMode|$selectedDate|${canvasSize.width}x${canvasSize.height}"
 
         if (viewSig != lastViewSignature) {
             lastViewSignature = viewSig
             bodies.clear()
-            val usableW = (bounds.width - bounds.blobRadius * 2f - 22f * density).coerceAtLeast(bounds.blobRadius)
-            val stepX = bounds.blobRadius * 2.10f
-            val cols = (usableW / stepX).toInt().coerceAtLeast(4)
-            visibleEntries.forEachIndexed { idx, entry ->
-                val row = idx / cols
-                val col = idx % cols
-                val stagger = if (row % 2 == 1) bounds.blobRadius * 0.72f else 0f
-                val bx = (bounds.left + bounds.blobRadius + 14f * density + col * stepX + stagger)
-                    .coerceIn(bounds.left + bounds.blobRadius + 10f * density, bounds.left + bounds.width - bounds.blobRadius - 10f * density)
-                val by = (bounds.bodyBottom - bounds.blobRadius - 12f * density - row * bounds.blobRadius * 1.96f)
-                    .coerceAtLeast(bounds.bodyTop + bounds.blobRadius)
-                bodies.add(
-                    JarBody(
-                        id = entry.id,
-                        entry = entry,
-                        mood = MoodType.fromKey(entry.moodType),
-                        x = bx,
-                        y = by,
-                        vx = 0f,
-                        vy = 0f,
-                        radius = bounds.blobRadius,
-                        angleDeg = entry.rotation,
-                        angularVelDeg = 0f
+            val r = bounds.blobRadius
+            val wallLeft = bounds.left + 8f * density
+            val wallRight = bounds.left + bounds.width - 8f * density
+            val floorY = bounds.bodyBottom - 10f * density
+            val ceilingY = bounds.bodyTop + 6f * density
+            val cornerR = bounds.cornerRadius
+            val stepX = r * 2.04f
+            val rowStepY = r * 1.78f
+
+            // Corner-aware hexagonal packing: respects curved bottom corners so 0 icons ever clip outside the jar!
+            var curRow = 0
+            var placed = 0
+            val total = visibleEntries.size
+            while (placed < total) {
+                val by = (floorY - r - 2f * density - curRow * rowStepY).coerceAtLeast(ceilingY + r)
+                val lcY = floorY - cornerR
+                val cornerInset = if (by > lcY) {
+                    val dy = (by - lcY).coerceAtLeast(0f)
+                    val maxR = (cornerR - r).coerceAtLeast(1f)
+                    val horiz = sqrt((maxR * maxR - (dy * dy).coerceAtMost(maxR * maxR)).coerceAtLeast(0f))
+                    (cornerR - horiz).coerceAtLeast(r)
+                } else {
+                    r + 2f * density
+                }
+                val rowMinX = wallLeft + cornerInset
+                val rowMaxX = (wallRight - cornerInset).coerceAtLeast(rowMinX)
+                val stagger = if (curRow % 2 == 1) r * 0.96f else 0f
+                val availW = (rowMaxX - rowMinX - stagger).coerceAtLeast(0f)
+                val colsInRow = ((availW / stepX).toInt() + 1).coerceAtLeast(1)
+                val countHere = minOf(colsInRow, total - placed)
+                val rowTotalW = (countHere - 1) * stepX
+                val startX = if (curRow == 0 && countHere < colsInRow) {
+                    // Center partial row nicely in Hũ ngày
+                    ((rowMinX + rowMaxX - rowTotalW) * 0.5f).coerceIn(rowMinX, rowMaxX)
+                } else {
+                    (rowMinX + stagger * 0.5f).coerceIn(rowMinX, rowMaxX)
+                }
+
+                for (cIdx in 0 until countHere) {
+                    val entry = visibleEntries[placed]
+                    val bx = (startX + cIdx * stepX).coerceIn(rowMinX, rowMaxX)
+                    bodies.add(
+                        JarBody(
+                            id = entry.id,
+                            entry = entry,
+                            mood = MoodType.fromKey(entry.moodType),
+                            x = bx,
+                            y = by,
+                            vx = 0f,
+                            vy = 0f,
+                            radius = r,
+                            angleDeg = entry.rotation,
+                            angularVelDeg = 0f
+                        )
                     )
-                )
+                    placed++
+                }
+                curRow++
             }
             physicsTick++
             return@LaunchedEffect
         }
+
+        // Keep radii synced if mode changed
+        for (b in bodies) b.radius = bounds.blobRadius
 
         // Remove bodies whose entry disappeared (e.g. failed optimistic drop)
         val validIds = visibleEntries.mapTo(HashSet()) { it.id }
@@ -340,9 +414,14 @@ fun MoodJarScreen(
     }
 
     // Ultra-smooth 60/120fps physics loop (ZERO Compose state allocation per iteration!)
-    LaunchedEffect(simActive, canvasSize) {
+    LaunchedEffect(simActive, canvasSize, isMonthMode) {
         if (!simActive || canvasSize.width <= 0 || canvasSize.height <= 0) return@LaunchedEffect
-        val bounds = computeJarBounds(canvasSize.width.toFloat(), canvasSize.height.toFloat(), density)
+        val bounds = computeJarBounds(
+            canvasSize.width.toFloat(),
+            canvasSize.height.toFloat(),
+            density,
+            isMonthMode = isMonthMode
+        )
         val gravity = 2400f * density
         val wallRestitution = 0.50f
         val ballRestitution = 0.42f
@@ -600,9 +679,15 @@ fun MoodJarScreen(
         // Instant UI + Physics spawn on the VERY SAME FRAME (0ms lag!)
         selectedMood = mood
         if (selectedDate != today) selectedDate = today
-        entries = entries + tempEntry
+        val updatedEntries = entries + tempEntry
+        entries = updatedEntries
         if (canvasSize.width > 0 && canvasSize.height > 0) {
-            val bounds = computeJarBounds(canvasSize.width.toFloat(), canvasSize.height.toFloat(), density)
+            val bounds = computeJarBounds(
+                canvasSize.width.toFloat(),
+                canvasSize.height.toFloat(),
+                density,
+                isMonthMode = viewMode == "month"
+            )
             spawnBodyAtMouth(tempEntry, bounds)
         }
         statusText = "Đã thả ${mood.labelVi} (${targetSlot.labelVi})!"
@@ -618,10 +703,14 @@ fun MoodJarScreen(
                         it.id = serverEntry.id
                         it.entry = serverEntry
                     }
-                    entries = entries.map { if (it.id == tempId) serverEntry else it }
+                    val synced = entries.map { if (it.id == tempId) serverEntry else it }
+                    entries = synced
+                    container.cachedMoodsByMonth[todayIso.take(7)] = synced
                     MoodJarReminder.markSlotDone(context, user.id, todayIso, targetSlot.apiKey)
-                    com.vn.hieuly.feature.extras.WidgetStore.saveTodayMoods(context, todayIso, entries)
-                    container.appScope.launch { com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context) }
+                    com.vn.hieuly.feature.extras.WidgetStore.saveTodayMoods(context, todayIso, synced)
+                    container.appScope.launch {
+                        com.vn.hieuly.feature.extras.WidgetStore.refreshMoodWidgetOnly(context)
+                    }
                 }
                 .onFailure { err ->
                     bodies.removeAll { it.id == tempId }
@@ -878,7 +967,7 @@ fun MoodJarScreen(
 
         Spacer(Modifier.height(6.dp))
 
-        // Shared Jar Label + Day/Month Mode toggle
+        // 2 Distinct Jar Types: Hũ ngày (icon to) vs Hũ tháng (icon nhỏ chứa đủ 186 cảm xúc 2 người)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -887,15 +976,19 @@ fun MoodJarScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "💞 Hũ chung của hai đứa (${visibleEntries.size})",
+                text = if (!isMonthMode) {
+                    "🩷 Hũ ngày (${visibleEntries.size}/6)"
+                } else {
+                    "💜 Hũ tháng (${visibleEntries.size}/${activeMonth.lengthOfMonth() * 6})"
+                },
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = palette.textPrimary
             )
             LiquidGlassCard(cornerRadius = 16.dp) {
                 Row(modifier = Modifier.padding(2.dp)) {
-                    ModeChip("Ngày", selected = viewMode == "day") { viewMode = "day" }
-                    ModeChip("Tháng", selected = viewMode == "month") { viewMode = "month" }
+                    ModeChip("Hũ ngày", selected = viewMode == "day") { viewMode = "day" }
+                    ModeChip("Hũ tháng", selected = viewMode == "month") { viewMode = "month" }
                 }
             }
         }
@@ -931,16 +1024,22 @@ fun MoodJarScreen(
             }
         }
 
-        // Glass Jar Canvas (small crisp blobs + 120fps zero-lag physics!)
+        // Glass Jar Canvas (2 distinct jars: Hũ ngày big icons vs Hũ tháng compact 186-capacity icons + 120fps physics!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = 16.dp)
                 .onSizeChanged { canvasSize = it }
-                .pointerInput(Unit) {
+                .pointerInput(isMonthMode) {
                     detectTapGestures { tap ->
-                        val hit = bodies.lastOrNull { hypot(tap.x - it.x, tap.y - it.y) <= it.radius * 1.45f }
+                        // Pick the closest tapped blob within an ergonomic touch radius
+                        val hit = bodies
+                            .filter {
+                                val hitR = maxOf(it.radius * 1.45f, 16f * density)
+                                hypot(tap.x - it.x, tap.y - it.y) <= hitR
+                            }
+                            .minByOrNull { hypot(tap.x - it.x, tap.y - it.y) }
                         if (hit != null) {
                             inspectedEntry = hit.entry
                         } else {
@@ -954,7 +1053,7 @@ fun MoodJarScreen(
                 @Suppress("UNUSED_VARIABLE")
                 val tick = physicsTick
 
-                val bounds = computeJarBounds(size.width, size.height, density)
+                val bounds = computeJarBounds(size.width, size.height, density, isMonthMode)
                 val jarW = bounds.width
                 val jarH = bounds.height
                 val left = bounds.left
@@ -968,31 +1067,35 @@ fun MoodJarScreen(
                     size = Size(jarW * 0.84f, 24.dp.toPx())
                 )
 
+                val mouthIn = if (isMonthMode) 0.10f else 0.14f
+                val bottomCurveH = if (isMonthMode) 36.dp.toPx() else 50.dp.toPx()
+                val shoulderH = if (isMonthMode) 64.dp.toPx() else 88.dp.toPx()
+
                 jarPath.reset()
                 jarPath.apply {
-                    moveTo(left + jarW * 0.14f, bodyTop)
-                    lineTo(left + jarW * 0.86f, bodyTop)
+                    moveTo(left + jarW * mouthIn, bodyTop)
+                    lineTo(left + jarW * (1f - mouthIn), bodyTop)
                     cubicTo(
-                        left + jarW * 0.98f, bodyTop + 16.dp.toPx(),
-                        left + jarW, bodyTop + 52.dp.toPx(),
-                        left + jarW, bodyTop + 88.dp.toPx()
+                        left + jarW * 0.99f, bodyTop + 14.dp.toPx(),
+                        left + jarW, bodyTop + shoulderH * 0.58f,
+                        left + jarW, bodyTop + shoulderH
                     )
-                    lineTo(left + jarW, bodyBottom - 50.dp.toPx())
+                    lineTo(left + jarW, bodyBottom - bottomCurveH)
                     cubicTo(
                         left + jarW, bodyBottom,
-                        left + jarW * 0.80f, bodyBottom,
+                        left + jarW * 0.82f, bodyBottom,
                         left + jarW * 0.50f, bodyBottom
                     )
                     cubicTo(
-                        left + jarW * 0.20f, bodyBottom,
+                        left + jarW * 0.18f, bodyBottom,
                         left, bodyBottom,
-                        left, bodyBottom - 50.dp.toPx()
+                        left, bodyBottom - bottomCurveH
                     )
-                    lineTo(left, bodyTop + 88.dp.toPx())
+                    lineTo(left, bodyTop + shoulderH)
                     cubicTo(
-                        left, bodyTop + 52.dp.toPx(),
-                        left + jarW * 0.02f, bodyTop + 16.dp.toPx(),
-                        left + jarW * 0.14f, bodyTop
+                        left, bodyTop + shoulderH * 0.58f,
+                        left + jarW * 0.01f, bodyTop + 14.dp.toPx(),
+                        left + jarW * mouthIn, bodyTop
                     )
                     close()
                 }
@@ -1000,11 +1103,19 @@ fun MoodJarScreen(
                 drawPath(
                     path = jarPath,
                     brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.44f),
-                            Color(0xFFEAE8F8).copy(alpha = 0.30f),
-                            Color(0xFFD5D1EC).copy(alpha = 0.46f),
-                        ),
+                        colors = if (isMonthMode) {
+                            listOf(
+                                Color.White.copy(alpha = 0.46f),
+                                Color(0xFFE9E2FC).copy(alpha = 0.32f),
+                                Color(0xFFCEC2F2).copy(alpha = 0.48f),
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.44f),
+                                Color(0xFFEAE8F8).copy(alpha = 0.30f),
+                                Color(0xFFD5D1EC).copy(alpha = 0.46f),
+                            )
+                        },
                         startY = bodyTop,
                         endY = bodyBottom
                     )
@@ -1012,9 +1123,25 @@ fun MoodJarScreen(
 
                 drawOval(
                     color = Color(0xFF9C96BE).copy(alpha = 0.20f),
-                    topLeft = Offset(left + jarW * 0.08f, bodyBottom - 40.dp.toPx()),
-                    size = Size(jarW * 0.84f, 28.dp.toPx())
+                    topLeft = Offset(left + jarW * 0.08f, bodyBottom - 36.dp.toPx()),
+                    size = Size(jarW * 0.84f, 26.dp.toPx())
                 )
+
+                // Subtle crystal capacity graduation marks on Hũ tháng!
+                if (isMonthMode) {
+                    val markCol = Color.White.copy(alpha = 0.55f)
+                    for (step in 1..3) {
+                        val my = bodyBottom - (bodyBottom - bodyTop) * (step * 0.22f)
+                        val tickW = if (step == 2) 12.dp.toPx() else 7.dp.toPx()
+                        drawLine(
+                            color = markCol,
+                            start = Offset(left + jarW - 6.dp.toPx() - tickW, my),
+                            end = Offset(left + jarW - 6.dp.toPx(), my),
+                            strokeWidth = 1.6.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
 
                 // Draw all physics bodies
                 for (i in 0 until bodies.size) {
@@ -1024,42 +1151,48 @@ fun MoodJarScreen(
                     }
                 }
 
-                drawPath(jarPath, color = Color.White.copy(alpha = 0.82f), style = Stroke(width = 2.4.dp.toPx()))
+                drawPath(jarPath, color = Color.White.copy(alpha = 0.84f), style = Stroke(width = 2.4.dp.toPx()))
                 drawLine(
                     color = Color.White.copy(alpha = 0.72f),
-                    start = Offset(left + jarW * 0.10f, bodyTop + 70.dp.toPx()),
-                    end = Offset(left + jarW * 0.10f, bodyBottom - 88.dp.toPx()),
-                    strokeWidth = 6.dp.toPx(),
+                    start = Offset(left + jarW * 0.09f, bodyTop + 62.dp.toPx()),
+                    end = Offset(left + jarW * 0.09f, bodyBottom - 72.dp.toPx()),
+                    strokeWidth = 5.5.dp.toPx(),
                     cap = StrokeCap.Round
                 )
                 drawLine(
-                    color = Color.White.copy(alpha = 0.52f),
-                    start = Offset(left + jarW * 0.90f, bodyTop + 86.dp.toPx()),
-                    end = Offset(left + jarW * 0.90f, bodyBottom - 84.dp.toPx()),
-                    strokeWidth = 4.dp.toPx(),
+                    color = Color.White.copy(alpha = 0.50f),
+                    start = Offset(left + jarW * 0.91f, bodyTop + 76.dp.toPx()),
+                    end = Offset(left + jarW * 0.91f, bodyBottom - 72.dp.toPx()),
+                    strokeWidth = 3.8.dp.toPx(),
                     cap = StrokeCap.Round
                 )
 
-                // Pink lid & pearl knob
+                // Distinct Lid per Jar Type: Rose-Pink for Hũ ngày vs Amethyst-Lavender for Hũ tháng!
+                val lidColors = if (isMonthMode) {
+                    listOf(Color(0xFFDAB8FC), Color(0xFF9E6FE0))
+                } else {
+                    listOf(Color(0xFFF3B3C7), Color(0xFFD888A1))
+                }
+                val lidIn = if (isMonthMode) 0.07f else 0.10f
                 drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(Color(0xFFF3B3C7), Color(0xFFD888A1))),
-                    topLeft = Offset(left + jarW * 0.10f, top + 16.dp.toPx()),
-                    size = Size(jarW * 0.80f, 16.dp.toPx()),
+                    brush = Brush.verticalGradient(lidColors),
+                    topLeft = Offset(left + jarW * lidIn, top + 15.dp.toPx()),
+                    size = Size(jarW * (1f - lidIn * 2f), 16.dp.toPx()),
                     cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                 )
                 drawOval(
                     brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFD7D6E8))),
-                    topLeft = Offset(left + jarW * 0.11f, top + 5.dp.toPx()),
-                    size = Size(jarW * 0.78f, 20.dp.toPx())
+                    topLeft = Offset(left + jarW * (lidIn + 0.01f), top + 4.dp.toPx()),
+                    size = Size(jarW * (1f - (lidIn + 0.01f) * 2f), 19.dp.toPx())
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.White, Color(0xFFBDBAD4)),
+                        colors = listOf(Color.White, if (isMonthMode) Color(0xFFC4B0E8) else Color(0xFFBDBAD4)),
                         center = Offset(size.width / 2f - 4.dp.toPx(), top + 1.dp.toPx()),
                         radius = 15.dp.toPx()
                     ),
-                    radius = 10.dp.toPx(),
-                    center = Offset(size.width / 2f, top + 6.dp.toPx())
+                    radius = 9.5.dp.toPx(),
+                    center = Offset(size.width / 2f, top + 5.dp.toPx())
                 )
             }
         }
@@ -1089,8 +1222,9 @@ fun MoodJarScreen(
                         shareMoodJarBitmap(
                             context,
                             if (viewMode == "day") dateTitle else monthTitle,
-                            "Hũ chung hai đứa",
-                            visibleEntries
+                            if (isMonthMode) "Hũ tháng hai đứa" else "Hũ ngày hai đứa",
+                            visibleEntries,
+                            isMonthMode = isMonthMode,
                         )
                     }
                 }
@@ -1618,35 +1752,77 @@ private fun DrawScope.drawMoodBlob(mood: MoodType, center: Offset, r: Float, glo
     }
 }
 
-private fun shareMoodJarBitmap(context: Context, title: String, ownerName: String, entries: List<MoodEntry>) {
+private fun shareMoodJarBitmap(
+    context: Context,
+    title: String,
+    ownerName: String,
+    entries: List<MoodEntry>,
+    isMonthMode: Boolean = false,
+) {
     runCatching {
-        val bmp = Bitmap.createBitmap(720, 900, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(720, 920, Bitmap.Config.ARGB_8888)
         val c = AndroidCanvas(bmp)
         c.drawColor(android.graphics.Color.parseColor("#EFE9FD"))
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.color = android.graphics.Color.parseColor("#2A2242")
-        p.textSize = 44f
+        p.textSize = 42f
         p.textAlign = Paint.Align.CENTER
         p.isFakeBoldText = true
-        c.drawText("Hũ tâm trạng • $ownerName", 360f, 110f, p)
-        p.textSize = 30f
+        c.drawText(ownerName, 360f, 105f, p)
+        p.textSize = 29f
         p.isFakeBoldText = false
-        c.drawText("$title (${entries.size} cảm xúc)", 360f, 160f, p)
+        c.drawText("$title (${entries.size} cảm xúc)", 360f, 154f, p)
 
-        p.color = android.graphics.Color.argb(140, 255, 255, 255)
-        c.drawRoundRect(RectF(140f, 230f, 580f, 770f), 90f, 90f, p)
+        val jarRect = RectF(110f, 215f, 610f, 835f)
+        p.color = android.graphics.Color.argb(165, 255, 255, 255)
+        c.drawRoundRect(jarRect, 84f, 84f, p)
+        val lidPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isMonthMode) android.graphics.Color.parseColor("#B68CE8") else android.graphics.Color.parseColor("#EC98AE")
+        }
+        c.drawRoundRect(RectF(155f, 184f, 565f, 220f), 18f, 18f, lidPaint)
 
-        entries.forEachIndexed { i, e ->
-            val cx = 190f + (i % 7) * 55f
-            val cy = 720f - (i / 7) * 52f
-            com.vn.hieuly.feature.extras.WidgetStore.drawMoodBlob(
-                canvas = c,
-                cx = cx,
-                cy = cy,
-                r = 22f,
-                mood = MoodType.fromKey(e.moodType),
-                angleDeg = e.rotation,
-            )
+        if (!isMonthMode) {
+            // Hũ ngày: big 48px-radius icons (up to 6)
+            val r = 48f
+            val cols = 3
+            val stepX = 126f
+            val startX = 360f - stepX
+            entries.take(6).forEachIndexed { i, e ->
+                val col = i % cols
+                val row = i / cols
+                val cx = startX + col * stepX
+                val cy = 745f - row * 108f
+                com.vn.hieuly.feature.extras.WidgetStore.drawMoodBlob(
+                    canvas = c,
+                    cx = cx,
+                    cy = cy,
+                    r = r,
+                    mood = MoodType.fromKey(e.moodType),
+                    angleDeg = e.rotation,
+                )
+            }
+        } else {
+            // Hũ tháng: compact 15px-radius icons (14 cols × 14 rows = up to 196 > 186!)
+            val r = 15.2f
+            val cols = 14
+            val stepX = 32.5f
+            val rowStepY = 27.5f
+            val startX = 140f
+            entries.take(186).forEachIndexed { i, e ->
+                val col = i % cols
+                val row = i / cols
+                val stagger = if (row % 2 == 1) r * 0.5f else 0f
+                val cx = (startX + col * stepX + stagger).coerceIn(135f, 585f)
+                val cy = (805f - row * rowStepY).coerceAtLeast(240f)
+                com.vn.hieuly.feature.extras.WidgetStore.drawMoodBlob(
+                    canvas = c,
+                    cx = cx,
+                    cy = cy,
+                    r = r,
+                    mood = MoodType.fromKey(e.moodType),
+                    angleDeg = e.rotation,
+                )
+            }
         }
 
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }

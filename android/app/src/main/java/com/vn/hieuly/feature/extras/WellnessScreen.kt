@@ -1,6 +1,7 @@
 package com.vn.hieuly.feature.extras
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -83,7 +84,9 @@ import com.vn.hieuly.ui.HieulyProgressBar
 import com.vn.hieuly.ui.HieulyTopBar
 import com.vn.hieuly.ui.LiquidGlassCard
 import com.vn.hieuly.ui.ObserveScrollForGlass
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -134,15 +137,20 @@ fun WellnessScreen(
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     var activeTab by remember { mutableStateOf(WellnessTab.OVERVIEW) }
-    var mine by remember { mutableStateOf(WellnessStats()) }
-    var partner by remember { mutableStateOf(WellnessStats()) }
-    var localDetailed by remember { mutableStateOf(DetailedScreenTime()) }
+    val cachedRemote = container.cachedWellnessToday
+    var mine by remember { mutableStateOf(cachedRemote?.mine ?: WellnessStats()) }
+    var partner by remember { mutableStateOf(cachedRemote?.partner ?: WellnessStats()) }
+    var localDetailed by remember { mutableStateOf(container.cachedLocalScreenTime ?: DetailedScreenTime()) }
     var selectedDaysAgo by remember { mutableIntStateOf(0) }
-    var dayPartnerStats by remember { mutableStateOf(WellnessStats()) }
+    var dayPartnerStats by remember { mutableStateOf(cachedRemote?.partner ?: WellnessStats()) }
     var syncing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var showManualDialog by remember { mutableStateOf(false) }
     var showUsagePrompt by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = activeTab != WellnessTab.OVERVIEW) {
+        activeTab = WellnessTab.OVERVIEW
+    }
 
     var hasUsage by remember { mutableStateOf(WellnessSyncHelper.hasUsageAccess(context)) }
     var hasActivity by remember { mutableStateOf(WellnessSyncHelper.hasActivityPermission(context)) }
@@ -154,6 +162,7 @@ fun WellnessScreen(
         scope.launch {
             container.api.getWellness(dateStr).onSuccess { resp ->
                 if (dateStr == null) {
+                    container.cachedWellnessToday = resp
                     mine = resp.mine
                     partner = resp.partner
                     dayPartnerStats = resp.partner
@@ -170,7 +179,11 @@ fun WellnessScreen(
         val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -clamped) }
         val apiDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
         scope.launch {
-            localDetailed = WellnessSyncHelper.readDetailedScreenTimeForDay(context, clamped)
+            val computed = withContext(Dispatchers.Default) {
+                WellnessSyncHelper.readDetailedScreenTimeForDay(context, clamped)
+            }
+            localDetailed = computed
+            if (clamped == 0) container.cachedLocalScreenTime = computed
             loadRemote(if (clamped == 0) null else apiDate)
         }
     }
@@ -186,6 +199,7 @@ fun WellnessScreen(
             syncing = true
             val snap = WellnessSyncHelper.collectTodaySnapshot(context)
             localDetailed = snap.detailedScreenTime
+            container.cachedLocalScreenTime = snap.detailedScreenTime
             hasHealthConnect = snap.healthPermissionGranted
             val stepsToSend = overrideSteps ?: if (snap.steps > 0) snap.steps else mine.steps
             val sleepToSend = overrideSleepMins ?: if (snap.sleepMinutes > 0) snap.sleepMinutes else mine.sleepMinutes
@@ -197,6 +211,7 @@ fun WellnessScreen(
                 healthSource = snap.healthSource
             ).onSuccess { resp ->
                 mine = resp.mine
+                container.cachedWellnessToday = (container.cachedWellnessToday ?: com.vn.hieuly.core.model.WellnessResponse()).copy(mine = resp.mine)
                 status = "Đã đồng bộ (${timeFmt.format(Date())})!"
             }.onFailure {
                 status = it.message

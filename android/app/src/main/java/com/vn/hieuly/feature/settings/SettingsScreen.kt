@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,11 +49,17 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,7 +95,10 @@ import com.vn.hieuly.ui.decodeBitmapFromUri
 import com.vn.hieuly.ui.glass.LiquidGlassSwitch
 import com.vn.hieuly.ui.renderCroppedAvatarBitmap
 import com.vn.hieuly.ui.renderCroppedWallpaperBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
@@ -130,7 +140,9 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val bmp = decodeBitmapFromUri(context, uri, 1600)
+                val bmp = withContext(Dispatchers.Default) {
+                    decodeBitmapFromUri(context, uri, 1600)
+                }
                 if (bmp != null) {
                     pendingCropBitmap = bmp
                 } else {
@@ -145,7 +157,9 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val bmp = decodeBitmapFromUri(context, uri, 2200)
+                val bmp = withContext(Dispatchers.Default) {
+                    decodeBitmapFromUri(context, uri, 2200)
+                }
                 if (bmp != null) {
                     pendingWallpaperBitmap = bmp
                 } else {
@@ -156,13 +170,27 @@ fun SettingsScreen(
     }
 
     val glass = LocalGlassConfig.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scrollState = rememberScrollState()
     ObserveScrollForGlass(scrollState)
     var showAppearanceGroup by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = showAppearanceGroup) {
+        showAppearanceGroup = false
+    }
+
     val pm = remember { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
     var ignoringBatteryOpt by remember {
         mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) == true)
+    }
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ignoringBatteryOpt = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
     if (showAppearanceGroup) {
@@ -768,17 +796,20 @@ fun SettingsScreen(
                 pendingWallpaperBitmap = null
                 scope.launch {
                     msg = "Đang cắt & lưu hình nền..."
-                    val cropped = renderCroppedWallpaperBitmap(
-                        source = croppedSource,
-                        zoom = zoom,
-                        panX = panX,
-                        panY = panY,
-                        boxW = boxW,
-                        boxH = boxH,
-                        targetAspect = targetAspect
-                    )
-                    val path = WallpaperStore.saveWallpaperBitmap(context, cropped)
-                    cropped.recycle()
+                    val path = withContext(Dispatchers.Default) {
+                        val cropped = renderCroppedWallpaperBitmap(
+                            source = croppedSource,
+                            zoom = zoom,
+                            panX = panX,
+                            panY = panY,
+                            boxW = boxW,
+                            boxH = boxH,
+                            targetAspect = targetAspect
+                        )
+                        val savedPath = WallpaperStore.saveWallpaperBitmap(context, cropped)
+                        cropped.recycle()
+                        savedPath
+                    }
                     if (path != null) {
                         container.settings.setWallpaperPath(path)
                         msg = "Đã cập nhật hình nền!"
@@ -803,10 +834,12 @@ fun SettingsScreen(
                 scope.launch {
                     uploadingAvatar = true
                     avatarStatus = "Đang cắt & tải ảnh lên..."
-                    val croppedBmp = renderCroppedAvatarBitmap(croppedSource, zoom, panX, panY, cropBoxPx, 480)
+                    val (previewBmp, b64) = withContext(Dispatchers.Default) {
+                        val croppedBmp = renderCroppedAvatarBitmap(croppedSource, zoom, panX, panY, cropBoxPx, 480)
+                        croppedBmp.asImageBitmap() to bitmapToJpegBase64(croppedBmp, 82)
+                    }
                     // Immediately show the cropped avatar in the circle!
-                    croppedPreview = croppedBmp.asImageBitmap()
-                    val b64 = bitmapToJpegBase64(croppedBmp, 82)
+                    croppedPreview = previewBmp
                     container.api.uploadMediaBase64(b64, "image/jpeg", "avatar")
                         .onSuccess { res ->
                             avatarUrl = res.key
@@ -843,8 +876,30 @@ private fun ProfileInfoRow(
 
 @Composable
 private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    var dragging by remember { mutableStateOf(false) }
+    var localValue by remember { mutableFloatStateOf(value) }
+    if (!dragging) {
+        localValue = value
+    }
+    LaunchedEffect(localValue, dragging) {
+        if (dragging) {
+            delay(50L)
+            onChange(localValue)
+        }
+    }
     Column {
         Text(label, fontSize = 12.sp, color = LocalHlyPalette.current.textSecondary)
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+        Slider(
+            value = localValue,
+            onValueChange = {
+                dragging = true
+                localValue = it
+            },
+            onValueChangeFinished = {
+                dragging = false
+                onChange(localValue)
+            },
+            valueRange = range
+        )
     }
 }

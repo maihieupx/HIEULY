@@ -1,5 +1,6 @@
 package com.vn.hieuly.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,8 @@ import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -22,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,6 +92,39 @@ fun AppNavHost(
     var currentRoute by remember(initialRoute) { mutableStateOf(initialRoute) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
+    // Keep visited primary bottom-dock tabs alive in memory for <1ms 0-lag switching (no AGSL RuntimeShader recompilation!)
+    val mountedPrimaryTabs = remember {
+        mutableStateMapOf<String, Boolean>().apply {
+            put("home", true)
+            if (initialRoute in setOf("mood", "extras", "screen_note", "cycle")) {
+                put(initialRoute, true)
+            }
+        }
+    }
+    var routeBackdropTick by remember { mutableFloatStateOf(0f) }
+    val effectiveScrollTrigger: () -> Float = remember(scrollTrigger) {
+        { scrollTrigger() + routeBackdropTick }
+    }
+
+    // Pre-warm remaining primary dock tabs quietly in idle frames right after launch so even the VERY FIRST tap is instant!
+    LaunchedEffect(session.token, session.couple?.id) {
+        if (session.token.isNotBlank() && session.couple != null) {
+            listOf("mood", "extras", "screen_note", "cycle").forEach { tabRoute ->
+                kotlinx.coroutines.delay(140L)
+                mountedPrimaryTabs[tabRoute] = true
+            }
+        }
+    }
+
+    // System Back gesture / hardware Back support across all sub-screens & dock tabs
+    BackHandler(enabled = session.user != null && session.couple != null && currentRoute != "home") {
+        currentRoute = when (currentRoute) {
+            "daily_question", "memories", "events", "wheel", "pet", "wellness", "wishlist" -> "extras"
+            "widgets" -> "settings"
+            else -> "home"
+        }
+    }
+
     // Keep home-screen widgets synced with latest couple avatars & love days on launch / profile change!
     LaunchedEffect(session.user?.avatarUrl, session.couple?.user1?.avatarUrl, session.couple?.user2?.avatarUrl, session.couple?.loveStartDate) {
         val u = session.user
@@ -107,6 +144,10 @@ fun AppNavHost(
     }
 
     LaunchedEffect(currentRoute) {
+        if (currentRoute in setOf("home", "mood", "extras", "screen_note", "cycle")) {
+            mountedPrimaryTabs[currentRoute] = true
+        }
+        routeBackdropTick = (routeBackdropTick + 17f) % 10000f
         if (currentRoute != "home") {
             com.vn.hieuly.core.notifications.UnreadActivityStore.dismissByRoute(context, currentRoute)
         }
@@ -143,12 +184,17 @@ fun AppNavHost(
             container.realtime.disconnect()
             container.clearScreenCaches()
             container.sessionStore.clear()
+            mountedPrimaryTabs.clear()
+            mountedPrimaryTabs["home"] = true
             currentRoute = "home"
         }
     }
 
     val dockTabs = remember { bottomTabs.map { DockTabItem(it.icon, it.label) } }
-    val selectedTabIndex = bottomTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val selectedTabIndex = when (currentRoute) {
+        "daily_question", "memories", "events", "wheel", "pet", "wellness", "wishlist" -> 2 // Tiện ích
+        else -> bottomTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Layer 1: Toàn bộ nền cực quang/hình nền + màn hình nội dung được ghi lại để thanh dock kính lỏng khúc xạ trực tiếp
@@ -157,7 +203,7 @@ fun AppNavHost(
                 .fillMaxSize()
                 .recordLiquidBackdrop(
                     state = contentBackdrop,
-                    invalidationTrigger = scrollTrigger,
+                    invalidationTrigger = effectiveScrollTrigger,
                 )
         ) {
             // Layer nền riêng (pre-blurred copy 120Hz cho card/button kính lỏng — không bao giờ gây vòng lặp RenderNode)
@@ -197,35 +243,62 @@ fun AppNavHost(
                     )
                 }
                 else -> {
+                    val isPrimaryTab = currentRoute in setOf("home", "mood", "extras", "screen_note", "cycle")
+
+                    // Keep-Alive Primary Bottom-Dock Tabs: 0.00ms draw/pointer cost when hidden, <1ms switch when selected!
+                    if (mountedPrimaryTabs["home"] == true) {
+                        KeepAliveTabSlot(active = currentRoute == "home" || (!isPrimaryTab && currentRoute !in setOf(
+                            "wishlist", "daily_question", "memories", "events", "wheel", "pet", "wellness", "widgets", "settings"
+                        ))) {
+                            HomeScreen(
+                                user = user,
+                                couple = couple,
+                                onNavigate = { currentRoute = it }
+                            )
+                        }
+                    }
+                    if (mountedPrimaryTabs["mood"] == true) {
+                        KeepAliveTabSlot(active = currentRoute == "mood") {
+                            MoodJarScreen(
+                                user = user,
+                                couple = couple,
+                                onBack = { currentRoute = "home" }
+                            )
+                        }
+                    }
+                    if (mountedPrimaryTabs["extras"] == true) {
+                        KeepAliveTabSlot(active = currentRoute == "extras") {
+                            CoupleHubScreen(
+                                onBack = { currentRoute = "home" },
+                                onNavigate = { currentRoute = it }
+                            )
+                        }
+                    }
+                    if (mountedPrimaryTabs["screen_note"] == true) {
+                        KeepAliveTabSlot(active = currentRoute == "screen_note") {
+                            ScreenNoteScreen(
+                                user = user,
+                                couple = couple,
+                                onBack = { currentRoute = "home" }
+                            )
+                        }
+                    }
+                    if (mountedPrimaryTabs["cycle"] == true) {
+                        KeepAliveTabSlot(active = currentRoute == "cycle") {
+                            CycleScreen(
+                                user = user,
+                                couple = couple,
+                                onBack = { currentRoute = "home" }
+                            )
+                        }
+                    }
+
+                    // Secondary feature screens (instant open from RAM caches!)
                     when (currentRoute) {
-                        "home" -> HomeScreen(
-                            user = user,
-                            couple = couple,
-                            onNavigate = { currentRoute = it }
-                        )
-                        "mood" -> MoodJarScreen(
-                            user = user,
-                            couple = couple,
-                            onBack = { currentRoute = "home" }
-                        )
                         "wishlist" -> WishlistScreen(
                             user = user,
                             couple = couple,
-                            onBack = { currentRoute = "home" }
-                        )
-                        "cycle" -> CycleScreen(
-                            user = user,
-                            couple = couple,
-                            onBack = { currentRoute = "home" }
-                        )
-                        "screen_note" -> ScreenNoteScreen(
-                            user = user,
-                            couple = couple,
-                            onBack = { currentRoute = "home" }
-                        )
-                        "extras" -> CoupleHubScreen(
-                            onBack = { currentRoute = "home" },
-                            onNavigate = { currentRoute = it }
+                            onBack = { currentRoute = "extras" }
                         )
                         "daily_question" -> DailyQuestionScreen(
                             user = user,
@@ -252,7 +325,7 @@ fun AppNavHost(
                         "widgets" -> WidgetStudioScreen(
                             user = user,
                             couple = couple,
-                            onBack = { currentRoute = "extras" }
+                            onBack = { currentRoute = "settings" }
                         )
                         "settings" -> SettingsScreen(
                             appearance = appearance,
@@ -262,11 +335,6 @@ fun AppNavHost(
                             onUpdated = { _, _ -> },
                             onSignOut = signOutAction,
                             onOpenWidgetStudio = { currentRoute = "widgets" }
-                        )
-                        else -> HomeScreen(
-                            user = user,
-                            couple = couple,
-                            onNavigate = { currentRoute = it }
                         )
                     }
                 }
@@ -295,7 +363,7 @@ fun AppNavHost(
                     dispersionScale = appearance.glassDispersion,
                     blurDp = appearance.glassBlurDp,
                     glassOpacity = appearance.glassOpacity,
-                    scrollTrigger = scrollTrigger,
+                    scrollTrigger = effectiveScrollTrigger,
                 )
             }
         }
@@ -306,5 +374,33 @@ fun AppNavHost(
                 onDismiss = { availableUpdate = null }
             )
         }
+    }
+}
+
+/**
+ * Keeps a visited primary tab alive in composition (preserving pre-compiled AGSL RuntimeShaders,
+ * GraphicsLayers, scroll positions, and unsent Note drawings) while skipping 100% of placement,
+ * GPU drawing, and pointer hit-testing whenever [active] is false.
+ */
+@Composable
+private fun KeepAliveTabSlot(
+    active: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                if (active) {
+                    layout(placeable.width, placeable.height) {
+                        placeable.placeRelative(0, 0)
+                    }
+                } else {
+                    layout(0, 0) {}
+                }
+            }
+    ) {
+        content()
     }
 }

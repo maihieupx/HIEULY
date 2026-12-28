@@ -951,6 +951,9 @@ fun CycleScreen(
                             profileState = saved
                             container.cachedCycleProfile = saved
                             container.sessionStore.saveCycleProfile(saved)
+                            container.appScope.launch {
+                                com.vn.hieuly.feature.extras.WidgetStore.refreshCycleWidgetOnly(context)
+                            }
                             showConfigDialog = false
                             savedMsg = "Đã cập nhật lịch chu kỳ!"
                         }

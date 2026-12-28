@@ -61,8 +61,8 @@ fun DailyQuestionScreen(
     val scope = rememberCoroutineScope()
     val partnerNick = couple.partnerCoupleNickname(user.id)
 
-    var data by remember { mutableStateOf<DailyQuestionResponse?>(null) }
-    var draft by remember { mutableStateOf("") }
+    var data by remember { mutableStateOf(container.cachedDailyQuestion) }
+    var draft by remember { mutableStateOf(container.cachedDailyQuestion?.today?.myAnswer.orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
@@ -70,6 +70,7 @@ fun DailyQuestionScreen(
         scope.launch {
             container.api.getDailyQuestion().onSuccess { resp ->
                 data = resp
+                container.cachedDailyQuestion = resp
                 if (draft.isBlank() && resp.today.myAnswer.isNotBlank()) {
                     draft = resp.today.myAnswer
                 }
@@ -143,6 +144,7 @@ fun DailyQuestionScreen(
                                 container.api.answerDailyQuestion(draft.trim())
                                     .onSuccess { resp ->
                                         data = resp
+                                        container.cachedDailyQuestion = resp
                                         feedback = if (resp.today.bothAnswered) "Cả hai đã trả lời! Mở khóa thành công ✨"
                                         else "Đã gửi! Chờ $partnerNick trả lời để mở khóa nhé."
                                     }

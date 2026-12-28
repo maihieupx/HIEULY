@@ -170,7 +170,7 @@ fun CouplePetScreen(onBack: () -> Unit) {
                 container.cachedPetLogs = resp.logs
                 petLoading = false
                 WidgetStore.savePetSummary(context, resp.pet.petName, resp.pet.age, resp.pet.ageStage, resp.pet.streakDays)
-                WidgetStore.refreshAllWidgets(context)
+                container.appScope.launch { WidgetStore.refreshPetWidgetOnly(context) }
             }.onFailure {
                 petLoading = false
             }

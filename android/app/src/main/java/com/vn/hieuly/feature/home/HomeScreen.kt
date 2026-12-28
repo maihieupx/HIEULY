@@ -118,8 +118,13 @@ fun HomeScreen(
     }
 
     LaunchedEffect(couple.id) {
-        container.api.getCycle().onSuccess { resp ->
-            resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
+        if (!container.cachedCycleLoaded) {
+            container.api.getCycle().onSuccess { resp ->
+                container.cachedCycleProfile = resp.profile
+                container.cachedCycleLogs = resp.logs
+                container.cachedCycleLoaded = true
+                resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
+            }
         }
     }
 
@@ -127,14 +132,18 @@ fun HomeScreen(
         container.realtime.events.collect { env ->
             if (env.type == "cycle_updated") {
                 container.api.getCycle().onSuccess { resp ->
+                    container.cachedCycleProfile = resp.profile
+                    container.cachedCycleLogs = resp.logs
+                    container.cachedCycleLoaded = true
                     resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
                 }
             }
         }
     }
 
-    val cyclePred = remember(session.cycleProfile) {
-        session.cycleProfile?.let { CycleCalculator.predict(it) }
+    val effectiveCycleProfile = session.cycleProfile ?: container.cachedCycleProfile
+    val cyclePred = remember(effectiveCycleProfile) {
+        effectiveCycleProfile?.let { CycleCalculator.predict(it) }
     }
 
     val myNick = couple.myCoupleNickname(user.id)

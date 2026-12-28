@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,11 +61,20 @@ fun EventsCountdownScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now() }
 
-    var items by remember { mutableStateOf<List<CoupleEvent>>(emptyList()) }
+    var items by remember { mutableStateOf(container.cachedEvents ?: emptyList()) }
+    var loading by remember { mutableStateOf(container.cachedEvents == null) }
     var showAdd by remember { mutableStateOf(false) }
 
     fun refresh() {
-        scope.launch { container.api.getEvents().onSuccess { items = it } }
+        scope.launch {
+            container.api.getEvents().onSuccess {
+                items = it
+                container.cachedEvents = it
+                loading = false
+            }.onFailure {
+                loading = false
+            }
+        }
     }
 
     LaunchedEffect(Unit) { refresh() }
@@ -90,7 +100,11 @@ fun EventsCountdownScreen(onBack: () -> Unit) {
             }
         )
 
-        if (items.isEmpty()) {
+        if (loading && items.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = palette.accent, strokeWidth = 3.dp)
+            }
+        } else if (items.isEmpty()) {
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text("Chưa có sự kiện nào. Nhấn dấu + để thêm sinh nhật, kỷ niệm hoặc chuyến đi!", color = palette.textSecondary, fontSize = 13.5.sp)
             }
@@ -139,7 +153,16 @@ fun EventsCountdownScreen(onBack: () -> Unit) {
                                     Text(badgeText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = badgeColor)
                                 }
                                 IconButton(onClick = {
-                                    scope.launch { container.api.deleteEvent(ev.id).onSuccess { refresh() } }
+                                    val prev = items
+                                    val optimistic = items.filterNot { it.id == ev.id }
+                                    items = optimistic
+                                    container.cachedEvents = optimistic
+                                    scope.launch {
+                                        container.api.deleteEvent(ev.id).onFailure {
+                                            items = prev
+                                            container.cachedEvents = prev
+                                        }
+                                    }
                                 }) {
                                     Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = palette.danger, modifier = Modifier.size(16.dp))
                                 }

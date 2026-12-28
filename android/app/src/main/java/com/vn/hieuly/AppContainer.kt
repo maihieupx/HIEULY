@@ -9,14 +9,20 @@ import com.vn.hieuly.core.data.SessionStore
 import com.vn.hieuly.core.data.SettingsRepository
 import com.vn.hieuly.core.data.WallpaperStore
 import com.vn.hieuly.core.model.CloudAppearanceDto
+import com.vn.hieuly.core.model.CoupleEvent
 import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.CouplePet
 import com.vn.hieuly.core.model.CycleLog
 import com.vn.hieuly.core.model.CycleProfile
+import com.vn.hieuly.core.model.DailyQuestionResponse
+import com.vn.hieuly.core.model.MemoryItem
 import com.vn.hieuly.core.model.MoodEntry
 import com.vn.hieuly.core.model.PetLog
 import com.vn.hieuly.core.model.ScreenNote
+import com.vn.hieuly.core.model.WellnessResponse
 import com.vn.hieuly.core.model.WishlistItem
+import com.vn.hieuly.feature.extras.DetailedScreenTime
+import com.vn.hieuly.feature.extras.WellnessSyncHelper
 import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
 import com.vn.hieuly.core.network.HieulyApiClient
@@ -56,7 +62,7 @@ class AppContainer(val context: Context) {
     @Volatile
     var cachedToken: String = ""
 
-    // In-memory screen caches to eliminate default-data flash and latency when switching tabs
+    // In-memory screen caches to eliminate default-data flash and latency when switching tabs & sub-screens
     @Volatile
     var cachedCycleProfile: CycleProfile? = null
     @Volatile
@@ -71,6 +77,16 @@ class AppContainer(val context: Context) {
     var cachedWishlist: List<WishlistItem>? = null
     @Volatile
     var cachedScreenNotes: List<ScreenNote>? = null
+    @Volatile
+    var cachedDailyQuestion: DailyQuestionResponse? = null
+    @Volatile
+    var cachedMemories: List<MemoryItem>? = null
+    @Volatile
+    var cachedEvents: List<CoupleEvent>? = null
+    @Volatile
+    var cachedWellnessToday: WellnessResponse? = null
+    @Volatile
+    var cachedLocalScreenTime: DetailedScreenTime? = null
     val cachedMoodsByMonth = ConcurrentHashMap<String, List<MoodEntry>>()
 
     fun clearScreenCaches() {
@@ -81,6 +97,11 @@ class AppContainer(val context: Context) {
         cachedPetLogs = emptyList()
         cachedWishlist = null
         cachedScreenNotes = null
+        cachedDailyQuestion = null
+        cachedMemories = null
+        cachedEvents = null
+        cachedWellnessToday = null
+        cachedLocalScreenTime = null
         cachedMoodsByMonth.clear()
     }
 
@@ -113,6 +134,31 @@ class AppContainer(val context: Context) {
         appScope.launch {
             api.getScreenNotes().onSuccess { list ->
                 cachedScreenNotes = list.sortedByDescending { it.createdAt }
+            }
+        }
+        appScope.launch {
+            api.getDailyQuestion().onSuccess { resp ->
+                cachedDailyQuestion = resp
+            }
+        }
+        appScope.launch {
+            api.getMemories().onSuccess { list ->
+                cachedMemories = list
+            }
+        }
+        appScope.launch {
+            api.getEvents().onSuccess { list ->
+                cachedEvents = list
+            }
+        }
+        appScope.launch {
+            api.getWellness().onSuccess { resp ->
+                cachedWellnessToday = resp
+            }
+        }
+        appScope.launch(Dispatchers.Default) {
+            if (WellnessSyncHelper.hasUsageAccess(context)) {
+                cachedLocalScreenTime = WellnessSyncHelper.readDetailedScreenTimeToday(context)
             }
         }
     }
@@ -221,6 +267,13 @@ class AppContainer(val context: Context) {
                     }
 
                     "mood_dropped" -> {
+                        val dropped = payload?.let { runCatching { json.decodeFromJsonElement<MoodEntry>(it) }.getOrNull() }
+                        if (dropped != null && dropped.monthKey.isNotBlank()) {
+                            val cur = cachedMoodsByMonth[dropped.monthKey].orEmpty()
+                            if (cur.none { it.id == dropped.id }) {
+                                cachedMoodsByMonth[dropped.monthKey] = cur + dropped
+                            }
+                        }
                         appScope.launch { syncTodayMoodsForWidget() }
                         if (isFromPartner) {
                             val moodLabel = com.vn.hieuly.core.model.MoodType
@@ -248,22 +301,25 @@ class AppContainer(val context: Context) {
                         }
                     }
 
-                    "wishlist_updated" -> if (isFromPartner) {
-                        val deleted = payload.bool("deleted") == true
-                        if (!deleted) {
-                            val title = payload.str("title")
-                            val note = payload.str("note")
-                            val body = when {
-                                title.isNotBlank() && note.isNotBlank() -> "$title — $note"
-                                title.isNotBlank() -> "Vừa thêm/cập nhật: $title"
-                                else -> "Danh sách Wishlist vừa có thay đổi mới"
+                    "wishlist_updated" -> {
+                        appScope.launch { api.getWishlist().onSuccess { cachedWishlist = it } }
+                        if (isFromPartner) {
+                            val deleted = payload.bool("deleted") == true
+                            if (!deleted) {
+                                val title = payload.str("title")
+                                val note = payload.str("note")
+                                val body = when {
+                                    title.isNotBlank() && note.isNotBlank() -> "$title — $note"
+                                    title.isNotBlank() -> "Vừa thêm/cập nhật: $title"
+                                    else -> "Danh sách Wishlist vừa có thay đổi mới"
+                                }
+                                HieulyNotificationManager.showUpdateNotification(
+                                    context = context,
+                                    title = "Wishlist của $partnerName vừa cập nhật 🎁",
+                                    body = body,
+                                    route = "wishlist"
+                                )
                             }
-                            HieulyNotificationManager.showUpdateNotification(
-                                context = context,
-                                title = "Wishlist của $partnerName vừa cập nhật 🎁",
-                                body = body,
-                                route = "wishlist"
-                            )
                         }
                     }
 
@@ -360,16 +416,19 @@ class AppContainer(val context: Context) {
                         )
                     }
 
-                    "daily_question_updated" -> if (isFromPartner) {
-                        val both = payload.bool("bothAnswered") == true
-                        val body = if (both) "Cả hai đã trả lời! Chạm để mở khóa câu trả lời của nhau ✨"
-                        else "$partnerName đã trả lời rồi — trả lời ngay để mở khóa nhé!"
-                        HieulyNotificationManager.showUpdateNotification(
-                            context = context,
-                            title = "Câu hỏi mỗi ngày 💌",
-                            body = body,
-                            route = "daily_question"
-                        )
+                    "daily_question_updated" -> {
+                        appScope.launch { api.getDailyQuestion().onSuccess { cachedDailyQuestion = it } }
+                        if (isFromPartner) {
+                            val both = payload.bool("bothAnswered") == true
+                            val body = if (both) "Cả hai đã trả lời! Chạm để mở khóa câu trả lời của nhau ✨"
+                            else "$partnerName đã trả lời rồi — trả lời ngay để mở khóa nhé!"
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "Câu hỏi mỗi ngày 💌",
+                                body = body,
+                                route = "daily_question"
+                            )
+                        }
                     }
 
                     "locket_photo" -> if (isFromPartner) {
@@ -394,34 +453,50 @@ class AppContainer(val context: Context) {
                         }
                     }
 
-                    "memory_updated" -> if (isFromPartner && payload.bool("deleted") != true) {
-                        val title = payload.str("title")
-                        HieulyNotificationManager.showUpdateNotification(
-                            context = context,
-                            title = "$partnerName vừa lưu kỷ niệm mới 📖",
-                            body = title.ifBlank { "Chạm để mở Album kỷ niệm" },
-                            route = "memories"
-                        )
+                    "memory_updated" -> {
+                        appScope.launch { api.getMemories().onSuccess { cachedMemories = it } }
+                        if (isFromPartner && payload.bool("deleted") != true) {
+                            val title = payload.str("title")
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "$partnerName vừa lưu kỷ niệm mới 📖",
+                                body = title.ifBlank { "Chạm để mở Album kỷ niệm" },
+                                route = "memories"
+                            )
+                        }
                     }
 
-                    "event_updated" -> if (isFromPartner && payload.bool("deleted") != true) {
-                        val title = payload.str("title")
-                        val date = payload.str("eventDate")
-                        HieulyNotificationManager.showUpdateNotification(
-                            context = context,
-                            title = "$partnerName vừa thêm lịch hẹn 📅",
-                            body = listOf(title, date).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Chạm để xem đếm ngược sự kiện" },
-                            route = "events"
-                        )
+                    "event_updated" -> {
+                        appScope.launch { api.getEvents().onSuccess { cachedEvents = it } }
+                        if (isFromPartner && payload.bool("deleted") != true) {
+                            val title = payload.str("title")
+                            val date = payload.str("eventDate")
+                            HieulyNotificationManager.showUpdateNotification(
+                                context = context,
+                                title = "$partnerName vừa thêm lịch hẹn 📅",
+                                body = listOf(title, date).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { "Chạm để xem đếm ngược sự kiện" },
+                                route = "events"
+                            )
+                        }
+                    }
+
+                    "wellness_updated" -> {
+                        appScope.launch { api.getWellness().onSuccess { cachedWellnessToday = it } }
                     }
 
                     "pet_updated" -> {
+                        appScope.launch {
+                            api.getPet().onSuccess { resp ->
+                                cachedPet = resp.pet
+                                cachedPetLogs = resp.logs
+                            }
+                        }
                         val petName = payload.str("petName").ifBlank { "Mèo Tom" }
                         val age = payload.int("age") ?: 0
                         val stage = payload.str("ageStage").ifBlank { "Sơ sinh" }
                         val streak = payload.int("streakDays") ?: 1
                         com.vn.hieuly.feature.extras.WidgetStore.savePetSummary(context, petName, age, stage, streak)
-                        com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context)
+                        appScope.launch { com.vn.hieuly.feature.extras.WidgetStore.refreshPetWidgetOnly(context) }
                         if (isFromPartner) {
                             val action = payload.str("action")
                             val actText = when (action) {
@@ -688,6 +763,7 @@ class AppContainer(val context: Context) {
         val monthKey = today.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM"))
         val todayIso = today.toString()
         api.getMoods(monthKey).onSuccess { list ->
+            cachedMoodsByMonth[monthKey] = list
             WidgetStore.saveTodayMoods(context, todayIso, list)
             runCatching { com.vn.hieuly.feature.extras.MoodJarWidget().updateAll(context) }
         }

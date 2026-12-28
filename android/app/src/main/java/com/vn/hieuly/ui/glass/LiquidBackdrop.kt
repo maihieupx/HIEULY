@@ -415,15 +415,6 @@ fun Modifier.frostedGlassSurface(
     highlightAlpha: Float = 0.58f,
     interactiveHighlight: LiquidInteractiveHighlight? = null
 ): Modifier = composed {
-    val cachedOverlayBrush = remember(isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (isDark) 0.08f else 0.24f),
-                Color.Transparent,
-                Color.Black.copy(alpha = if (isDark) 0.06f else 0.01f)
-            )
-        )
-    }
     val shape = RoundedCornerShape(cornerRadius)
     if (!enabled) {
         return@composed this
@@ -432,10 +423,26 @@ fun Modifier.frostedGlassSurface(
             .border(BorderStroke(1.dp, matteBorderColor), shape)
     }
 
+    val cachedTintBrush = remember(tintColor, isDark) {
+        val topTint = tintColor.copy(alpha = (tintColor.alpha + if (isDark) 0.06f else 0.08f).coerceAtMost(0.95f))
+        val bottomTint = tintColor.copy(alpha = (tintColor.alpha - 0.04f).coerceAtLeast(0.18f))
+        Brush.verticalGradient(colors = listOf(topTint, tintColor, bottomTint))
+    }
+    val cachedSheenBrush = remember(isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDark) 0.14f else 0.30f),
+                Color.Transparent,
+                Color.Black.copy(alpha = if (isDark) 0.08f else 0.02f)
+            )
+        )
+    }
+
     val cachedPath = remember { Path() }
     var lastW by remember { mutableStateOf(-1f) }
     var lastH by remember { mutableStateOf(-1f) }
     var lastCorner by remember { mutableStateOf(-1f) }
+    var cachedRimBrush by remember { mutableStateOf<Brush?>(null) }
 
     this
         .clip(shape)
@@ -448,28 +455,12 @@ fun Modifier.frostedGlassSurface(
             }
 
             val cornerPx = min(cornerRadius.toPx(), min(w, h) * 0.5f)
-            val topTint = tintColor.copy(alpha = (tintColor.alpha + if (isDark) 0.06f else 0.08f).coerceAtMost(0.95f))
-            val bottomTint = tintColor.copy(alpha = (tintColor.alpha - 0.04f).coerceAtLeast(0.18f))
-
-            drawRect(
-                Brush.verticalGradient(
-                    colors = listOf(topTint, tintColor, bottomTint)
-                )
-            )
-
-            drawRect(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.14f else 0.30f),
-                        Color.Transparent,
-                        Color.Black.copy(alpha = if (isDark) 0.08f else 0.02f)
-                    )
-                )
-            )
+            drawRect(cachedTintBrush)
+            drawRect(cachedSheenBrush)
 
             interactiveHighlight?.drawOverlay(this)
 
-            if (w != lastW || h != lastH || cornerPx != lastCorner) {
+            if (w != lastW || h != lastH || cornerPx != lastCorner || cachedRimBrush == null) {
                 cachedPath.reset()
                 cachedPath.addRoundRect(
                     RoundRect(
@@ -480,24 +471,24 @@ fun Modifier.frostedGlassSurface(
                         cornerRadius = CornerRadius(cornerPx, cornerPx)
                     )
                 )
+                val rimPeak = if (isDark) highlightAlpha * 0.72f else (highlightAlpha + 0.24f).coerceAtMost(0.95f)
+                cachedRimBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = rimPeak),
+                        Color.White.copy(alpha = rimPeak * 0.20f),
+                        Color.White.copy(alpha = rimPeak * 0.42f)
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(w, h)
+                )
                 lastW = w
                 lastH = h
                 lastCorner = cornerPx
             }
 
-            val rimPeak = if (isDark) highlightAlpha * 0.72f else (highlightAlpha + 0.24f).coerceAtMost(0.95f)
-            val rimBrush = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = rimPeak),
-                    Color.White.copy(alpha = rimPeak * 0.20f),
-                    Color.White.copy(alpha = rimPeak * 0.42f)
-                ),
-                start = Offset.Zero,
-                end = Offset(w, h)
-            )
             drawPath(
                 path = cachedPath,
-                brush = rimBrush,
+                brush = cachedRimBrush!!,
                 style = Stroke(width = 1.35.dp.toPx()),
                 blendMode = if (isDark) BlendMode.Plus else BlendMode.SrcOver
             )
