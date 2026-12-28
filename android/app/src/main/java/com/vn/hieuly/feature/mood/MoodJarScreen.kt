@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -69,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -804,48 +808,70 @@ fun MoodJarScreen(
 
         Spacer(Modifier.height(6.dp))
 
-        // 5 Mood Selector Blobs
-        Row(
+        // 16 Mood Selector Blobs: 2-row kawaii tray (5 untouched originals first on Row 1 + 11 new basic moods)
+        val topRowMoods = remember {
+            listOf(
+                MoodType.KISS, MoodType.GREAT, MoodType.NORMAL, MoodType.TIRED,
+                MoodType.ANGRY, MoodType.HAPPY, MoodType.LOVING, MoodType.EXCITED,
+            )
+        }
+        val bottomRowMoods = remember {
+            listOf(
+                MoodType.SHY, MoodType.CHILL, MoodType.MISSING, MoodType.SAD,
+                MoodType.WORRIED, MoodType.SLEEPY, MoodType.HUNGRY, MoodType.SULKY,
+            )
+        }
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            MoodType.entries.forEach { mood ->
-                val isSelected = selectedMood == mood
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { dropMoodOptimistic(mood) }
-                        .padding(vertical = 2.dp)
+            listOf(topRowMoods, bottomRowMoods).forEach { rowMoods ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .then(
-                                if (isSelected) Modifier.shadow(
-                                    elevation = 12.dp,
-                                    shape = CircleShape,
-                                    ambientColor = moodColor(mood),
-                                    spotColor = moodColor(mood)
-                                ) else Modifier
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.size(42.dp)) {
-                            drawMoodBlob(mood, center, size.minDimension * 0.44f, isSelected, tempPath)
+                    rowMoods.forEach { mood ->
+                        val isSelected = selectedMood == mood
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(60.dp)
+                                .clickable { dropMoodOptimistic(mood) }
+                                .padding(vertical = 1.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .then(
+                                        if (isSelected) Modifier.shadow(
+                                            elevation = 10.dp,
+                                            shape = CircleShape,
+                                            ambientColor = moodColor(mood),
+                                            spotColor = moodColor(mood)
+                                        ) else Modifier
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(modifier = Modifier.size(38.dp)) {
+                                    drawMoodBlob(mood, center, size.minDimension * 0.44f, isSelected, tempPath)
+                                }
+                            }
+                            Text(
+                                text = mood.labelVi,
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) palette.textPrimary else palette.textSecondary
+                            )
                         }
                     }
-                    Text(
-                        text = mood.labelVi,
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isSelected) palette.textPrimary else palette.textSecondary
-                    )
                 }
             }
         }
@@ -1082,7 +1108,17 @@ fun MoodJarScreen(
         val ownerName = if (entry.userId == user.id) myNick else partnerNick
         AlertDialog(
             onDismissRequest = { inspectedEntry = null },
-            title = { Text("Cảm xúc: ${mood.labelVi}") },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Canvas(modifier = Modifier.size(34.dp)) {
+                        drawMoodBlob(mood, center, size.minDimension * 0.44f, false, tempPath)
+                    }
+                    Text("Cảm xúc: ${mood.labelVi}")
+                }
+            },
             text = { Text("Người thả: $ownerName\nNgày: ${entry.entryDate}\nBuổi: ${slot.labelVi} • Lúc $timeText\n${entry.note.ifBlank { "Không có ghi chú thêm" }}") },
             confirmButton = { TextButton(onClick = { inspectedEntry = null }) { Text("Đóng") } }
         )
@@ -1166,13 +1202,23 @@ fun MoodJarScreen(
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Text(
-                                                        text = if (mood != null) "$who: ${mood.labelVi}" else "$who: Chưa thả",
-                                                        fontSize = 11.5.sp,
-                                                        color = Color(0xFF2B2242),
-                                                        fontWeight = if (mood != null) FontWeight.SemiBold else FontWeight.Normal,
-                                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
-                                                    )
+                                                    Row(
+                                                        modifier = Modifier.weight(1f).padding(end = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        if (mood != null) {
+                                                            Canvas(modifier = Modifier.size(18.dp)) {
+                                                                drawMoodBlob(mood, center, size.minDimension * 0.44f, false, tempPath)
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = if (mood != null) "$who: ${mood.labelVi}" else "$who: Chưa thả",
+                                                            fontSize = 11.5.sp,
+                                                            color = Color(0xFF2B2242),
+                                                            fontWeight = if (mood != null) FontWeight.SemiBold else FontWeight.Normal,
+                                                        )
+                                                    }
                                                     if (timeStr.isNotBlank()) {
                                                         Text(
                                                             text = timeStr,
@@ -1261,19 +1307,31 @@ private fun MoodTab(title: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-private fun moodColor(mood: MoodType): Color = when (mood) {
-    MoodType.GREAT -> Color(0xFFFBD3EE)
-    MoodType.KISS -> Color(0xFFF9D5D8)
-    MoodType.NORMAL -> Color(0xFFF5E2B8)
-    MoodType.TIRED -> Color(0xFF91D4FA)
-    MoodType.ANGRY -> Color(0xFFF08D9A)
-}
+private fun moodColor(mood: MoodType): Color = Color(mood.colorHex)
 
 private fun DrawScope.drawMoodBlob(mood: MoodType, center: Offset, r: Float, glowing: Boolean, scratchPath: Path) {
     if (glowing) {
         drawCircle(color = moodColor(mood).copy(alpha = 0.45f), radius = r * 1.30f, center = center)
     }
     translate(center.x, center.y) {
+        // Top leaf sprout behind head for CHILL matcha mochi
+        if (mood == MoodType.CHILL) {
+            drawLine(
+                color = Color(0xFF43A047),
+                start = Offset(0f, -r * 0.84f),
+                end = Offset(r * 0.06f, -r * 0.98f),
+                strokeWidth = (r * 0.10f).coerceAtLeast(1.2f),
+                cap = StrokeCap.Round
+            )
+            rotate(degrees = -22f, pivot = Offset(r * 0.18f, -r * 0.96f)) {
+                drawOval(
+                    color = Color(0xFF66BB6A),
+                    topLeft = Offset(r * 0.03f, -r * 1.04f),
+                    size = Size(r * 0.30f, r * 0.16f)
+                )
+            }
+        }
+
         val fill = moodColor(mood)
         when (mood) {
             MoodType.KISS -> {
@@ -1284,24 +1342,37 @@ private fun DrawScope.drawMoodBlob(mood: MoodType, center: Offset, r: Float, glo
                 scratchPath.close()
                 drawPath(scratchPath, fill)
             }
-            MoodType.NORMAL -> {
+            MoodType.NORMAL, MoodType.LOVING, MoodType.CHILL, MoodType.WORRIED -> {
+                val cr = if (mood == MoodType.LOVING) r * 0.65f else r * 0.62f
                 drawRoundRect(
                     color = fill,
                     topLeft = Offset(-r * 0.92f, -r * 0.88f),
                     size = Size(r * 1.84f, r * 1.76f),
-                    cornerRadius = CornerRadius(r * 0.62f, r * 0.62f)
+                    cornerRadius = CornerRadius(cr, cr)
                 )
             }
             else -> drawCircle(color = fill, radius = r, center = Offset.Zero)
         }
 
-        drawCircle(Color(0xFFFF8BA7).copy(alpha = 0.45f), radius = r * 0.16f, center = Offset(-r * 0.46f, r * 0.14f))
-        drawCircle(Color(0xFFFF8BA7).copy(alpha = 0.45f), radius = r * 0.16f, center = Offset(r * 0.46f, r * 0.14f))
+        val cheekAlpha = when (mood) {
+            MoodType.SHY -> 0.65f
+            MoodType.SULKY -> 0.58f
+            else -> 0.45f
+        }
+        val cheekR = when (mood) {
+            MoodType.SHY -> r * 0.21f
+            MoodType.SULKY -> r * 0.19f
+            else -> r * 0.16f
+        }
+        drawCircle(Color(0xFFFF8BA7).copy(alpha = cheekAlpha), radius = cheekR, center = Offset(-r * 0.46f, r * 0.14f))
+        drawCircle(Color(0xFFFF8BA7).copy(alpha = cheekAlpha), radius = cheekR, center = Offset(r * 0.46f, r * 0.14f))
 
         val ink = Color(0xFF3E3550)
         val strokeW = (r * 0.13f).coerceAtLeast(1.4f)
-        val stroke = Stroke(width = strokeW, cap = StrokeCap.Round)
+        val stroke = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val thinStroke = Stroke(width = strokeW * 0.82f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         when (mood) {
+            // --- 5 ORIGINAL MOODS (100% UNCHANGED) ---
             MoodType.GREAT -> {
                 drawLine(ink, Offset(-r * 0.42f, -r * 0.16f), Offset(-r * 0.22f, -r * 0.04f), strokeWidth = strokeW, cap = StrokeCap.Round)
                 drawLine(ink, Offset(-r * 0.42f, r * 0.08f), Offset(-r * 0.22f, -r * 0.04f), strokeWidth = strokeW, cap = StrokeCap.Round)
@@ -1342,6 +1413,207 @@ private fun DrawScope.drawMoodBlob(mood: MoodType, center: Offset, r: Float, glo
                 scratchPath.quadraticTo(0f, r * 0.16f, r * 0.18f, r * 0.34f)
                 drawPath(scratchPath, ink, style = stroke)
             }
+
+            // --- 11 NEW KAWAII PASTEL MOCHI MOODS ---
+            MoodType.HAPPY -> {
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.40f, -r * 0.05f)
+                scratchPath.quadraticTo(-r * 0.28f, -r * 0.24f, -r * 0.16f, -r * 0.05f)
+                scratchPath.moveTo(r * 0.16f, -r * 0.05f)
+                scratchPath.quadraticTo(r * 0.28f, -r * 0.24f, r * 0.40f, -r * 0.05f)
+                drawPath(scratchPath, ink, style = stroke)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.22f, r * 0.18f)
+                scratchPath.quadraticTo(0f, r * 0.45f, r * 0.22f, r * 0.18f)
+                drawPath(scratchPath, ink, style = stroke)
+            }
+            MoodType.LOVING -> {
+                val hr = r * 0.21f
+                val hy = -r * 0.11f
+                for (hx in floatArrayOf(-r * 0.29f, r * 0.29f)) {
+                    scratchPath.reset()
+                    scratchPath.moveTo(hx, hy + hr * 0.80f)
+                    scratchPath.cubicTo(hx - hr * 1.18f, hy + hr * 0.08f, hx - hr * 1.05f, hy - hr * 0.88f, hx, hy - hr * 0.28f)
+                    scratchPath.cubicTo(hx + hr * 1.05f, hy - hr * 0.88f, hx + hr * 1.18f, hy + hr * 0.08f, hx, hy + hr * 0.80f)
+                    scratchPath.close()
+                    drawPath(scratchPath, Color(0xFFE63973))
+                }
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.19f, r * 0.20f)
+                scratchPath.quadraticTo(0f, r * 0.43f, r * 0.19f, r * 0.20f)
+                drawPath(scratchPath, ink, style = stroke)
+            }
+            MoodType.EXCITED -> {
+                val sr = r * 0.21f
+                val si = r * 0.068f
+                val sy = -r * 0.11f
+                for (sx in floatArrayOf(-r * 0.29f, r * 0.29f)) {
+                    scratchPath.reset()
+                    scratchPath.moveTo(sx, sy - sr)
+                    scratchPath.lineTo(sx + si, sy - si)
+                    scratchPath.lineTo(sx + sr, sy)
+                    scratchPath.lineTo(sx + si, sy + si)
+                    scratchPath.lineTo(sx, sy + sr)
+                    scratchPath.lineTo(sx - si, sy + si)
+                    scratchPath.lineTo(sx - sr, sy)
+                    scratchPath.lineTo(sx - si, sy - si)
+                    scratchPath.close()
+                    drawPath(scratchPath, ink)
+                    drawCircle(Color.White, radius = r * 0.038f, center = Offset(sx, sy))
+                }
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.22f, r * 0.18f)
+                scratchPath.lineTo(r * 0.22f, r * 0.18f)
+                scratchPath.quadraticTo(0f, r * 0.54f, -r * 0.22f, r * 0.18f)
+                scratchPath.close()
+                drawPath(scratchPath, Color(0xFFF06292))
+                drawPath(scratchPath, ink, style = thinStroke)
+            }
+            MoodType.SHY -> {
+                val tickCol = Color(0xFFE85D88)
+                val tickW = (strokeW * 0.65f).coerceAtLeast(1.0f)
+                drawLine(tickCol, Offset(-r * 0.52f, r * 0.19f), Offset(-r * 0.45f, r * 0.09f), strokeWidth = tickW, cap = StrokeCap.Round)
+                drawLine(tickCol, Offset(-r * 0.43f, r * 0.19f), Offset(-r * 0.36f, r * 0.09f), strokeWidth = tickW, cap = StrokeCap.Round)
+                drawLine(tickCol, Offset(r * 0.36f, r * 0.19f), Offset(r * 0.43f, r * 0.09f), strokeWidth = tickW, cap = StrokeCap.Round)
+                drawLine(tickCol, Offset(r * 0.45f, r * 0.19f), Offset(r * 0.52f, r * 0.09f), strokeWidth = tickW, cap = StrokeCap.Round)
+
+                drawCircle(ink, radius = r * 0.088f, center = Offset(-r * 0.24f, -r * 0.08f))
+                drawCircle(ink, radius = r * 0.088f, center = Offset(r * 0.24f, -r * 0.08f))
+                drawLine(ink, Offset(-r * 0.36f, -r * 0.22f), Offset(-r * 0.20f, -r * 0.27f), strokeWidth = strokeW * 0.80f, cap = StrokeCap.Round)
+                drawLine(ink, Offset(r * 0.20f, -r * 0.27f), Offset(r * 0.36f, -r * 0.22f), strokeWidth = strokeW * 0.80f, cap = StrokeCap.Round)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.20f, r * 0.22f)
+                scratchPath.quadraticTo(-r * 0.10f, r * 0.36f, 0f, r * 0.23f)
+                scratchPath.quadraticTo(r * 0.10f, r * 0.36f, r * 0.20f, r * 0.22f)
+                drawPath(scratchPath, ink, style = stroke)
+            }
+            MoodType.CHILL -> {
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.40f, -r * 0.12f)
+                scratchPath.quadraticTo(-r * 0.28f, r * 0.04f, -r * 0.16f, -r * 0.12f)
+                scratchPath.moveTo(r * 0.16f, -r * 0.12f)
+                scratchPath.quadraticTo(r * 0.28f, r * 0.04f, r * 0.40f, -r * 0.12f)
+                drawPath(scratchPath, ink, style = stroke)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.16f, r * 0.22f)
+                scratchPath.quadraticTo(0f, r * 0.36f, r * 0.16f, r * 0.22f)
+                drawPath(scratchPath, ink, style = stroke)
+            }
+            MoodType.MISSING -> {
+                drawCircle(ink, radius = r * 0.145f, center = Offset(-r * 0.27f, -r * 0.08f))
+                drawCircle(ink, radius = r * 0.145f, center = Offset(r * 0.27f, -r * 0.08f))
+                drawCircle(Color.White, radius = r * 0.055f, center = Offset(-r * 0.31f, -r * 0.12f))
+                drawCircle(Color.White, radius = r * 0.055f, center = Offset(r * 0.23f, -r * 0.12f))
+                drawLine(ink, Offset(-r * 0.39f, -r * 0.24f), Offset(-r * 0.20f, -r * 0.30f), strokeWidth = strokeW * 0.80f, cap = StrokeCap.Round)
+                drawLine(ink, Offset(r * 0.20f, -r * 0.30f), Offset(r * 0.39f, -r * 0.24f), strokeWidth = strokeW * 0.80f, cap = StrokeCap.Round)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.13f, r * 0.30f)
+                scratchPath.quadraticTo(0f, r * 0.20f, r * 0.13f, r * 0.30f)
+                drawPath(scratchPath, ink, style = stroke)
+
+                val hx = r * 0.54f
+                val hy = -r * 0.44f
+                val hr = r * 0.16f
+                scratchPath.reset()
+                scratchPath.moveTo(hx, hy + hr * 0.80f)
+                scratchPath.cubicTo(hx - hr * 1.18f, hy + hr * 0.08f, hx - hr * 1.05f, hy - hr * 0.88f, hx, hy - hr * 0.28f)
+                scratchPath.cubicTo(hx + hr * 1.05f, hy - hr * 0.88f, hx + hr * 1.18f, hy + hr * 0.08f, hx, hy + hr * 0.80f)
+                scratchPath.close()
+                drawPath(scratchPath, Color(0xFFF45B9A))
+            }
+            MoodType.SAD -> {
+                val tearW = (strokeW * 1.18f).coerceAtLeast(1.6f)
+                drawLine(Color(0xFF38BDF8), Offset(-r * 0.29f, -r * 0.01f), Offset(-r * 0.29f, r * 0.34f), strokeWidth = tearW, cap = StrokeCap.Round)
+                drawLine(Color(0xFF38BDF8), Offset(r * 0.29f, -r * 0.01f), Offset(r * 0.29f, r * 0.34f), strokeWidth = tearW, cap = StrokeCap.Round)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.41f, -r * 0.04f)
+                scratchPath.quadraticTo(-r * 0.28f, -r * 0.18f, -r * 0.16f, -r * 0.08f)
+                scratchPath.moveTo(r * 0.16f, -r * 0.08f)
+                scratchPath.quadraticTo(r * 0.28f, -r * 0.18f, r * 0.41f, -r * 0.04f)
+                drawPath(scratchPath, ink, style = stroke)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.18f, r * 0.36f)
+                scratchPath.quadraticTo(0f, r * 0.18f, r * 0.18f, r * 0.36f)
+                drawPath(scratchPath, ink, style = stroke)
+            }
+            MoodType.WORRIED -> {
+                drawCircle(ink, radius = r * 0.085f, center = Offset(-r * 0.26f, -r * 0.04f))
+                drawCircle(ink, radius = r * 0.085f, center = Offset(r * 0.26f, -r * 0.04f))
+                drawLine(ink, Offset(-r * 0.40f, -r * 0.17f), Offset(-r * 0.18f, -r * 0.26f), strokeWidth = strokeW * 0.85f, cap = StrokeCap.Round)
+                drawLine(ink, Offset(r * 0.18f, -r * 0.26f), Offset(r * 0.40f, -r * 0.17f), strokeWidth = strokeW * 0.85f, cap = StrokeCap.Round)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.24f, r * 0.28f)
+                scratchPath.quadraticTo(-r * 0.12f, r * 0.17f, 0f, r * 0.28f)
+                scratchPath.quadraticTo(r * 0.12f, r * 0.39f, r * 0.24f, r * 0.28f)
+                drawPath(scratchPath, ink, style = stroke)
+
+                scratchPath.reset()
+                scratchPath.moveTo(r * 0.56f, -r * 0.54f)
+                scratchPath.cubicTo(r * 0.42f, -r * 0.34f, r * 0.44f, -r * 0.18f, r * 0.56f, -r * 0.18f)
+                scratchPath.cubicTo(r * 0.68f, -r * 0.18f, r * 0.70f, -r * 0.34f, r * 0.56f, -r * 0.54f)
+                scratchPath.close()
+                drawPath(scratchPath, Color(0xFF29B6F6))
+            }
+            MoodType.SLEEPY -> {
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.40f, -r * 0.10f)
+                scratchPath.quadraticTo(-r * 0.28f, r * 0.04f, -r * 0.16f, -r * 0.10f)
+                scratchPath.moveTo(r * 0.16f, -r * 0.10f)
+                scratchPath.quadraticTo(r * 0.28f, r * 0.04f, r * 0.40f, -r * 0.10f)
+                drawPath(scratchPath, ink, style = stroke)
+
+                drawCircle(Color(0xFFE57399), radius = r * 0.115f, center = Offset(0f, r * 0.26f))
+                drawCircle(ink, radius = r * 0.115f, center = Offset(0f, r * 0.26f), style = thinStroke)
+
+                scratchPath.reset()
+                scratchPath.moveTo(r * 0.38f, -r * 0.54f)
+                scratchPath.lineTo(r * 0.58f, -r * 0.54f)
+                scratchPath.lineTo(r * 0.38f, -r * 0.34f)
+                scratchPath.lineTo(r * 0.58f, -r * 0.34f)
+                drawPath(
+                    scratchPath,
+                    Color(0xFF5B507A),
+                    style = Stroke(width = (strokeW * 0.78f).coerceAtLeast(1.1f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+            MoodType.HUNGRY -> {
+                drawCircle(ink, radius = r * 0.095f, center = Offset(-r * 0.27f, -r * 0.10f))
+                drawCircle(ink, radius = r * 0.095f, center = Offset(r * 0.27f, -r * 0.10f))
+
+                scratchPath.reset()
+                scratchPath.moveTo(r * 0.02f, r * 0.26f)
+                scratchPath.cubicTo(r * 0.04f, r * 0.50f, r * 0.26f, r * 0.46f, r * 0.22f, r * 0.21f)
+                scratchPath.close()
+                drawPath(scratchPath, Color(0xFFFB7185))
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.24f, r * 0.18f)
+                scratchPath.quadraticTo(0f, r * 0.40f, r * 0.24f, r * 0.18f)
+                drawPath(scratchPath, ink, style = stroke)
+            }
+            MoodType.SULKY -> {
+                drawCircle(ink, radius = r * 0.088f, center = Offset(-r * 0.22f, -r * 0.05f))
+                drawCircle(ink, radius = r * 0.088f, center = Offset(r * 0.32f, -r * 0.05f))
+                drawLine(ink, Offset(-r * 0.38f, -r * 0.20f), Offset(-r * 0.17f, -r * 0.15f), strokeWidth = strokeW * 0.85f, cap = StrokeCap.Round)
+                drawLine(ink, Offset(r * 0.21f, -r * 0.15f), Offset(r * 0.42f, -r * 0.20f), strokeWidth = strokeW * 0.85f, cap = StrokeCap.Round)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.15f, r * 0.31f)
+                scratchPath.quadraticTo(0f, r * 0.16f, r * 0.15f, r * 0.31f)
+                drawPath(scratchPath, ink, style = stroke)
+
+                scratchPath.reset()
+                scratchPath.moveTo(-r * 0.22f, r * 0.20f)
+                scratchPath.quadraticTo(-r * 0.30f, r * 0.27f, -r * 0.22f, r * 0.34f)
+                drawPath(scratchPath, ink, style = thinStroke)
+            }
         }
     }
 }
@@ -1364,15 +1636,17 @@ private fun shareMoodJarBitmap(context: Context, title: String, ownerName: Strin
         p.color = android.graphics.Color.argb(140, 255, 255, 255)
         c.drawRoundRect(RectF(140f, 230f, 580f, 770f), 90f, 90f, p)
 
-        val colors = mapOf(
-            "great" to "#FBD3EE", "kiss" to "#F9D5D8", "normal" to "#F5E2B8",
-            "tired" to "#91D4FA", "angry" to "#F08D9A"
-        )
         entries.forEachIndexed { i, e ->
-            p.color = android.graphics.Color.parseColor(colors[e.moodType] ?: "#FBD3EE")
             val cx = 190f + (i % 7) * 55f
             val cy = 720f - (i / 7) * 52f
-            c.drawCircle(cx, cy, 22f, p)
+            com.vn.hieuly.feature.extras.WidgetStore.drawMoodBlob(
+                canvas = c,
+                cx = cx,
+                cy = cy,
+                r = 22f,
+                mood = MoodType.fromKey(e.moodType),
+                angleDeg = e.rotation,
+            )
         }
 
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }

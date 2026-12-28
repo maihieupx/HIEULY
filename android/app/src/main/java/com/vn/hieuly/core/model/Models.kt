@@ -82,16 +82,38 @@ data class UserResponse(
     val user: UserProfile,
 )
 
-enum class MoodType(val apiKey: String, val labelVi: String) {
-    KISS("kiss", "Kiss"),
-    GREAT("great", "Tuyệt vời"),
-    NORMAL("normal", "Bình thường"),
-    TIRED("tired", "Mệt mỏi"),
-    ANGRY("angry", "Giận dữ");
+enum class MoodType(
+    val apiKey: String,
+    val labelVi: String,
+    val colorHex: Long,
+    val notifLabelVi: String,
+) {
+    // 5 original moods — kept 100% unchanged
+    KISS("kiss", "Kiss", 0xFFF9D5D8L, "Hôn gió 😘"),
+    GREAT("great", "Tuyệt vời", 0xFFFBD3EEL, "Tuyệt vời ✨"),
+    NORMAL("normal", "Bình thường", 0xFFF5E2B8L, "Bình thường 🙂"),
+    TIRED("tired", "Mệt mỏi", 0xFF91D4FAL, "Mệt mỏi 😔"),
+    ANGRY("angry", "Giận dữ", 0xFFF08D9AL, "Giận dỗi 😠"),
+
+    // 11 new basic moods — matching kawaii pastel mochi style
+    HAPPY("happy", "Vui vẻ", 0xFFFFE699L, "Vui vẻ 😊"),
+    LOVING("loving", "Yêu thương", 0xFFFFC9DEL, "Yêu thương 😍"),
+    EXCITED("excited", "Háo hức", 0xFFDEC9FFL, "Háo hức 🤩"),
+    SHY("shy", "Ngại ngùng", 0xFFFFD6BAL, "Ngại ngùng ☺️"),
+    CHILL("chill", "Thư giãn", 0xFFB8F2D0L, "Thư giãn 😌"),
+    MISSING("missing", "Nhớ nhung", 0xFFC9D6FFL, "Nhớ nhung 🥺"),
+    SAD("sad", "Buồn bã", 0xFFAECBFAL, "Buồn bã 😢"),
+    WORRIED("worried", "Lo lắng", 0xFFB6E6E9L, "Lo lắng 😰"),
+    SLEEPY("sleepy", "Buồn ngủ", 0xFFC3E2FFL, "Buồn ngủ 😴"),
+    HUNGRY("hungry", "Đói bụng", 0xFFFFE0B2L, "Đói bụng 😋"),
+    SULKY("sulky", "Dỗi hờn", 0xFFF7B7D2L, "Dỗi hờn 😣");
 
     companion object {
         fun fromKey(key: String): MoodType =
             entries.firstOrNull { it.apiKey.equals(key, ignoreCase = true) } ?: GREAT
+
+        fun fromKeyOrNull(key: String): MoodType? =
+            entries.firstOrNull { it.apiKey.equals(key, ignoreCase = true) }
     }
 }
 

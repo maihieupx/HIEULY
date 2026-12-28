@@ -212,21 +212,35 @@ object WidgetStore {
         return runCatching { jsonCodec.decodeFromString<List<MoodEntry>>(raw) }.getOrDefault(emptyList())
     }
 
-    /** Exact pixel-matched port of MoodJarScreen's drawMoodBlob (heart kiss, cushion normal, rosy cheeks & exact faces). */
-    private fun drawMoodBlob(canvas: Canvas, cx: Float, cy: Float, r: Float, mood: MoodType, angleDeg: Float = 0f) {
+    /** Exact pixel-matched port of MoodJarScreen's drawMoodBlob (5 untouched originals + 11 kawaii mochi moods). */
+    internal fun drawMoodBlob(canvas: Canvas, cx: Float, cy: Float, r: Float, mood: MoodType, angleDeg: Float = 0f) {
         canvas.save()
         canvas.translate(cx, cy)
         if (angleDeg != 0f) canvas.rotate(angleDeg)
 
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = when (mood) {
-                MoodType.GREAT -> Color.rgb(251, 211, 238)  // #FBD3EE
-                MoodType.KISS -> Color.rgb(249, 213, 216)   // #F9D5D8
-                MoodType.NORMAL -> Color.rgb(245, 226, 184) // #F5E2B8
-                MoodType.TIRED -> Color.rgb(145, 212, 250)  // #91D4FA
-                MoodType.ANGRY -> Color.rgb(240, 141, 154)  // #F08D9A
-            }
+            color = mood.colorHex.toInt()
             style = Paint.Style.FILL
+        }
+
+        // Top leaf sprout behind head for CHILL matcha mochi
+        if (mood == MoodType.CHILL) {
+            val stemPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(67, 160, 71)
+                style = Paint.Style.STROKE
+                strokeWidth = (r * 0.10f).coerceAtLeast(1.3f)
+                strokeCap = Paint.Cap.ROUND
+            }
+            canvas.drawLine(0f, -r * 0.84f, r * 0.06f, -r * 0.98f, stemPaint)
+            val leafPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(102, 187, 106)
+                style = Paint.Style.FILL
+            }
+            canvas.save()
+            canvas.translate(r * 0.18f, -r * 0.96f)
+            canvas.rotate(-22f)
+            canvas.drawOval(RectF(-r * 0.15f, -r * 0.08f, r * 0.15f, r * 0.08f), leafPaint)
+            canvas.restore()
         }
 
         when (mood) {
@@ -239,19 +253,30 @@ object WidgetStore {
                 }
                 canvas.drawPath(p, fillPaint)
             }
-            MoodType.NORMAL -> {
+            MoodType.NORMAL, MoodType.LOVING, MoodType.CHILL, MoodType.WORRIED -> {
                 val rr = RectF(-r * 0.92f, -r * 0.88f, r * 0.92f, r * 0.88f)
-                canvas.drawRoundRect(rr, r * 0.62f, r * 0.62f, fillPaint)
+                val cr = if (mood == MoodType.LOVING) r * 0.65f else r * 0.62f
+                canvas.drawRoundRect(rr, cr, cr, fillPaint)
             }
             else -> canvas.drawCircle(0f, 0f, r, fillPaint)
         }
 
-        // Rosy cheeks
-        val cheekPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(115, 255, 139, 167) // #FF8BA7 @ 45%
+        // Rosy cheeks (extra rosy on SHY & SULKY)
+        val cheekAlpha = when (mood) {
+            MoodType.SHY -> 166
+            MoodType.SULKY -> 148
+            else -> 115
         }
-        canvas.drawCircle(-r * 0.46f, r * 0.14f, r * 0.16f, cheekPaint)
-        canvas.drawCircle(r * 0.46f, r * 0.14f, r * 0.16f, cheekPaint)
+        val cheekR = when (mood) {
+            MoodType.SHY -> r * 0.21f
+            MoodType.SULKY -> r * 0.19f
+            else -> r * 0.16f
+        }
+        val cheekPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(cheekAlpha, 255, 139, 167) // #FF8BA7
+        }
+        canvas.drawCircle(-r * 0.46f, r * 0.14f, cheekR, cheekPaint)
+        canvas.drawCircle(r * 0.46f, r * 0.14f, cheekR, cheekPaint)
 
         // Exact facial ink strokes
         val inkColor = Color.rgb(62, 53, 80) // #3E3550
@@ -269,6 +294,7 @@ object WidgetStore {
         }
 
         when (mood) {
+            // --- 5 ORIGINAL MOODS (100% UNCHANGED) ---
             MoodType.GREAT -> {
                 canvas.drawLine(-r * 0.42f, -r * 0.16f, -r * 0.22f, -r * 0.04f, strokePaint)
                 canvas.drawLine(-r * 0.42f, r * 0.08f, -r * 0.22f, -r * 0.04f, strokePaint)
@@ -312,6 +338,269 @@ object WidgetStore {
                     quadTo(0f, r * 0.16f, r * 0.18f, r * 0.34f)
                 }
                 canvas.drawPath(m, strokePaint)
+            }
+
+            // --- 11 NEW KAWAII PASTEL MOCHI MOODS ---
+            MoodType.HAPPY -> {
+                val eyes = android.graphics.Path().apply {
+                    moveTo(-r * 0.40f, -r * 0.05f)
+                    quadTo(-r * 0.28f, -r * 0.24f, -r * 0.16f, -r * 0.05f)
+                    moveTo(r * 0.16f, -r * 0.05f)
+                    quadTo(r * 0.28f, -r * 0.24f, r * 0.40f, -r * 0.05f)
+                }
+                canvas.drawPath(eyes, strokePaint)
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.22f, r * 0.18f)
+                    quadTo(0f, r * 0.45f, r * 0.22f, r * 0.18f)
+                }
+                canvas.drawPath(m, strokePaint)
+            }
+            MoodType.LOVING -> {
+                val heartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(230, 57, 115) // #E63973
+                    style = Paint.Style.FILL
+                }
+                val hr = r * 0.21f
+                for (hx in floatArrayOf(-r * 0.29f, r * 0.29f)) {
+                    val hy = -r * 0.11f
+                    val hp = android.graphics.Path().apply {
+                        moveTo(hx, hy + hr * 0.80f)
+                        cubicTo(hx - hr * 1.18f, hy + hr * 0.08f, hx - hr * 1.05f, hy - hr * 0.88f, hx, hy - hr * 0.28f)
+                        cubicTo(hx + hr * 1.05f, hy - hr * 0.88f, hx + hr * 1.18f, hy + hr * 0.08f, hx, hy + hr * 0.80f)
+                        close()
+                    }
+                    canvas.drawPath(hp, heartPaint)
+                }
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.19f, r * 0.20f)
+                    quadTo(0f, r * 0.43f, r * 0.19f, r * 0.20f)
+                }
+                canvas.drawPath(m, strokePaint)
+            }
+            MoodType.EXCITED -> {
+                val sr = r * 0.21f
+                val si = r * 0.068f
+                val twinklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    style = Paint.Style.FILL
+                }
+                for (sx in floatArrayOf(-r * 0.29f, r * 0.29f)) {
+                    val sy = -r * 0.11f
+                    val sp = android.graphics.Path().apply {
+                        moveTo(sx, sy - sr)
+                        lineTo(sx + si, sy - si)
+                        lineTo(sx + sr, sy)
+                        lineTo(sx + si, sy + si)
+                        lineTo(sx, sy + sr)
+                        lineTo(sx - si, sy + si)
+                        lineTo(sx - sr, sy)
+                        lineTo(sx - si, sy - si)
+                        close()
+                    }
+                    canvas.drawPath(sp, dotPaint)
+                    canvas.drawCircle(sx, sy, r * 0.038f, twinklePaint)
+                }
+                val mouthFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(240, 98, 146) // #F06292
+                    style = Paint.Style.FILL
+                }
+                val mp = android.graphics.Path().apply {
+                    moveTo(-r * 0.22f, r * 0.18f)
+                    lineTo(r * 0.22f, r * 0.18f)
+                    quadTo(0f, r * 0.54f, -r * 0.22f, r * 0.18f)
+                    close()
+                }
+                canvas.drawPath(mp, mouthFill)
+                val thinStroke = Paint(strokePaint).apply { strokeWidth = strokeW * 0.85f }
+                canvas.drawPath(mp, thinStroke)
+            }
+            MoodType.SHY -> {
+                val blushTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(232, 93, 136)
+                    style = Paint.Style.STROKE
+                    strokeWidth = (strokeW * 0.65f).coerceAtLeast(1.1f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                canvas.drawLine(-r * 0.52f, r * 0.19f, -r * 0.45f, r * 0.09f, blushTickPaint)
+                canvas.drawLine(-r * 0.43f, r * 0.19f, -r * 0.36f, r * 0.09f, blushTickPaint)
+                canvas.drawLine(r * 0.36f, r * 0.19f, r * 0.43f, r * 0.09f, blushTickPaint)
+                canvas.drawLine(r * 0.45f, r * 0.19f, r * 0.52f, r * 0.09f, blushTickPaint)
+
+                canvas.drawCircle(-r * 0.24f, -r * 0.08f, r * 0.088f, dotPaint)
+                canvas.drawCircle(r * 0.24f, -r * 0.08f, r * 0.088f, dotPaint)
+                val browPaint = Paint(strokePaint).apply { strokeWidth = strokeW * 0.80f }
+                canvas.drawLine(-r * 0.36f, -r * 0.22f, -r * 0.20f, -r * 0.27f, browPaint)
+                canvas.drawLine(r * 0.20f, -r * 0.27f, r * 0.36f, -r * 0.22f, browPaint)
+
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.20f, r * 0.22f)
+                    quadTo(-r * 0.10f, r * 0.36f, 0f, r * 0.23f)
+                    quadTo(r * 0.10f, r * 0.36f, r * 0.20f, r * 0.22f)
+                }
+                canvas.drawPath(m, strokePaint)
+            }
+            MoodType.CHILL -> {
+                val eyes = android.graphics.Path().apply {
+                    moveTo(-r * 0.40f, -r * 0.12f)
+                    quadTo(-r * 0.28f, r * 0.04f, -r * 0.16f, -r * 0.12f)
+                    moveTo(r * 0.16f, -r * 0.12f)
+                    quadTo(r * 0.28f, r * 0.04f, r * 0.40f, -r * 0.12f)
+                }
+                canvas.drawPath(eyes, strokePaint)
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.16f, r * 0.22f)
+                    quadTo(0f, r * 0.36f, r * 0.16f, r * 0.22f)
+                }
+                canvas.drawPath(m, strokePaint)
+            }
+            MoodType.MISSING -> {
+                val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    style = Paint.Style.FILL
+                }
+                canvas.drawCircle(-r * 0.27f, -r * 0.08f, r * 0.145f, dotPaint)
+                canvas.drawCircle(r * 0.27f, -r * 0.08f, r * 0.145f, dotPaint)
+                canvas.drawCircle(-r * 0.31f, -r * 0.12f, r * 0.055f, whitePaint)
+                canvas.drawCircle(r * 0.23f, -r * 0.12f, r * 0.055f, whitePaint)
+
+                val browPaint = Paint(strokePaint).apply { strokeWidth = strokeW * 0.80f }
+                canvas.drawLine(-r * 0.39f, -r * 0.24f, -r * 0.20f, -r * 0.30f, browPaint)
+                canvas.drawLine(r * 0.20f, -r * 0.30f, r * 0.39f, -r * 0.24f, browPaint)
+
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.13f, r * 0.30f)
+                    quadTo(0f, r * 0.20f, r * 0.13f, r * 0.30f)
+                }
+                canvas.drawPath(m, strokePaint)
+
+                val miniHeartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(244, 91, 154) // #F45B9A
+                    style = Paint.Style.FILL
+                }
+                val hx = r * 0.54f
+                val hy = -r * 0.44f
+                val hr = r * 0.16f
+                val hp = android.graphics.Path().apply {
+                    moveTo(hx, hy + hr * 0.80f)
+                    cubicTo(hx - hr * 1.18f, hy + hr * 0.08f, hx - hr * 1.05f, hy - hr * 0.88f, hx, hy - hr * 0.28f)
+                    cubicTo(hx + hr * 1.05f, hy - hr * 0.88f, hx + hr * 1.18f, hy + hr * 0.08f, hx, hy + hr * 0.80f)
+                    close()
+                }
+                canvas.drawPath(hp, miniHeartPaint)
+            }
+            MoodType.SAD -> {
+                val tearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(56, 189, 248) // #38BDF8
+                    style = Paint.Style.STROKE
+                    strokeWidth = (strokeW * 1.18f).coerceAtLeast(1.8f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                canvas.drawLine(-r * 0.29f, -r * 0.01f, -r * 0.29f, r * 0.34f, tearPaint)
+                canvas.drawLine(r * 0.29f, -r * 0.01f, r * 0.29f, r * 0.34f, tearPaint)
+
+                val eyes = android.graphics.Path().apply {
+                    moveTo(-r * 0.41f, -r * 0.04f)
+                    quadTo(-r * 0.28f, -r * 0.18f, -r * 0.16f, -r * 0.08f)
+                    moveTo(r * 0.16f, -r * 0.08f)
+                    quadTo(r * 0.28f, -r * 0.18f, r * 0.41f, -r * 0.04f)
+                }
+                canvas.drawPath(eyes, strokePaint)
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.18f, r * 0.36f)
+                    quadTo(0f, r * 0.18f, r * 0.18f, r * 0.36f)
+                }
+                canvas.drawPath(m, strokePaint)
+            }
+            MoodType.WORRIED -> {
+                canvas.drawCircle(-r * 0.26f, -r * 0.04f, r * 0.085f, dotPaint)
+                canvas.drawCircle(r * 0.26f, -r * 0.04f, r * 0.085f, dotPaint)
+                val browPaint = Paint(strokePaint).apply { strokeWidth = strokeW * 0.85f }
+                canvas.drawLine(-r * 0.40f, -r * 0.17f, -r * 0.18f, -r * 0.26f, browPaint)
+                canvas.drawLine(r * 0.18f, -r * 0.26f, r * 0.40f, -r * 0.17f, browPaint)
+
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.24f, r * 0.28f)
+                    quadTo(-r * 0.12f, r * 0.17f, 0f, r * 0.28f)
+                    quadTo(r * 0.12f, r * 0.39f, r * 0.24f, r * 0.28f)
+                }
+                canvas.drawPath(m, strokePaint)
+
+                val sweatPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(41, 182, 246) // #29B6F6
+                    style = Paint.Style.FILL
+                }
+                val sp = android.graphics.Path().apply {
+                    moveTo(r * 0.56f, -r * 0.54f)
+                    cubicTo(r * 0.42f, -r * 0.34f, r * 0.44f, -r * 0.18f, r * 0.56f, -r * 0.18f)
+                    cubicTo(r * 0.68f, -r * 0.18f, r * 0.70f, -r * 0.34f, r * 0.56f, -r * 0.54f)
+                    close()
+                }
+                canvas.drawPath(sp, sweatPaint)
+            }
+            MoodType.SLEEPY -> {
+                val eyes = android.graphics.Path().apply {
+                    moveTo(-r * 0.40f, -r * 0.10f)
+                    quadTo(-r * 0.28f, r * 0.04f, -r * 0.16f, -r * 0.10f)
+                    moveTo(r * 0.16f, -r * 0.10f)
+                    quadTo(r * 0.28f, r * 0.04f, r * 0.40f, -r * 0.10f)
+                }
+                canvas.drawPath(eyes, strokePaint)
+                val yawnFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(229, 115, 153)
+                    style = Paint.Style.FILL
+                }
+                canvas.drawCircle(0f, r * 0.26f, r * 0.115f, yawnFill)
+                val thinStroke = Paint(strokePaint).apply { strokeWidth = strokeW * 0.85f }
+                canvas.drawCircle(0f, r * 0.26f, r * 0.115f, thinStroke)
+
+                val zPaint = Paint(strokePaint).apply {
+                    color = Color.rgb(91, 80, 122)
+                    strokeWidth = (strokeW * 0.78f).coerceAtLeast(1.2f)
+                }
+                val zp = android.graphics.Path().apply {
+                    moveTo(r * 0.38f, -r * 0.54f)
+                    lineTo(r * 0.58f, -r * 0.54f)
+                    lineTo(r * 0.38f, -r * 0.34f)
+                    lineTo(r * 0.58f, -r * 0.34f)
+                }
+                canvas.drawPath(zp, zPaint)
+            }
+            MoodType.HUNGRY -> {
+                canvas.drawCircle(-r * 0.27f, -r * 0.10f, r * 0.095f, dotPaint)
+                canvas.drawCircle(r * 0.27f, -r * 0.10f, r * 0.095f, dotPaint)
+                val tonguePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(251, 113, 133) // #FB7185
+                    style = Paint.Style.FILL
+                }
+                val tp = android.graphics.Path().apply {
+                    moveTo(r * 0.02f, r * 0.26f)
+                    cubicTo(r * 0.04f, r * 0.50f, r * 0.26f, r * 0.46f, r * 0.22f, r * 0.21f)
+                    close()
+                }
+                canvas.drawPath(tp, tonguePaint)
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.24f, r * 0.18f)
+                    quadTo(0f, r * 0.40f, r * 0.24f, r * 0.18f)
+                }
+                canvas.drawPath(m, strokePaint)
+            }
+            MoodType.SULKY -> {
+                canvas.drawCircle(-r * 0.22f, -r * 0.05f, r * 0.088f, dotPaint)
+                canvas.drawCircle(r * 0.32f, -r * 0.05f, r * 0.088f, dotPaint)
+                val browPaint = Paint(strokePaint).apply { strokeWidth = strokeW * 0.85f }
+                canvas.drawLine(-r * 0.38f, -r * 0.20f, -r * 0.17f, -r * 0.15f, browPaint)
+                canvas.drawLine(r * 0.21f, -r * 0.15f, r * 0.42f, -r * 0.20f, browPaint)
+
+                val m = android.graphics.Path().apply {
+                    moveTo(-r * 0.15f, r * 0.31f)
+                    quadTo(0f, r * 0.16f, r * 0.15f, r * 0.31f)
+                }
+                canvas.drawPath(m, strokePaint)
+                val puff = android.graphics.Path().apply {
+                    moveTo(-r * 0.22f, r * 0.20f)
+                    quadTo(-r * 0.30f, r * 0.27f, -r * 0.22f, r * 0.34f)
+                }
+                canvas.drawPath(puff, browPaint)
             }
         }
         canvas.restore()

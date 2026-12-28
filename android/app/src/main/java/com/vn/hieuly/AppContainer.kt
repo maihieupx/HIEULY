@@ -223,14 +223,10 @@ class AppContainer(val context: Context) {
                     "mood_dropped" -> {
                         appScope.launch { syncTodayMoodsForWidget() }
                         if (isFromPartner) {
-                            val moodLabel = when (payload.str("moodType")) {
-                                "great" -> "Tuyệt vời ✨"
-                                "kiss" -> "Hôn gió 😘"
-                                "normal" -> "Bình thường 🙂"
-                                "tired" -> "Mệt mỏi 😔"
-                                "angry" -> "Giận dỗi 😠"
-                                else -> "tâm trạng mới"
-                            }
+                            val moodLabel = com.vn.hieuly.core.model.MoodType
+                                .fromKeyOrNull(payload.str("moodType"))
+                                ?.notifLabelVi
+                                ?: "tâm trạng mới"
                             val slotLabel = when (payload.str("slot")) {
                                 "morning" -> "buổi sáng"
                                 "noon" -> "buổi trưa"

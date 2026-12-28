@@ -926,7 +926,11 @@ app.post("/api/moods", async (c) => {
     entryDate?: string;
   };
   const moodType = (body.moodType || "great").trim();
-  const validMoods = ["great", "kiss", "normal", "tired", "angry"];
+  const validMoods = [
+    "great", "kiss", "normal", "tired", "angry",
+    "happy", "loving", "excited", "shy", "chill",
+    "missing", "sad", "worried", "sleepy", "hungry", "sulky",
+  ];
   if (!validMoods.includes(moodType)) {
     return c.json({ error: "Tâm trạng không hợp lệ" }, 400);
   }

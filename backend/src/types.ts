@@ -62,8 +62,18 @@ export interface RealtimeEvent {
     | "wishlist_updated"
     | "wishlist_reminder"
     | "cycle_updated"
+    | "cycle_care"
     | "screen_note_updated"
+    | "screen_note_deleted"
     | "couple_updated"
+    | "daily_question_updated"
+    | "locket_photo"
+    | "locket_reaction"
+    | "memory_updated"
+    | "event_updated"
+    | "pet_updated"
+    | "coupon_updated"
+    | "wellness_updated"
     | "pong";
   senderId?: string;
   timestamp: number;
