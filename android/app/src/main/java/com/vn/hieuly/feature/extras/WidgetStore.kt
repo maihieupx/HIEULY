@@ -287,9 +287,10 @@ object WidgetStore {
         canvas.drawCircle(-r * 0.46f, r * 0.14f, cheekR, cheekPaint)
         canvas.drawCircle(r * 0.46f, r * 0.14f, cheekR, cheekPaint)
 
-        // Exact facial ink strokes
+        // Exact facial ink strokes (scale floor gracefully for tiny full-month 186-icon widget blobs)
         val inkColor = Color.rgb(62, 53, 80) // #3E3550
-        val strokeW = (r * 0.13f).coerceAtLeast(1.6f)
+        val minStroke = if (r < 9f) 0.95f else 1.6f
+        val strokeW = (r * 0.13f).coerceAtLeast(minStroke)
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkColor
             style = Paint.Style.STROKE
@@ -731,27 +732,52 @@ object WidgetStore {
                 drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType), angleDeg = angle)
             }
         } else {
-            // Hũ tháng: 15 cols × 13 hexagonal rows @ r=5.75px -> fits ALL 186 entries (31d × 2p × 3) with ~28px top headspace!
-            val blobR = 5.75f
-            val usableW = (jarRight - jarLeft) - blobR * 2f - 6f
-            val stepX = blobR * 2.00f
-            val rowStepY = blobR * 1.76f
-            val cols = (usableW / stepX).toInt().coerceAtLeast(15)
-            orderedEntries.take(186).forEachIndexed { idx, entry ->
-                val row = idx / cols
-                val col = idx % cols
-                val stagger = if (row % 2 == 1) blobR * 0.48f else 0f
-                val restJitterX = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * blobR * 0.45f else 0f
+            // Hũ tháng: adaptive icon radius — big & plump when few icons, shrinking smoothly so ALL 186 (31d × 2p × 3) fit ~82% full!
+            val monthEntries = orderedEntries.take(186)
+            val wallPad = 4f
+            val innerLeft = jarLeft + wallPad
+            val innerTop = jarTop + wallPad
+            val innerW = (jarRight - jarLeft) - wallPad * 2f
+            val innerH = (jarBottom - jarTop) - wallPad * 2f
+            val innerCornerR = 32f
+            val maxMonthR = minOf(innerW * 0.155f, innerH * 0.160f)
+            val blobR = MoodJarPacker.computeMonthRadius(
+                itemCount = monthEntries.size,
+                innerW = innerW,
+                innerH = innerH,
+                cornerR = innerCornerR,
+                maxR = maxMonthR,
+                targetFillFrac = 0.82f,
+                stepXFactor = 2.02f,
+                rowStepYFactor = 1.76f,
+                wallPad = 1.0f,
+            )
+            val slots = MoodJarPacker.computeHexSlots(
+                r = blobR,
+                itemCount = monthEntries.size,
+                left = innerLeft,
+                top = innerTop,
+                width = innerW,
+                height = innerH,
+                cornerR = innerCornerR,
+                stepXFactor = 2.02f,
+                rowStepYFactor = 1.76f,
+                wallPad = 1.0f,
+            )
+            val swayAmp = (blobR * 0.72f).coerceIn(6f, 15f)
+            val jitterAmp = blobR * 0.34f
+            val bounceScale = if (monthEntries.size <= 16) 0.56f else 0.48f
+            monthEntries.forEachIndexed { idx, entry ->
+                val slot = slots.getOrNull(idx) ?: return@forEachIndexed
+                val restJitterX = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * jitterAmp else 0f
                 val restAngle = if (shuffleSeed > 0) (shuffleRng.nextFloat() - 0.5f) * 26f else 0f
 
                 val factor = 0.65f + (idx % 4) * 0.13f
-                val swayX = if (heightCurve > 0f) kotlin.math.sin(t * 9.0 + idx * 1.7 + shuffleSeed).toFloat() * 9f * heightCurve else 0f
-                val liftY = -maxLift * 0.48f * heightCurve * factor
-                val angle = restAngle + (if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 24f * heightCurve else 0f)
-                val cx = (jarLeft + blobR + 5f + col * stepX + stagger + restJitterX + swayX)
-                    .coerceIn(jarLeft + blobR + 3f, jarRight - blobR - 3f)
-                val cy = (jarBottom - blobR - 6f - row * rowStepY + liftY)
-                    .coerceIn(jarTop + blobR + 3f, jarBottom - blobR - 3f)
+                val swayX = if (heightCurve > 0f) kotlin.math.sin(t * 9.0 + idx * 1.7 + shuffleSeed).toFloat() * swayAmp * heightCurve else 0f
+                val liftY = -maxLift * bounceScale * heightCurve * factor
+                val angle = restAngle + (if (heightCurve > 0f) (if (idx % 2 == 0) 1f else -1f) * 26f * heightCurve else 0f)
+                val cx = (slot.x + restJitterX + swayX).coerceIn(innerLeft + blobR + 1f, innerLeft + innerW - blobR - 1f)
+                val cy = (slot.y + liftY).coerceIn(innerTop + blobR + 1f, innerTop + innerH - blobR - 1f)
                 drawMoodBlob(canvas, cx, cy, blobR, MoodType.fromKey(entry.moodType), angleDeg = angle)
             }
         }
@@ -1041,3 +1067,188 @@ object WidgetStore {
 }
 
 data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+internal data class PackedJarSlot(val x: Float, val y: Float)
+
+/**
+ * Shared corner-aware lattice hexagonal packer for the Monthly Mood Jar (in-app, share bitmap & widget).
+ * Binary-searches the largest radius that fills [targetFillFrac] of the jar's rounded interior height
+ * with zero overlap (minDist / 2r > 1.0) and strictly monotonic shrinking as item count grows (1..186+).
+ */
+internal object MoodJarPacker {
+
+    fun computeMonthRadius(
+        itemCount: Int,
+        innerW: Float,
+        innerH: Float,
+        cornerR: Float,
+        maxR: Float,
+        targetFillFrac: Float = 0.80f,
+        stepXFactor: Float = 2.04f,
+        rowStepYFactor: Float = 1.78f,
+        wallPad: Float = 2.0f,
+        bottomPad: Float = 2.0f,
+    ): Float {
+        if (itemCount <= 0 || innerW <= 4f || innerH <= 4f) return maxR.coerceAtLeast(1f)
+        if (packedFillFraction(maxR, itemCount, innerW, innerH, cornerR, stepXFactor, rowStepYFactor, wallPad, bottomPad) <= targetFillFrac) {
+            return maxR
+        }
+        var lo = 1f
+        var hi = maxR.coerceAtLeast(1f)
+        repeat(26) {
+            val mid = (lo + hi) * 0.5f
+            val fill = packedFillFraction(mid, itemCount, innerW, innerH, cornerR, stepXFactor, rowStepYFactor, wallPad, bottomPad)
+            if (fill <= targetFillFrac) {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        return lo
+    }
+
+    private fun packedFillFraction(
+        r: Float,
+        itemCount: Int,
+        innerW: Float,
+        innerH: Float,
+        cornerR: Float,
+        stepXFactor: Float,
+        rowStepYFactor: Float,
+        wallPad: Float,
+        bottomPad: Float,
+    ): Float {
+        if (itemCount <= 0) return 0f
+        if (r <= 0.5f) return 0f
+        val stepX = r * stepXFactor
+        val rowStepY = r * rowStepYFactor
+        val lcY = innerH - cornerR
+        var curRow = 0
+        var placed = 0
+        var topY = innerH
+        while (placed < itemCount) {
+            val y = innerH - r - bottomPad - curRow * rowStepY
+            if (y < r) return 2f
+            val inset = rowInset(y, lcY, cornerR, r, wallPad)
+            val halfSpan = (innerW * 0.5f - inset).coerceAtLeast(-1f)
+            if (halfSpan < 0f) {
+                curRow++
+                if (curRow > 400) return 2f
+                continue
+            }
+            val countInRow = rowSlotCount(curRow, halfSpan, stepX)
+            if (countInRow == 0) {
+                if (curRow == 0) {
+                    placed += 1
+                    topY = y - r
+                    curRow++
+                    continue
+                }
+                curRow++
+                if (curRow > 400) return 2f
+                continue
+            }
+            placed += countInRow
+            topY = y - r
+            curRow++
+        }
+        return (innerH - topY) / innerH
+    }
+
+    fun computeHexSlots(
+        r: Float,
+        itemCount: Int,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        cornerR: Float,
+        stepXFactor: Float = 2.04f,
+        rowStepYFactor: Float = 1.78f,
+        wallPad: Float = 2.0f,
+        bottomPad: Float = 2.0f,
+    ): List<PackedJarSlot> {
+        if (itemCount <= 0) return emptyList()
+        val out = ArrayList<PackedJarSlot>(itemCount)
+        val stepX = r * stepXFactor
+        val rowStepY = r * rowStepYFactor
+        val lcY = height - cornerR
+        val centerLocalX = width * 0.5f
+        var curRow = 0
+        var placed = 0
+
+        while (placed < itemCount) {
+            val localY = (height - r - bottomPad - curRow * rowStepY).coerceAtLeast(r)
+            val inset = rowInset(localY, lcY, cornerR, r, wallPad)
+            val halfSpan = (centerLocalX - inset).coerceAtLeast(0f)
+
+            val rowXs = buildRowXs(curRow, centerLocalX, halfSpan, stepX)
+            if (rowXs.isEmpty()) {
+                if (curRow == 0) {
+                    out.add(PackedJarSlot(left + centerLocalX, top + localY))
+                    placed++
+                }
+                curRow++
+                if (curRow > 400) break
+                continue
+            }
+
+            val take = minOf(rowXs.size, itemCount - placed)
+            val chosenXs = when {
+                take == rowXs.size -> rowXs
+                // Perfectly center 2 icons on the bottom row instead of nudging off-center
+                curRow == 0 && take == 2 && halfSpan >= stepX * 0.5f ->
+                    listOf(centerLocalX - stepX * 0.5f, centerLocalX + stepX * 0.5f)
+                else -> rowXs.sortedBy { kotlin.math.abs(it - centerLocalX) }.take(take).sorted()
+            }
+
+            for (lx in chosenXs) {
+                out.add(PackedJarSlot(left + lx, top + localY))
+            }
+            placed += chosenXs.size
+            curRow++
+            if (curRow > 400) break
+        }
+        return out
+    }
+
+    private fun rowInset(localY: Float, lcY: Float, cornerR: Float, r: Float, wallPad: Float): Float {
+        return if (localY > lcY) {
+            val dy = (localY - lcY).coerceAtLeast(0f)
+            val maxCornerR = (cornerR - r).coerceAtLeast(1f)
+            val sq = (maxCornerR * maxCornerR - (dy * dy).coerceAtMost(maxCornerR * maxCornerR)).coerceAtLeast(0f)
+            val horiz = kotlin.math.sqrt(sq)
+            (cornerR - horiz).coerceAtLeast(r)
+        } else {
+            r + wallPad
+        }
+    }
+
+    private fun rowSlotCount(curRow: Int, halfSpan: Float, stepX: Float): Int {
+        if (stepX <= 0.1f) return 1
+        return if (curRow % 2 == 0) {
+            val maxK = ((halfSpan + 1e-4f) / stepX).toInt()
+            maxK * 2 + 1
+        } else {
+            if (halfSpan + 1e-4f < stepX * 0.5f) 0
+            else {
+                val maxK = ((halfSpan + 1e-4f) / stepX - 0.5f).toInt()
+                (maxK + 1) * 2
+            }
+        }
+    }
+
+    private fun buildRowXs(curRow: Int, centerX: Float, halfSpan: Float, stepX: Float): List<Float> {
+        if (stepX <= 0.1f) return listOf(centerX)
+        return if (curRow % 2 == 0) {
+            val maxK = ((halfSpan + 1e-4f) / stepX).toInt()
+            (-maxK..maxK).map { k -> centerX + k * stepX }
+        } else {
+            if (halfSpan + 1e-4f < stepX * 0.5f) emptyList()
+            else {
+                val maxK = ((halfSpan + 1e-4f) / stepX - 0.5f).toInt()
+                ((-maxK - 1)..maxK).map { k -> centerX + (k + 0.5f) * stepX }
+            }
+        }
+    }
+}

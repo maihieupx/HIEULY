@@ -133,6 +133,7 @@ private fun computeJarBounds(
     canvasH: Float,
     density: Float,
     isMonthMode: Boolean,
+    itemCount: Int = 1,
 ): JarBounds {
     val jarW = if (isMonthMode) {
         minOf(canvasW * 0.93f, 348f * density)
@@ -150,18 +151,30 @@ private fun computeJarBounds(
     val bodyBottom = top + jarH - 8f * density
     val cornerR = if (isMonthMode) jarW * 0.16f else jarW * 0.22f
 
-    val usableW = (jarW - 18f * density).coerceAtLeast(60f * density)
-    val usableH = (bodyBottom - bodyTop - 14f * density).coerceAtLeast(60f * density)
+    val innerW = (jarW - 16f * density).coerceAtLeast(60f * density)
+    val innerH = (bodyBottom - bodyTop - 16f * density).coerceAtLeast(60f * density)
 
     val blobR = if (!isMonthMode) {
         // Hũ ngày (tối đa 6 icon của 2 người): icon to tròn, biểu cảm rõ nét!
-        minOf(usableW * 0.115f, usableH * 0.145f)
+        minOf(innerW * 0.12f, innerH * 0.145f)
             .coerceIn(20f * density, 31f * density)
     } else {
-        // Hũ tháng (tối đa 31 ngày × 2 người × 3 buổi = 186 icon):
-        // Tính toán chính xác theo diện tích thực tế của hũ trên màn hình để 186 icon luôn vừa vặn và còn ~22% khoảng trống phía trên để lắc!
-        val maxMonthR = sqrt((usableW * usableH * 0.78f) / (186f * 4.10f))
-        maxMonthR.coerceIn(6.0f * density, 10.0f * density)
+        // Hũ tháng: icon tự co giãn theo số lượng thực tế trong tháng!
+        // Ít icon → to tròn căng đầy; càng nhiều → nhỏ dần đều để chứa trọn 186 icon (31 ngày × 2 người × 3 buổi)
+        // và luôn lấp ~80% chiều cao bình (còn ~20% phía trên để lắc & thả nảy).
+        val maxMonthR = minOf(innerW * 0.135f, innerH * 0.132f)
+        com.vn.hieuly.feature.extras.MoodJarPacker.computeMonthRadius(
+            itemCount = itemCount.coerceAtLeast(1),
+            innerW = innerW,
+            innerH = innerH,
+            cornerR = cornerR,
+            maxR = maxMonthR,
+            targetFillFrac = 0.80f,
+            stepXFactor = 2.04f,
+            rowStepYFactor = 1.78f,
+            wallPad = 2f * density,
+            bottomPad = 2f * density,
+        )
     }
     return JarBounds(left, top, jarW, jarH, bodyTop, bodyBottom, cornerR, blobR)
 }
@@ -326,7 +339,8 @@ fun MoodJarScreen(
             canvasSize.width.toFloat(),
             canvasSize.height.toFloat(),
             density,
-            isMonthMode = viewMode == "month"
+            isMonthMode = viewMode == "month",
+            itemCount = visibleEntries.size,
         )
         val viewSig = "$viewMode|$selectedDate|${canvasSize.width}x${canvasSize.height}"
 
@@ -336,73 +350,58 @@ fun MoodJarScreen(
             val r = bounds.blobRadius
             val wallLeft = bounds.left + 8f * density
             val wallRight = bounds.left + bounds.width - 8f * density
-            val floorY = bounds.bodyBottom - 10f * density
             val ceilingY = bounds.bodyTop + 6f * density
-            val cornerR = bounds.cornerRadius
-            val stepX = r * 2.04f
-            val rowStepY = r * 1.78f
-
-            // Corner-aware hexagonal packing: respects curved bottom corners so 0 icons ever clip outside the jar!
-            var curRow = 0
-            var placed = 0
-            val total = visibleEntries.size
-            while (placed < total) {
-                val by = (floorY - r - 2f * density - curRow * rowStepY).coerceAtLeast(ceilingY + r)
-                val lcY = floorY - cornerR
-                val cornerInset = if (by > lcY) {
-                    val dy = (by - lcY).coerceAtLeast(0f)
-                    val maxR = (cornerR - r).coerceAtLeast(1f)
-                    val horiz = sqrt((maxR * maxR - (dy * dy).coerceAtMost(maxR * maxR)).coerceAtLeast(0f))
-                    (cornerR - horiz).coerceAtLeast(r)
-                } else {
-                    r + 2f * density
-                }
-                val rowMinX = wallLeft + cornerInset
-                val rowMaxX = (wallRight - cornerInset).coerceAtLeast(rowMinX)
-                val stagger = if (curRow % 2 == 1) r * 0.96f else 0f
-                val availW = (rowMaxX - rowMinX - stagger).coerceAtLeast(0f)
-                val colsInRow = ((availW / stepX).toInt() + 1).coerceAtLeast(1)
-                val countHere = minOf(colsInRow, total - placed)
-                val rowTotalW = (countHere - 1) * stepX
-                val startX = if (curRow == 0 && countHere < colsInRow) {
-                    // Center partial row nicely in Hũ ngày
-                    ((rowMinX + rowMaxX - rowTotalW) * 0.5f).coerceIn(rowMinX, rowMaxX)
-                } else {
-                    (rowMinX + stagger * 0.5f).coerceIn(rowMinX, rowMaxX)
-                }
-
-                for (cIdx in 0 until countHere) {
-                    val entry = visibleEntries[placed]
-                    val bx = (startX + cIdx * stepX).coerceIn(rowMinX, rowMaxX)
-                    bodies.add(
-                        JarBody(
-                            id = entry.id,
-                            entry = entry,
-                            mood = MoodType.fromKey(entry.moodType),
-                            x = bx,
-                            y = by,
-                            vx = 0f,
-                            vy = 0f,
-                            radius = r,
-                            angleDeg = entry.rotation,
-                            angularVelDeg = 0f
-                        )
+            val floorY = bounds.bodyBottom - 10f * density
+            val slots = com.vn.hieuly.feature.extras.MoodJarPacker.computeHexSlots(
+                r = r,
+                itemCount = visibleEntries.size,
+                left = wallLeft,
+                top = ceilingY,
+                width = (wallRight - wallLeft).coerceAtLeast(10f * density),
+                height = (floorY - ceilingY).coerceAtLeast(10f * density),
+                cornerR = bounds.cornerRadius,
+                stepXFactor = 2.04f,
+                rowStepYFactor = 1.78f,
+                wallPad = 2f * density,
+                bottomPad = 2f * density,
+            )
+            visibleEntries.forEachIndexed { idx, entry ->
+                val slot = slots.getOrNull(idx) ?: return@forEachIndexed
+                bodies.add(
+                    JarBody(
+                        id = entry.id,
+                        entry = entry,
+                        mood = MoodType.fromKey(entry.moodType),
+                        x = slot.x,
+                        y = slot.y,
+                        vx = 0f,
+                        vy = 0f,
+                        radius = r,
+                        angleDeg = entry.rotation,
+                        angularVelDeg = 0f
                     )
-                    placed++
-                }
-                curRow++
+                )
             }
             physicsTick++
             return@LaunchedEffect
         }
 
-        // Keep radii synced if mode changed
-        for (b in bodies) b.radius = bounds.blobRadius
+        // Smoothly resize existing icons when monthly count grows/shrinks so the jar stays ~80% full with zero overflow!
+        var radiusChanged = false
+        for (b in bodies) {
+            if (abs(b.radius - bounds.blobRadius) > 0.25f * density) {
+                b.radius = bounds.blobRadius
+                radiusChanged = true
+            }
+        }
 
         // Remove bodies whose entry disappeared (e.g. failed optimistic drop)
         val validIds = visibleEntries.mapTo(HashSet()) { it.id }
         val removed = bodies.removeAll { it.id !in validIds }
-        if (removed) physicsTick++
+        if (removed || radiusChanged) {
+            simActive = true
+            physicsTick++
+        }
 
         // Spawn any new entry not yet in bodies
         val bodyIds = bodies.mapTo(HashSet()) { it.id }
@@ -420,7 +419,8 @@ fun MoodJarScreen(
             canvasSize.width.toFloat(),
             canvasSize.height.toFloat(),
             density,
-            isMonthMode = isMonthMode
+            isMonthMode = isMonthMode,
+            itemCount = bodies.size.coerceAtLeast(1),
         )
         val gravity = 2400f * density
         val wallRestitution = 0.50f
@@ -579,7 +579,7 @@ fun MoodJarScreen(
                                 val nx = dx / dist
                                 val ny = dy / dist
                                 b.x = rcX + nx * maxR
-                                b.y = lcY + ny * maxR
+                                b.y = rcY + ny * maxR
                                 val vn = b.vx * nx + b.vy * ny
                                 if (vn > 0f) {
                                     b.vx -= (1f + wallRestitution) * vn * nx
@@ -682,12 +682,20 @@ fun MoodJarScreen(
         val updatedEntries = entries + tempEntry
         entries = updatedEntries
         if (canvasSize.width > 0 && canvasSize.height > 0) {
+            val newVisibleCount = if (viewMode == "month") {
+                updatedEntries.size
+            } else {
+                updatedEntries.count { it.entryDate == todayIso }
+            }
             val bounds = computeJarBounds(
                 canvasSize.width.toFloat(),
                 canvasSize.height.toFloat(),
                 density,
-                isMonthMode = viewMode == "month"
+                isMonthMode = viewMode == "month",
+                itemCount = newVisibleCount,
             )
+            // Resize existing bodies in-place on the exact same frame when monthly jar shrinks to accommodate the new drop!
+            for (b in bodies) b.radius = bounds.blobRadius
             spawnBodyAtMouth(tempEntry, bounds)
         }
         statusText = "Đã thả ${mood.labelVi} (${targetSlot.labelVi})!"
@@ -1053,7 +1061,13 @@ fun MoodJarScreen(
                 @Suppress("UNUSED_VARIABLE")
                 val tick = physicsTick
 
-                val bounds = computeJarBounds(size.width, size.height, density, isMonthMode)
+                val bounds = computeJarBounds(
+                    size.width,
+                    size.height,
+                    density,
+                    isMonthMode,
+                    itemCount = bodies.size.coerceAtLeast(1),
+                )
                 val jarW = bounds.width
                 val jarH = bounds.height
                 val left = bounds.left
@@ -1781,6 +1795,10 @@ private fun shareMoodJarBitmap(
         }
         c.drawRoundRect(RectF(155f, 184f, 565f, 220f), 18f, 18f, lidPaint)
 
+        c.save()
+        val jarClip = android.graphics.Path().apply { addRoundRect(jarRect, 80f, 80f, android.graphics.Path.Direction.CW) }
+        c.clipPath(jarClip)
+
         if (!isMonthMode) {
             // Hũ ngày: big 48px-radius icons (up to 6)
             val r = 48f
@@ -1802,28 +1820,53 @@ private fun shareMoodJarBitmap(
                 )
             }
         } else {
-            // Hũ tháng: compact 15px-radius icons (14 cols × 14 rows = up to 196 > 186!)
-            val r = 15.2f
-            val cols = 14
-            val stepX = 32.5f
-            val rowStepY = 27.5f
-            val startX = 140f
-            entries.take(186).forEachIndexed { i, e ->
-                val col = i % cols
-                val row = i / cols
-                val stagger = if (row % 2 == 1) r * 0.5f else 0f
-                val cx = (startX + col * stepX + stagger).coerceIn(135f, 585f)
-                val cy = (805f - row * rowStepY).coerceAtLeast(240f)
+            // Hũ tháng: adaptive icon radius — big when few, shrinking smoothly to fit ALL 186 entries (~80% full)!
+            val monthEntries = entries.take(186)
+            val wallPad = 10f
+            val innerLeft = jarRect.left + wallPad
+            val innerTop = jarRect.top + wallPad
+            val innerW = jarRect.width() - wallPad * 2f
+            val innerH = jarRect.height() - wallPad * 2f
+            val innerCornerR = 74f
+            val maxR = minOf(innerW * 0.132f, innerH * 0.125f)
+            val r = com.vn.hieuly.feature.extras.MoodJarPacker.computeMonthRadius(
+                itemCount = monthEntries.size,
+                innerW = innerW,
+                innerH = innerH,
+                cornerR = innerCornerR,
+                maxR = maxR,
+                targetFillFrac = 0.80f,
+                stepXFactor = 2.04f,
+                rowStepYFactor = 1.78f,
+                wallPad = 2f,
+                bottomPad = 2f,
+            )
+            val slots = com.vn.hieuly.feature.extras.MoodJarPacker.computeHexSlots(
+                r = r,
+                itemCount = monthEntries.size,
+                left = innerLeft,
+                top = innerTop,
+                width = innerW,
+                height = innerH,
+                cornerR = innerCornerR,
+                stepXFactor = 2.04f,
+                rowStepYFactor = 1.78f,
+                wallPad = 2f,
+                bottomPad = 2f,
+            )
+            monthEntries.forEachIndexed { i, e ->
+                val slot = slots.getOrNull(i) ?: return@forEachIndexed
                 com.vn.hieuly.feature.extras.WidgetStore.drawMoodBlob(
                     canvas = c,
-                    cx = cx,
-                    cy = cy,
+                    cx = slot.x,
+                    cy = slot.y,
                     r = r,
                     mood = MoodType.fromKey(e.moodType),
                     angleDeg = e.rotation,
                 )
             }
         }
+        c.restore()
 
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }
         val file = File(dir, "hieuly_mood_jar.png")
