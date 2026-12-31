@@ -389,7 +389,11 @@ class HieulyApiClient(
         lutealLength: Int = 14,
         partnerReminders: Boolean = true,
         shareSymptoms: Boolean = true,
-    ): Result<CycleProfile> =
+        irregularMode: Boolean = true,
+        cycleVariationDays: Int = 3,
+        expectedNextOverride: String? = null,
+        cycleFactors: List<String>? = null,
+    ): Result<CycleResponse> =
         execute(
             "PUT",
             "/api/cycle",
@@ -400,16 +404,48 @@ class HieulyApiClient(
                 put("lutealLength", lutealLength)
                 put("partnerReminders", partnerReminders)
                 put("shareSymptoms", shareSymptoms)
+                put("irregularMode", irregularMode)
+                put("cycleVariationDays", cycleVariationDays)
+                expectedNextOverride?.let { put("expectedNextOverride", it) }
+                cycleFactors?.let { put("cycleFactors", JsonArray(it.map(::JsonPrimitive))) }
             }
-        ).mapCatching { json.decodeFromString<CycleProfileResponse>(it).profile }
+        ).mapCatching { json.decodeFromString<CycleResponse>(it) }
 
-    suspend fun sendCycleCare(action: String, message: String): Result<Unit> =
+    suspend fun performCyclePeriodAction(
+        action: String,
+        date: String? = null,
+        expectedDate: String? = null,
+        periodId: String? = null,
+        factors: List<String>? = null,
+        irregularMode: Boolean? = null,
+        note: String? = null,
+    ): Result<CycleResponse> =
+        execute(
+            "POST",
+            "/api/cycle/period-action",
+            buildJsonObject {
+                put("action", action)
+                date?.let { put("date", it) }
+                expectedDate?.let { put("expectedDate", it) }
+                periodId?.let { put("periodId", it) }
+                factors?.let { put("factors", JsonArray(it.map(::JsonPrimitive))) }
+                irregularMode?.let { put("irregularMode", it) }
+                note?.let { put("note", it) }
+            }
+        ).mapCatching { json.decodeFromString<CycleResponse>(it) }
+
+    suspend fun sendCycleCare(
+        action: String,
+        message: String,
+        title: String = "",
+    ): Result<Unit> =
         execute(
             "POST",
             "/api/cycle/care",
             buildJsonObject {
                 put("action", action)
                 put("message", message)
+                if (title.isNotBlank()) put("title", title)
             }
         ).map { }
 
@@ -418,17 +454,29 @@ class HieulyApiClient(
         flowLevel: Int,
         symptoms: List<String>,
         note: String,
-    ): Result<CycleLog> =
+        painLevel: Int = 0,
+        moodTags: List<String>? = null,
+        factors: List<String>? = null,
+        waterCups: Int? = null,
+        padChanges: Int? = null,
+        autoStartPeriod: Boolean = true,
+    ): Result<CycleLogResponse> =
         execute(
             "POST",
             "/api/cycle/logs",
             buildJsonObject {
                 put("logDate", logDate)
                 put("flowLevel", flowLevel)
+                put("painLevel", painLevel)
                 put("symptoms", JsonArray(symptoms.map { JsonPrimitive(it) }))
+                moodTags?.let { put("moodTags", JsonArray(it.map(::JsonPrimitive))) }
+                factors?.let { put("factors", JsonArray(it.map(::JsonPrimitive))) }
+                waterCups?.let { put("waterCups", it) }
+                padChanges?.let { put("padChanges", it) }
                 put("note", note)
+                put("autoStartPeriod", autoStartPeriod)
             }
-        ).mapCatching { json.decodeFromString<CycleLogResponse>(it).item }
+        ).mapCatching { json.decodeFromString<CycleLogResponse>(it) }
 
     // Screen Notes
     suspend fun getLatestScreenNote(): Result<ScreenNote?> =

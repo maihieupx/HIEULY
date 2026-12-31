@@ -161,6 +161,7 @@ class HieulyRealtimeService : Service() {
                     serviceScope.launch {
                         container.syncPartnerScreenNotesForWidget()
                         container.syncTodayMoodsForWidget()
+                        container.syncCycleForWidget()
                     }
                 }
             }
@@ -191,6 +192,7 @@ class HieulyRealtimeWatchdogReceiver : BroadcastReceiver() {
                     container.realtime.connect()
                     container.syncPartnerScreenNotesForWidget()
                     container.syncTodayMoodsForWidget()
+                    container.syncCycleForWidget()
                     HieulyRealtimeService.scheduleWatchdog(context)
                 }
             } finally {

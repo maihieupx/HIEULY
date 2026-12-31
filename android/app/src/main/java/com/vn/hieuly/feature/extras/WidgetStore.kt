@@ -14,6 +14,7 @@ import android.graphics.Shader
 import androidx.glance.appwidget.updateAll
 import com.vn.hieuly.core.cycle.CycleCalculator
 import com.vn.hieuly.core.cycle.CycleDayKind
+import com.vn.hieuly.core.model.CyclePeriod
 import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.core.model.MoodEntry
 import com.vn.hieuly.core.model.MoodType
@@ -919,6 +920,7 @@ object WidgetStore {
     /** Renders a crisp Monday-first monthly cycle calendar bitmap for CycleSummaryWidget. */
     fun renderCycleCalendarBitmap(
         profile: CycleProfile?,
+        periods: List<CyclePeriod> = emptyList(),
         yearMonth: YearMonth = YearMonth.now(),
         hasBg: Boolean = true,
         outW: Int = 360,
@@ -995,6 +997,12 @@ object WidgetStore {
         val fm = numPaint.fontMetrics
         val textCenterOffset = -(fm.ascent + fm.descent) / 2f
 
+        val predictedRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            color = Color.rgb(244, 63, 94)
+        }
+
         for (day in 1..daysInMonth) {
             val slot = startOffset + day - 1
             val col = slot % 7
@@ -1002,14 +1010,28 @@ object WidgetStore {
             val cx = padX + cellW * col + cellW / 2f
             val cy = gridTop + cellH * row + cellH / 2f
             val date = yearMonth.atDay(day)
-            val kind = profile?.let { CycleCalculator.dayKind(date, it) } ?: CycleDayKind.NORMAL
+            val kind = profile?.let { CycleCalculator.dayKind(date, it, periods = periods, today = today) }
+                ?: CycleDayKind.NORMAL
             val isToday = date == today
 
             when (kind) {
-                CycleDayKind.ACTUAL_PERIOD, CycleDayKind.PREDICTED_PERIOD -> {
+                CycleDayKind.ACTUAL_PERIOD -> {
                     circlePaint.color = Color.rgb(244, 63, 94)
                     canvas.drawCircle(cx, cy, radius, circlePaint)
                     numPaint.color = Color.WHITE
+                    numPaint.isFakeBoldText = true
+                }
+                CycleDayKind.PREDICTED_PERIOD -> {
+                    circlePaint.color = if (hasBg) Color.argb(85, 244, 63, 94) else Color.argb(55, 244, 63, 94)
+                    canvas.drawCircle(cx, cy, radius, circlePaint)
+                    canvas.drawCircle(cx, cy, radius - 1.2f, predictedRingPaint)
+                    numPaint.color = if (hasBg) Color.WHITE else Color.rgb(190, 24, 93)
+                    numPaint.isFakeBoldText = true
+                }
+                CycleDayKind.SPOTTING -> {
+                    circlePaint.color = Color.argb(95, 251, 113, 133)
+                    canvas.drawCircle(cx, cy, radius, circlePaint)
+                    numPaint.color = if (hasBg) Color.WHITE else Color.rgb(190, 24, 93)
                     numPaint.isFakeBoldText = true
                 }
                 CycleDayKind.OVULATION -> {

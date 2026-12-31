@@ -79,6 +79,15 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".core.notifications.PeriodSelfCareReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.vn.hieuly.ACTION_PAD_REMINDER" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".core.notifications.HieulyRealtimeService"
             android:exported="false" />

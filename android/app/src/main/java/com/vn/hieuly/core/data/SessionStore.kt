@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.vn.hieuly.core.model.CoupleInfo
+import com.vn.hieuly.core.model.CyclePeriod
 import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.core.model.UserProfile
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,7 @@ data class CachedSession(
     val user: UserProfile? = null,
     val couple: CoupleInfo? = null,
     val cycleProfile: CycleProfile? = null,
+    val cyclePeriods: List<CyclePeriod> = emptyList(),
     val latestNotePath: String = "",
     val latestNoteCaption: String = "",
     val latestNoteAuthor: String = "",
@@ -39,6 +41,7 @@ class SessionStore(private val context: Context) {
         val USER_JSON = stringPreferencesKey("user_json")
         val COUPLE_JSON = stringPreferencesKey("couple_json")
         val CYCLE_JSON = stringPreferencesKey("cycle_json")
+        val CYCLE_PERIODS_JSON = stringPreferencesKey("cycle_periods_json")
         val LATEST_NOTE_PATH = stringPreferencesKey("latest_note_path")
         val LATEST_NOTE_CAPTION = stringPreferencesKey("latest_note_caption")
         val LATEST_NOTE_AUTHOR = stringPreferencesKey("latest_note_author")
@@ -51,11 +54,15 @@ class SessionStore(private val context: Context) {
             val user = p[Keys.USER_JSON]?.let { runCatching { json.decodeFromString<UserProfile>(it) }.getOrNull() }
             val couple = p[Keys.COUPLE_JSON]?.let { runCatching { json.decodeFromString<CoupleInfo>(it) }.getOrNull() }
             val cycle = p[Keys.CYCLE_JSON]?.let { runCatching { json.decodeFromString<CycleProfile>(it) }.getOrNull() }
+            val periods = p[Keys.CYCLE_PERIODS_JSON]?.let {
+                runCatching { json.decodeFromString<List<CyclePeriod>>(it) }.getOrNull()
+            }.orEmpty()
             CachedSession(
                 token = p[Keys.TOKEN].orEmpty(),
                 user = user,
                 couple = couple,
                 cycleProfile = cycle,
+                cyclePeriods = periods,
                 latestNotePath = p[Keys.LATEST_NOTE_PATH].orEmpty(),
                 latestNoteCaption = p[Keys.LATEST_NOTE_CAPTION].orEmpty(),
                 latestNoteAuthor = p[Keys.LATEST_NOTE_AUTHOR].orEmpty(),
@@ -87,6 +94,13 @@ class SessionStore(private val context: Context) {
 
     suspend fun saveCycleProfile(profile: CycleProfile) {
         context.sessionStore.edit { it[Keys.CYCLE_JSON] = json.encodeToString(profile) }
+    }
+
+    suspend fun saveCycleData(profile: CycleProfile?, periods: List<CyclePeriod> = emptyList()) {
+        context.sessionStore.edit { p ->
+            if (profile != null) p[Keys.CYCLE_JSON] = json.encodeToString(profile)
+            p[Keys.CYCLE_PERIODS_JSON] = json.encodeToString(periods)
+        }
     }
 
     suspend fun saveLatestScreenNote(path: String, caption: String, authorName: String, timestamp: Long) {

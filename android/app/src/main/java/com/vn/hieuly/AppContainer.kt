@@ -13,6 +13,7 @@ import com.vn.hieuly.core.model.CoupleEvent
 import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.CouplePet
 import com.vn.hieuly.core.model.CycleLog
+import com.vn.hieuly.core.model.CyclePeriod
 import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.core.model.DailyQuestionResponse
 import com.vn.hieuly.core.model.MemoryItem
@@ -68,6 +69,8 @@ class AppContainer(val context: Context) {
     @Volatile
     var cachedCycleLogs: List<CycleLog> = emptyList()
     @Volatile
+    var cachedCyclePeriods: List<CyclePeriod> = emptyList()
+    @Volatile
     var cachedCycleLoaded: Boolean = false
     @Volatile
     var cachedPet: CouplePet? = null
@@ -92,6 +95,7 @@ class AppContainer(val context: Context) {
     fun clearScreenCaches() {
         cachedCycleProfile = null
         cachedCycleLogs = emptyList()
+        cachedCyclePeriods = emptyList()
         cachedCycleLoaded = false
         cachedPet = null
         cachedPetLogs = emptyList()
@@ -111,8 +115,9 @@ class AppContainer(val context: Context) {
             api.getCycle().onSuccess { resp ->
                 cachedCycleProfile = resp.profile
                 cachedCycleLogs = resp.logs
+                cachedCyclePeriods = resp.periods
                 cachedCycleLoaded = true
-                resp.profile?.let { sessionStore.saveCycleProfile(it) }
+                sessionStore.saveCycleData(resp.profile, resp.periods)
             }
         }
         appScope.launch {
@@ -212,6 +217,9 @@ class AppContainer(val context: Context) {
                 if (cachedCycleProfile == null && sess.cycleProfile != null) {
                     cachedCycleProfile = sess.cycleProfile
                 }
+                if (cachedCyclePeriods.isEmpty() && sess.cyclePeriods.isNotEmpty()) {
+                    cachedCyclePeriods = sess.cyclePeriods
+                }
                 if (sess.token.isNotBlank() && sess.couple != null) {
                     realtime.connect()
                     HieulyRealtimeService.start(context)
@@ -225,9 +233,10 @@ class AppContainer(val context: Context) {
             var wasConnected = false
             realtime.connected.collect { isConnected ->
                 if (isConnected && !wasConnected && cachedToken.isNotBlank()) {
-                    // Catch up immediately on any missed screen notes / moods after WebSocket reconnect
+                    // Catch up immediately on any missed screen notes / moods / cycle updates after WebSocket reconnect
                     appScope.launch { syncPartnerScreenNotesForWidget() }
                     appScope.launch { syncTodayMoodsForWidget() }
+                    appScope.launch { syncCycleForWidget() }
                 }
                 wasConnected = isConnected
             }
@@ -333,56 +342,107 @@ class AppContainer(val context: Context) {
                         )
                     }
 
-                    "cycle_updated" -> if (isFromPartner) {
+                    "cycle_updated" -> {
                         val hasProfile = payload?.containsKey("lastPeriodStart") == true
                         if (hasProfile) {
                             val profile = runCatching { json.decodeFromJsonElement<CycleProfile>(payload!!) }.getOrNull()
                             if (profile != null) {
+                                cachedCycleProfile = profile
                                 sessionStore.saveCycleProfile(profile)
-                                com.vn.hieuly.feature.extras.WidgetStore.saveCycleSummary(
-                                    context,
-                                    "Kỳ gần nhất: ${profile.lastPeriodStart}",
-                                    "Chu kỳ ${profile.cycleLength} ngày"
+                            }
+                        }
+                        appScope.launch {
+                            api.getCycle().onSuccess { resp ->
+                                cachedCycleProfile = resp.profile
+                                cachedCycleLogs = resp.logs
+                                cachedCyclePeriods = resp.periods
+                                cachedCycleLoaded = true
+                                sessionStore.saveCycleData(resp.profile, resp.periods)
+                                com.vn.hieuly.feature.extras.WidgetStore.refreshCycleWidgetOnly(context)
+                            }
+                        }
+                        if (isFromPartner) {
+                            if (hasProfile) {
+                                val eventKind = payload.str("eventKind")
+                                val start = payload.str("lastPeriodStart")
+                                val end = payload.str("lastPeriodEnd")
+                                val expectedOverride = payload.str("expectedNextOverride")
+                                val len = payload.int("cycleLength")
+                                val factors = (payload?.get("cycleFactors") as? JsonArray)
+                                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                    .orEmpty()
+                                val (notifTitle, notifBody) = when (eventKind) {
+                                    "period_started" -> "$partnerName vừa bắt đầu đến tháng 🩸" to
+                                        buildString {
+                                            append("Ngày đầu kỳ: $start • Hãy chuẩn bị trà ấm, túi chườm và ôm thương người ấy nhiều hơn nhé ❤️")
+                                            if (factors.isNotEmpty()) append("\nYếu tố ghi nhận: ${factors.joinToString(", ")}")
+                                        }
+                                    "period_ended" -> "$partnerName đã sạch kinh ✨" to
+                                        "Kỳ kinh đã kết thúc${if (end.isNotBlank()) " ($end)" else ""}. Nhớ hỏi thăm và rủ người ấy ăn ngon lấy lại năng lượng nhé!"
+                                    "upcoming_updated" -> if (expectedOverride.isNotBlank()) {
+                                        "$partnerName vừa cập nhật dự kiến kỳ tới 📅" to buildString {
+                                            append("Dự kiến kỳ tiếp theo: $expectedOverride")
+                                            if (factors.isNotEmpty()) append(" • Yếu tố: ${factors.joinToString(", ")}")
+                                        }
+                                    } else {
+                                        "$partnerName vừa cập nhật dự báo chu kỳ 🌸" to buildString {
+                                            append("Đã đặt lại dự báo chu kỳ tự động")
+                                            if (factors.isNotEmpty()) append(" • Yếu tố: ${factors.joinToString(", ")}")
+                                        }
+                                    }
+                                    "factors_updated" -> "$partnerName vừa cập nhật yếu tố chu kỳ 🌸" to
+                                        if (factors.isNotEmpty()) "Yếu tố ảnh hưởng: ${factors.joinToString(", ")}"
+                                        else "Đã xóa các yếu tố bên ngoài ảnh hưởng chu kỳ"
+                                    else -> "$partnerName vừa cập nhật kỳ kinh 🌸" to buildString {
+                                        append("Kỳ gần nhất: $start")
+                                        if (len != null && len > 0) append(" • Chu kỳ TB $len ngày")
+                                    }
+                                }
+                                HieulyNotificationManager.showUpdateNotification(
+                                    context = context,
+                                    title = notifTitle,
+                                    body = notifBody,
+                                    route = "cycle"
                                 )
-                                com.vn.hieuly.feature.extras.WidgetStore.refreshAllWidgets(context)
+                            } else {
+                                val logDate = payload.str("logDate")
+                                val flowLevel = payload.int("flowLevel") ?: 0
+                                val painLevel = payload.int("painLevel") ?: 0
+                                val flowLabel = when (flowLevel) {
+                                    1 -> "máu báo / ra chút"
+                                    2 -> "ra ít"
+                                    3 -> "vừa"
+                                    4 -> "nhiều"
+                                    5 -> "rất nhiều"
+                                    else -> ""
+                                }
+                                val painLabel = when (painLevel) {
+                                    1 -> "đau nhẹ"
+                                    2 -> "đau vừa"
+                                    3 -> "đau bụng nhiều"
+                                    else -> ""
+                                }
+                                val symptoms = (payload?.get("symptoms") as? JsonArray)
+                                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                    .orEmpty()
+                                val moodTags = (payload?.get("moodTags") as? JsonArray)
+                                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                    .orEmpty()
+                                val allTags = (symptoms + moodTags).distinct()
+                                val note = payload.str("note")
+                                val parts = mutableListOf<String>()
+                                if (logDate.isNotBlank()) parts += "Ngày $logDate"
+                                if (flowLabel.isNotBlank()) parts += "Lượng kinh: $flowLabel"
+                                if (painLabel.isNotBlank()) parts += "Đau bụng: $painLabel"
+                                if (allTags.isNotEmpty()) parts += allTags.joinToString(", ")
+                                if (note.isNotBlank()) parts += "\"$note\""
+                                HieulyNotificationManager.showUpdateNotification(
+                                    context = context,
+                                    title = "$partnerName vừa ghi nhật ký chu kỳ 🌸",
+                                    body = parts.joinToString(" • ").ifBlank { "Chạm để xem chi tiết chu kỳ" },
+                                    route = "cycle"
+                                )
                             }
-                            val start = payload.str("lastPeriodStart")
-                            val len = payload.int("cycleLength")
-                            val body = buildString {
-                                append("Kỳ gần nhất: $start")
-                                if (len != null && len > 0) append(" • Chu kỳ $len ngày")
-                            }
-                            HieulyNotificationManager.showUpdateNotification(
-                                context = context,
-                                title = "$partnerName vừa cập nhật kỳ kinh 🌸",
-                                body = body,
-                                route = "cycle"
-                            )
-                        } else {
-                            val logDate = payload.str("logDate")
-                            val flowLevel = payload.int("flowLevel") ?: 0
-                            val flowLabel = when (flowLevel) {
-                                1 -> "ra ít"
-                                2 -> "vừa"
-                                3 -> "nhiều"
-                                4 -> "rất nhiều"
-                                else -> ""
-                            }
-                            val symptoms = (payload?.get("symptoms") as? JsonArray)
-                                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                                .orEmpty()
-                            val note = payload.str("note")
-                            val parts = mutableListOf<String>()
-                            if (logDate.isNotBlank()) parts += "Ngày $logDate"
-                            if (flowLabel.isNotBlank()) parts += "Lượng kinh: $flowLabel"
-                            if (symptoms.isNotEmpty()) parts += "Triệu chứng: ${symptoms.joinToString(", ")}"
-                            if (note.isNotBlank()) parts += "\"$note\""
-                            HieulyNotificationManager.showUpdateNotification(
-                                context = context,
-                                title = "$partnerName vừa ghi nhật ký chu kỳ 🌸",
-                                body = parts.joinToString(" • ").ifBlank { "Chạm để xem chi tiết chu kỳ" },
-                                route = "cycle"
-                            )
                         }
                     }
 
@@ -407,10 +467,11 @@ class AppContainer(val context: Context) {
                     }
 
                     "cycle_care" -> if (isFromPartner) {
+                        val customTitle = payload.str("title")
                         val msg = payload.str("message")
                         HieulyNotificationManager.showUpdateNotification(
                             context = context,
-                            title = "$partnerName vừa gửi lời quan tâm ❤️",
+                            title = customTitle.ifBlank { "$partnerName vừa gửi lời quan tâm ❤️" },
                             body = msg.ifBlank { "Nhớ giữ ấm và nghỉ ngơi nhé!" },
                             route = "cycle"
                         )
@@ -766,6 +827,19 @@ class AppContainer(val context: Context) {
             cachedMoodsByMonth[monthKey] = list
             WidgetStore.saveTodayMoods(context, todayIso, list)
             runCatching { com.vn.hieuly.feature.extras.MoodJarWidget().updateAll(context) }
+        }
+    }
+
+    /** Syncs latest cycle profile & period episodes into RAM, SessionStore, and CycleSummaryWidget on reconnect. */
+    suspend fun syncCycleForWidget() {
+        if (cachedToken.isBlank()) return
+        api.getCycle().onSuccess { resp ->
+            cachedCycleProfile = resp.profile
+            cachedCycleLogs = resp.logs
+            cachedCyclePeriods = resp.periods
+            cachedCycleLoaded = true
+            sessionStore.saveCycleData(resp.profile, resp.periods)
+            WidgetStore.refreshCycleWidgetOnly(context)
         }
     }
 }

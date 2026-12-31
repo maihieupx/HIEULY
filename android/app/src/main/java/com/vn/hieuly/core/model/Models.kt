@@ -219,12 +219,31 @@ data class CycleProfile(
     val coupleId: String = "",
     val trackerUserId: String = "",
     val lastPeriodStart: String = "",
+    val lastPeriodEnd: String = "",
+    val periodIsActive: Boolean = false,
+    val expectedNextOverride: String = "",
     val cycleLength: Int = 28,
     val periodLength: Int = 5,
     val lutealLength: Int = 14,
     val partnerReminders: Boolean = true,
     val shareSymptoms: Boolean = true,
+    val irregularMode: Boolean = true,
+    val cycleVariationDays: Int = 3,
+    val cycleFactors: List<String> = emptyList(),
     val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class CyclePeriod(
+    val id: String = "",
+    val coupleId: String = "",
+    val startDate: String = "",
+    val endDate: String = "",
+    val cycleLengthDays: Int = 0,
+    val periodLengthDays: Int = 0,
+    val factors: List<String> = emptyList(),
+    val note: String = "",
+    val createdAt: Long = 0L,
 )
 
 @Serializable
@@ -233,7 +252,12 @@ data class CycleLog(
     val coupleId: String = "",
     val logDate: String = "",
     val flowLevel: Int = 0,
+    val painLevel: Int = 0,
     val symptoms: List<String> = emptyList(),
+    val moodTags: List<String> = emptyList(),
+    val factors: List<String> = emptyList(),
+    val waterCups: Int = 0,
+    val padChanges: Int = 0,
     val note: String = "",
     val createdAt: Long = 0L,
 )
@@ -242,13 +266,19 @@ data class CycleLog(
 data class CycleResponse(
     val profile: CycleProfile? = null,
     val logs: List<CycleLog> = emptyList(),
+    val periods: List<CyclePeriod> = emptyList(),
 )
 
 @Serializable
 data class CycleProfileResponse(val profile: CycleProfile)
 
 @Serializable
-data class CycleLogResponse(val item: CycleLog)
+data class CycleLogResponse(
+    val item: CycleLog,
+    val profile: CycleProfile? = null,
+    val periods: List<CyclePeriod> = emptyList(),
+    val autoStartedPeriod: Boolean = false,
+)
 
 @Serializable
 data class ScreenNote(

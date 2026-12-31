@@ -148,7 +148,7 @@ async function getMedia(env: Env, key: string): Promise<Response | null> {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 // ---------- Public Compliance Pages (Google Play Store) ----------
@@ -655,6 +655,7 @@ app.delete("/api/me", async (c) => {
       .first<{ tracker_user_id: string }>();
     if (cycleProfile && cycleProfile.tracker_user_id === user.id) {
       await c.env.DB.prepare("DELETE FROM cycle_logs WHERE couple_id = ?").bind(coupleId).run();
+      await c.env.DB.prepare("DELETE FROM cycle_periods WHERE couple_id = ?").bind(coupleId).run().catch(() => {});
       await c.env.DB.prepare("DELETE FROM cycle_profiles WHERE couple_id = ?").bind(coupleId).run();
     }
 
@@ -669,6 +670,7 @@ app.delete("/api/me", async (c) => {
         await c.env.DB.prepare("DELETE FROM wishlist_items WHERE couple_id = ?").bind(coupleId).run();
         await c.env.DB.prepare("DELETE FROM chat_messages WHERE couple_id = ?").bind(coupleId).run();
         await c.env.DB.prepare("DELETE FROM cycle_logs WHERE couple_id = ?").bind(coupleId).run();
+        await c.env.DB.prepare("DELETE FROM cycle_periods WHERE couple_id = ?").bind(coupleId).run().catch(() => {});
         await c.env.DB.prepare("DELETE FROM cycle_profiles WHERE couple_id = ?").bind(coupleId).run();
         await c.env.DB.prepare("DELETE FROM screen_notes WHERE couple_id = ?").bind(coupleId).run();
         await c.env.DB.prepare("DELETE FROM couples WHERE id = ?").bind(coupleId).run();
@@ -1409,63 +1411,302 @@ app.post("/api/chat/vanish/clear", async (c) => {
   return c.json({ ok: true });
 });
 
-// ---------- Cycle Tracker ----------
-app.get("/api/cycle", async (c) => {
-  const user = c.get("user");
-  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+// ---------- Cycle Tracker (Irregular Cycle Engine + Real Period Episodes + Self-Care Suite) ----------
+let cycleSchemaReady = false;
 
-  const profile = await c.env.DB.prepare("SELECT * FROM cycle_profiles WHERE couple_id = ?")
-    .bind(user.couple_id)
+async function ensureCycleSchema(db: D1Database): Promise<void> {
+  if (cycleSchemaReady) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS cycle_periods (
+        id TEXT PRIMARY KEY,
+        couple_id TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL DEFAULT '',
+        cycle_length_days INTEGER NOT NULL DEFAULT 0,
+        period_length_days INTEGER NOT NULL DEFAULT 0,
+        factors_json TEXT NOT NULL DEFAULT '[]',
+        note TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        UNIQUE(couple_id, start_date)
+      )`,
+    )
+    .run()
+    .catch(() => {});
+  await db
+    .prepare(`CREATE INDEX IF NOT EXISTS idx_cycle_periods_couple_start ON cycle_periods (couple_id, start_date DESC)`)
+    .run()
+    .catch(() => {});
+
+  const alters = [
+    `ALTER TABLE cycle_profiles ADD COLUMN last_period_end TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE cycle_profiles ADD COLUMN period_is_active INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE cycle_profiles ADD COLUMN expected_next_override TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE cycle_profiles ADD COLUMN irregular_mode INTEGER NOT NULL DEFAULT 1`,
+    `ALTER TABLE cycle_profiles ADD COLUMN cycle_variation_days INTEGER NOT NULL DEFAULT 3`,
+    `ALTER TABLE cycle_profiles ADD COLUMN cycle_factors_json TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE cycle_logs ADD COLUMN pain_level INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE cycle_logs ADD COLUMN mood_tags_json TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE cycle_logs ADD COLUMN factors_json TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE cycle_logs ADD COLUMN water_cups INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE cycle_logs ADD COLUMN pad_changes INTEGER NOT NULL DEFAULT 0`,
+  ];
+  for (const sql of alters) {
+    await db.prepare(sql).run().catch(() => {});
+  }
+  cycleSchemaReady = true;
+}
+
+function parseJsonStringArray(raw: unknown): string[] {
+  try {
+    const arr = JSON.parse(String(raw || "[]"));
+    return Array.isArray(arr) ? arr.map((x) => String(x)).filter((s) => s.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function isoDaysDiff(fromIso: string, toIso: string): number {
+  const a = Date.parse(fromIso.slice(0, 10) + "T00:00:00Z");
+  const b = Date.parse(toIso.slice(0, 10) + "T00:00:00Z");
+  if (Number.isNaN(a) || Number.isNaN(b)) return 0;
+  return Math.round((b - a) / (24 * 3600 * 1000));
+}
+
+function isoAddDays(baseIso: string, deltaDays: number): string {
+  const ms = Date.parse(baseIso.slice(0, 10) + "T00:00:00Z");
+  if (Number.isNaN(ms)) return todayIso();
+  return new Date(ms + deltaDays * 24 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function formatCycleProfileDto(profile: Record<string, unknown>, includePrivateFactors: boolean) {
+  const shareSymptoms = Number(profile.share_symptoms ?? 1) === 1;
+  return {
+    coupleId: String(profile.couple_id),
+    trackerUserId: String(profile.tracker_user_id),
+    lastPeriodStart: String(profile.last_period_start || ""),
+    lastPeriodEnd: String(profile.last_period_end || ""),
+    periodIsActive: Number(profile.period_is_active ?? 0) === 1,
+    expectedNextOverride: String(profile.expected_next_override || ""),
+    cycleLength: Number(profile.cycle_length || 28),
+    periodLength: Number(profile.period_length || 5),
+    lutealLength: Number(profile.luteal_length || 14),
+    partnerReminders: Number(profile.partner_reminders ?? 1) === 1,
+    shareSymptoms,
+    irregularMode: Number(profile.irregular_mode ?? 1) === 1,
+    cycleVariationDays: Math.min(12, Math.max(1, Number(profile.cycle_variation_days || 3))),
+    cycleFactors: includePrivateFactors || shareSymptoms ? parseJsonStringArray(profile.cycle_factors_json) : [],
+    updatedAt: Number(profile.updated_at || Date.now()),
+  };
+}
+
+function formatCycleLogDto(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    coupleId: String(r.couple_id),
+    logDate: String(r.log_date),
+    flowLevel: Number(r.flow_level || 0),
+    painLevel: Number(r.pain_level || 0),
+    symptoms: parseJsonStringArray(r.symptoms_json),
+    moodTags: parseJsonStringArray(r.mood_tags_json),
+    factors: parseJsonStringArray(r.factors_json),
+    waterCups: Number(r.water_cups || 0),
+    padChanges: Number(r.pad_changes || 0),
+    note: String(r.note || ""),
+    createdAt: Number(r.created_at || 0),
+  };
+}
+
+function formatCyclePeriodDto(r: Record<string, unknown>, includePrivate: boolean) {
+  return {
+    id: String(r.id),
+    coupleId: String(r.couple_id),
+    startDate: String(r.start_date),
+    endDate: String(r.end_date || ""),
+    cycleLengthDays: Number(r.cycle_length_days || 0),
+    periodLengthDays: Number(r.period_length_days || 0),
+    factors: includePrivate ? parseJsonStringArray(r.factors_json) : [],
+    note: includePrivate ? String(r.note || "") : "",
+    createdAt: Number(r.created_at || 0),
+  };
+}
+
+/**
+ * Recomputes rolling weighted cycleLength, average periodLength, variation window (±days),
+ * and syncs last_period_start / last_period_end / period_is_active from actual recorded periods.
+ */
+async function recomputeCycleStatsFromPeriods(
+  db: D1Database,
+  coupleId: string,
+  trackerUserIdFallback: string,
+): Promise<void> {
+  const { results } = await db
+    .prepare(`SELECT * FROM cycle_periods WHERE couple_id = ? ORDER BY start_date ASC`)
+    .bind(coupleId)
+    .all();
+  const rows = (results || []) as Array<Record<string, unknown>>;
+  if (rows.length === 0) return;
+
+  const validCycleGaps: Array<{ days: number; hasMedicalOutlier: boolean }> = [];
+  const validPeriodLens: number[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const cur = rows[i];
+    const s = String(cur.start_date);
+    const e = String(cur.end_date || "");
+    const pDays = e ? Math.max(1, Math.min(15, isoDaysDiff(s, e) + 1)) : 0;
+    const cDays = i < rows.length - 1 ? isoDaysDiff(s, String(rows[i + 1].start_date)) : 0;
+
+    if (pDays >= 2 && pDays <= 12) validPeriodLens.push(pDays);
+    if (cDays >= 18 && cDays <= 60) {
+      const facs = parseJsonStringArray(cur.factors_json);
+      const hasOutlier =
+        cDays > 45 && facs.some((f) => f.includes("Thuốc") || f.includes("Ốm") || f.includes("nội tiết"));
+      validCycleGaps.push({ days: cDays, hasMedicalOutlier: hasOutlier });
+    }
+
+    if (Number(cur.cycle_length_days || 0) !== cDays || Number(cur.period_length_days || 0) !== pDays) {
+      await db
+        .prepare(`UPDATE cycle_periods SET cycle_length_days = ?, period_length_days = ? WHERE id = ?`)
+        .bind(cDays, pDays, String(cur.id))
+        .run();
+    }
+  }
+
+  const latest = rows[rows.length - 1];
+  const latestStart = String(latest.start_date);
+  const latestEnd = String(latest.end_date || "");
+  const today = todayIso();
+  const daysFromLatest = isoDaysDiff(latestStart, today);
+  const isActive = latestEnd === "" && daysFromLatest >= 0 && daysFromLatest <= 14 ? 1 : 0;
+
+  let profile = await db
+    .prepare(`SELECT * FROM cycle_profiles WHERE couple_id = ?`)
+    .bind(coupleId)
     .first<Record<string, unknown>>();
+
+  let cycleLen = profile ? Number(profile.cycle_length || 28) : 28;
+  let variationDays = profile ? Number(profile.cycle_variation_days || 3) : 3;
+  if (validCycleGaps.length >= 1) {
+    const recent = validCycleGaps.slice(-6);
+    const baseWeights = [1.0, 1.2, 1.45, 1.75, 2.1, 2.5];
+    let wSum = 0;
+    let vSum = 0;
+    let minGap = 999;
+    let maxGap = 0;
+    recent.forEach((g, idx) => {
+      const w = baseWeights[Math.min(idx, baseWeights.length - 1)] * (g.hasMedicalOutlier ? 0.45 : 1.0);
+      wSum += w;
+      vSum += g.days * w;
+      if (g.days < minGap) minGap = g.days;
+      if (g.days > maxGap) maxGap = g.days;
+    });
+    if (wSum > 0) {
+      cycleLen = Math.min(48, Math.max(20, Math.round(vSum / wSum)));
+    }
+    if (recent.length >= 2) {
+      variationDays = Math.min(10, Math.max(2, Math.ceil((maxGap - minGap) / 2)));
+    }
+  }
+
+  let periodLen = profile ? Number(profile.period_length || 5) : 5;
+  if (validPeriodLens.length >= 1) {
+    const recentP = validPeriodLens.slice(-5);
+    periodLen = Math.min(10, Math.max(2, Math.round(recentP.reduce((a, b) => a + b, 0) / recentP.length)));
+  }
+
+  const now = Date.now();
+  if (!profile) {
+    await db
+      .prepare(
+        `INSERT INTO cycle_profiles (couple_id, tracker_user_id, last_period_start, last_period_end, period_is_active, expected_next_override, cycle_length, period_length, luteal_length, partner_reminders, share_symptoms, irregular_mode, cycle_variation_days, cycle_factors_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, '', ?, ?, 14, 1, 1, 1, ?, '[]', ?)`,
+      )
+      .bind(coupleId, trackerUserIdFallback, latestStart, latestEnd, isActive, cycleLen, periodLen, variationDays, now)
+      .run();
+  } else {
+    await db
+      .prepare(
+        `UPDATE cycle_profiles
+         SET last_period_start = ?, last_period_end = ?, period_is_active = ?, cycle_length = ?, period_length = ?, cycle_variation_days = ?, updated_at = ?
+         WHERE couple_id = ?`,
+      )
+      .bind(latestStart, latestEnd, isActive, cycleLen, periodLen, variationDays, now, coupleId)
+      .run();
+  }
+}
+
+async function buildFullCyclePayload(db: D1Database, coupleId: string, viewer: UserRow) {
+  await ensureCycleSchema(db);
+  let profile = await db
+    .prepare("SELECT * FROM cycle_profiles WHERE couple_id = ?")
+    .bind(coupleId)
+    .first<Record<string, unknown>>();
+
+  // Seed initial period episode from existing profile if cycle_periods is still empty
+  if (profile && String(profile.last_period_start || "").length >= 10) {
+    const existingCount = await db
+      .prepare(`SELECT COUNT(*) AS cnt FROM cycle_periods WHERE couple_id = ?`)
+      .bind(coupleId)
+      .first<{ cnt: number }>();
+    if (!existingCount || Number(existingCount.cnt) === 0) {
+      const startIso = String(profile.last_period_start).slice(0, 10);
+      const pLen = Math.min(10, Math.max(2, Number(profile.period_length || 5)));
+      const diff = isoDaysDiff(startIso, todayIso());
+      const seededEnd = diff >= pLen ? isoAddDays(startIso, pLen - 1) : "";
+      const isAct = seededEnd === "" && diff >= 0 ? 1 : 0;
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO cycle_periods (id, couple_id, start_date, end_date, cycle_length_days, period_length_days, factors_json, note, created_at)
+           VALUES (?, ?, ?, ?, 0, ?, '[]', '', ?)`,
+        )
+        .bind(generateId(), coupleId, startIso, seededEnd, seededEnd ? pLen : 0, Date.now())
+        .run();
+      await db
+        .prepare(`UPDATE cycle_profiles SET last_period_end = ?, period_is_active = ? WHERE couple_id = ?`)
+        .bind(seededEnd, isAct, coupleId)
+        .run();
+      profile = await db
+        .prepare("SELECT * FROM cycle_profiles WHERE couple_id = ?")
+        .bind(coupleId)
+        .first<Record<string, unknown>>();
+    }
+  }
 
   const shareSymptoms = profile ? Number(profile.share_symptoms ?? 1) === 1 : true;
   const isTrackerOrFemale =
-    (user.gender || "").toLowerCase() === "female" ||
-    (profile && String(profile.tracker_user_id) === user.id);
+    (viewer.gender || "").toLowerCase() === "female" ||
+    Boolean(profile && String(profile.tracker_user_id) === viewer.id);
+  const includePrivate = shareSymptoms || isTrackerOrFemale;
 
-  let logs: Array<Record<string, unknown>> = [];
-  if (shareSymptoms || isTrackerOrFemale) {
-    const { results: logRows } = await c.env.DB.prepare(
-      `SELECT * FROM cycle_logs WHERE couple_id = ? ORDER BY log_date DESC LIMIT 120`,
-    )
-      .bind(user.couple_id)
+  const { results: periodRows } = await db
+    .prepare(`SELECT * FROM cycle_periods WHERE couple_id = ? ORDER BY start_date DESC LIMIT 36`)
+    .bind(coupleId)
+    .all();
+  const periods = ((periodRows || []) as Array<Record<string, unknown>>).map((r) =>
+    formatCyclePeriodDto(r, includePrivate),
+  );
+
+  let logs: Array<ReturnType<typeof formatCycleLogDto>> = [];
+  if (includePrivate) {
+    const { results: logRows } = await db
+      .prepare(`SELECT * FROM cycle_logs WHERE couple_id = ? ORDER BY log_date DESC LIMIT 120`)
+      .bind(coupleId)
       .all();
-
-    logs = (logRows || []).map((r: Record<string, unknown>) => {
-      let symptoms: string[] = [];
-      try {
-        symptoms = JSON.parse(String(r.symptoms_json || "[]"));
-      } catch {
-        symptoms = [];
-      }
-      return {
-        id: String(r.id),
-        coupleId: String(r.couple_id),
-        logDate: String(r.log_date),
-        flowLevel: Number(r.flow_level || 0),
-        symptoms,
-        note: String(r.note || ""),
-        createdAt: Number(r.created_at),
-      };
-    });
+    logs = ((logRows || []) as Array<Record<string, unknown>>).map(formatCycleLogDto);
   }
 
-  return c.json({
-    profile: profile
-      ? {
-          coupleId: String(profile.couple_id),
-          trackerUserId: String(profile.tracker_user_id),
-          lastPeriodStart: String(profile.last_period_start),
-          cycleLength: Number(profile.cycle_length),
-          periodLength: Number(profile.period_length),
-          lutealLength: Number(profile.luteal_length),
-          partnerReminders: Number(profile.partner_reminders) === 1,
-          shareSymptoms,
-          updatedAt: Number(profile.updated_at),
-        }
-      : null,
+  return {
+    profile: profile ? formatCycleProfileDto(profile, isTrackerOrFemale) : null,
     logs,
-  });
+    periods,
+  };
+}
+
+app.get("/api/cycle", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  return c.json(await buildFullCyclePayload(c.env.DB, user.couple_id, user));
 });
 
 app.put("/api/cycle", async (c) => {
@@ -1474,86 +1715,366 @@ app.put("/api/cycle", async (c) => {
   if ((user.gender || "").toLowerCase() !== "female") {
     return c.json({ error: "Chỉ bạn nữ mới có thể nhập dữ liệu ngày đến tháng và triệu chứng" }, 403);
   }
+  await ensureCycleSchema(c.env.DB);
+
+  const existing = await c.env.DB.prepare("SELECT * FROM cycle_profiles WHERE couple_id = ?")
+    .bind(user.couple_id)
+    .first<Record<string, unknown>>();
 
   const body = (await c.req.json().catch(() => ({}))) as {
     lastPeriodStart?: string;
+    lastPeriodEnd?: string;
+    periodIsActive?: boolean;
+    expectedNextOverride?: string;
     cycleLength?: number;
     periodLength?: number;
     lutealLength?: number;
     partnerReminders?: boolean;
     shareSymptoms?: boolean;
+    irregularMode?: boolean;
+    cycleVariationDays?: number;
+    cycleFactors?: string[];
   };
-  const lastPeriodStart = (body.lastPeriodStart || todayIso()).slice(0, 10);
-  const cycleLength = Math.min(45, Math.max(21, Number(body.cycleLength || 28)));
-  const periodLength = Math.min(10, Math.max(2, Number(body.periodLength || 5)));
-  const lutealLength = Math.min(18, Math.max(10, Number(body.lutealLength || 14)));
-  const partnerReminders = body.partnerReminders === false ? 0 : 1;
-  const shareSymptoms = body.shareSymptoms === false ? 0 : 1;
+
+  const lastPeriodStart = (
+    body.lastPeriodStart ||
+    (existing ? String(existing.last_period_start || "") : "") ||
+    todayIso()
+  ).slice(0, 10);
+  const cycleLength = Math.min(48, Math.max(20, Number(body.cycleLength ?? existing?.cycle_length ?? 28)));
+  const periodLength = Math.min(10, Math.max(2, Number(body.periodLength ?? existing?.period_length ?? 5)));
+  const lutealLength = Math.min(18, Math.max(10, Number(body.lutealLength ?? existing?.luteal_length ?? 14)));
+  const partnerReminders = (body.partnerReminders ?? (existing ? Number(existing.partner_reminders ?? 1) === 1 : true)) ? 1 : 0;
+  const shareSymptoms = (body.shareSymptoms ?? (existing ? Number(existing.share_symptoms ?? 1) === 1 : true)) ? 1 : 0;
+  const irregularMode = (body.irregularMode ?? (existing ? Number(existing.irregular_mode ?? 1) === 1 : true)) ? 1 : 0;
+  const cycleVariationDays = Math.min(
+    10,
+    Math.max(1, Number(body.cycleVariationDays ?? existing?.cycle_variation_days ?? 3)),
+  );
+  const expectedNextOverride =
+    body.expectedNextOverride !== undefined
+      ? body.expectedNextOverride.trim().slice(0, 10)
+      : String(existing?.expected_next_override || "");
+  const cycleFactorsJson =
+    body.cycleFactors !== undefined
+      ? JSON.stringify(body.cycleFactors.map(String))
+      : String(existing?.cycle_factors_json || "[]");
+
+  const diffFromStart = isoDaysDiff(lastPeriodStart, todayIso());
+  const defaultEnd = diffFromStart >= periodLength ? isoAddDays(lastPeriodStart, periodLength - 1) : "";
+  const lastPeriodEnd =
+    body.lastPeriodEnd !== undefined
+      ? body.lastPeriodEnd.trim().slice(0, 10)
+      : existing && String(existing.last_period_start) === lastPeriodStart
+        ? String(existing.last_period_end || "")
+        : defaultEnd;
+  const periodIsActive =
+    body.periodIsActive !== undefined
+      ? body.periodIsActive
+        ? 1
+        : 0
+      : lastPeriodEnd === "" && diffFromStart >= 0 && diffFromStart < periodLength
+        ? 1
+        : 0;
   const now = Date.now();
 
   await c.env.DB.prepare(
-    `INSERT INTO cycle_profiles (couple_id, tracker_user_id, last_period_start, cycle_length, period_length, luteal_length, partner_reminders, share_symptoms, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO cycle_profiles (couple_id, tracker_user_id, last_period_start, last_period_end, period_is_active, expected_next_override, cycle_length, period_length, luteal_length, partner_reminders, share_symptoms, irregular_mode, cycle_variation_days, cycle_factors_json, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(couple_id) DO UPDATE SET
+       tracker_user_id = excluded.tracker_user_id,
        last_period_start = excluded.last_period_start,
+       last_period_end = excluded.last_period_end,
+       period_is_active = excluded.period_is_active,
+       expected_next_override = excluded.expected_next_override,
        cycle_length = excluded.cycle_length,
        period_length = excluded.period_length,
        luteal_length = excluded.luteal_length,
        partner_reminders = excluded.partner_reminders,
        share_symptoms = excluded.share_symptoms,
+       irregular_mode = excluded.irregular_mode,
+       cycle_variation_days = excluded.cycle_variation_days,
+       cycle_factors_json = excluded.cycle_factors_json,
        updated_at = excluded.updated_at`,
   )
-    .bind(user.couple_id, user.id, lastPeriodStart, cycleLength, periodLength, lutealLength, partnerReminders, shareSymptoms, now)
+    .bind(
+      user.couple_id,
+      user.id,
+      lastPeriodStart,
+      lastPeriodEnd,
+      periodIsActive,
+      expectedNextOverride,
+      cycleLength,
+      periodLength,
+      lutealLength,
+      partnerReminders,
+      shareSymptoms,
+      irregularMode,
+      cycleVariationDays,
+      cycleFactorsJson,
+      now,
+    )
     .run();
 
-  const profile = {
-    coupleId: user.couple_id,
-    trackerUserId: user.id,
-    lastPeriodStart,
-    cycleLength,
-    periodLength,
-    lutealLength,
-    partnerReminders: partnerReminders === 1,
-    shareSymptoms: shareSymptoms === 1,
-    updatedAt: now,
-  };
+  // Sync cycle_periods entry for this start date
+  await c.env.DB.prepare(
+    `INSERT INTO cycle_periods (id, couple_id, start_date, end_date, cycle_length_days, period_length_days, factors_json, note, created_at)
+     VALUES (?, ?, ?, ?, 0, ?, ?, '', ?)
+     ON CONFLICT(couple_id, start_date) DO UPDATE SET
+       end_date = excluded.end_date,
+       factors_json = excluded.factors_json`,
+  )
+    .bind(generateId(), user.couple_id, lastPeriodStart, lastPeriodEnd, lastPeriodEnd ? periodLength : 0, cycleFactorsJson, now)
+    .run();
 
+  const full = await buildFullCyclePayload(c.env.DB, user.couple_id, user);
   c.executionCtx.waitUntil(
     emitToCouple(c.env, user.couple_id, {
       type: "cycle_updated",
       senderId: user.id,
       timestamp: now,
-      payload: profile,
+      payload: full.profile,
     }),
   );
 
-  return c.json({ profile });
+  return c.json(full);
+});
+
+// 1-Tap Period Start / Period End / Upcoming Period Override / Cycle Disruptor Factors
+app.post("/api/cycle/period-action", async (c) => {
+  const user = c.get("user");
+  if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
+  if ((user.gender || "").toLowerCase() !== "female") {
+    return c.json({ error: "Chỉ bạn nữ mới có thể cập nhật trạng thái kỳ kinh" }, 403);
+  }
+  await ensureCycleSchema(c.env.DB);
+  const coupleId = user.couple_id;
+
+  // Ensure initial seed exists before mutating
+  await buildFullCyclePayload(c.env.DB, coupleId, user);
+
+  const body = (await c.req.json().catch(() => ({}))) as {
+    action?: string;
+    date?: string;
+    expectedDate?: string;
+    periodId?: string;
+    factors?: string[];
+    irregularMode?: boolean;
+    note?: string;
+  };
+  const action = (body.action || "").trim();
+  const targetDate = (body.date || todayIso()).slice(0, 10);
+  const now = Date.now();
+  let eventKind = "profile_updated";
+
+  const profileRow = await c.env.DB.prepare("SELECT * FROM cycle_profiles WHERE couple_id = ?")
+    .bind(coupleId)
+    .first<Record<string, unknown>>();
+  const defaultPeriodLen = profileRow ? Math.min(10, Math.max(2, Number(profileRow.period_length || 5))) : 5;
+
+  if (action === "start_period") {
+    eventKind = "period_started";
+    // Auto-close any older open period that started >10 days before targetDate
+    const { results: openRows } = await c.env.DB.prepare(
+      `SELECT * FROM cycle_periods WHERE couple_id = ? AND end_date = ''`,
+    )
+      .bind(coupleId)
+      .all();
+    for (const r of (openRows || []) as Array<Record<string, unknown>>) {
+      const s = String(r.start_date);
+      const gap = isoDaysDiff(s, targetDate);
+      if (gap > 10) {
+        const closedEnd = isoAddDays(s, defaultPeriodLen - 1);
+        await c.env.DB.prepare(`UPDATE cycle_periods SET end_date = ?, period_length_days = ? WHERE id = ?`)
+          .bind(closedEnd, defaultPeriodLen, String(r.id))
+          .run();
+      }
+    }
+
+    // If an episode exists within ±4 days of targetDate, shift its start_date; else create a brand-new cycle episode
+    const { results: allPeriods } = await c.env.DB.prepare(
+      `SELECT * FROM cycle_periods WHERE couple_id = ? ORDER BY start_date DESC LIMIT 5`,
+    )
+      .bind(coupleId)
+      .all();
+    const nearby = ((allPeriods || []) as Array<Record<string, unknown>>).find(
+      (r) => Math.abs(isoDaysDiff(String(r.start_date), targetDate)) <= 4,
+    );
+
+    const factorsJson =
+      body.factors !== undefined
+        ? JSON.stringify(body.factors.map(String))
+        : String(profileRow?.cycle_factors_json || "[]");
+
+    if (nearby) {
+      const existingEnd = String(nearby.end_date || "");
+      const fixedEnd = existingEnd && isoDaysDiff(targetDate, existingEnd) >= 0 ? existingEnd : "";
+      await c.env.DB.prepare(
+        `UPDATE cycle_periods SET start_date = ?, end_date = ?, factors_json = ?, note = ? WHERE id = ?`,
+      )
+        .bind(targetDate, fixedEnd, factorsJson, (body.note || String(nearby.note || "")).trim(), String(nearby.id))
+        .run();
+    } else {
+      await c.env.DB.prepare(
+        `INSERT INTO cycle_periods (id, couple_id, start_date, end_date, cycle_length_days, period_length_days, factors_json, note, created_at)
+         VALUES (?, ?, ?, '', 0, 0, ?, ?, ?)`,
+      )
+        .bind(generateId(), coupleId, targetDate, factorsJson, (body.note || "").trim(), now)
+        .run();
+    }
+
+    await recomputeCycleStatsFromPeriods(c.env.DB, coupleId, user.id);
+    // Clear manual upcoming override because the period has now started!
+    await c.env.DB.prepare(
+      `UPDATE cycle_profiles SET expected_next_override = '', period_is_active = 1, last_period_end = '', cycle_factors_json = ?, updated_at = ? WHERE couple_id = ?`,
+    )
+      .bind(factorsJson, now, coupleId)
+      .run();
+  } else if (action === "end_period") {
+    eventKind = "period_ended";
+    const latest = await c.env.DB.prepare(
+      `SELECT * FROM cycle_periods WHERE couple_id = ? ORDER BY start_date DESC LIMIT 1`,
+    )
+      .bind(coupleId)
+      .first<Record<string, unknown>>();
+    if (latest) {
+      const startIso = String(latest.start_date);
+      const safeEnd = isoDaysDiff(startIso, targetDate) >= 0 ? targetDate : startIso;
+      const pDays = Math.min(14, Math.max(1, isoDaysDiff(startIso, safeEnd) + 1));
+      await c.env.DB.prepare(`UPDATE cycle_periods SET end_date = ?, period_length_days = ? WHERE id = ?`)
+        .bind(safeEnd, pDays, String(latest.id))
+        .run();
+      await recomputeCycleStatsFromPeriods(c.env.DB, coupleId, user.id);
+      await c.env.DB.prepare(
+        `UPDATE cycle_profiles SET last_period_end = ?, period_is_active = 0, updated_at = ? WHERE couple_id = ?`,
+      )
+        .bind(safeEnd, now, coupleId)
+        .run();
+    }
+  } else if (action === "reopen_period") {
+    eventKind = "period_started";
+    const latest = await c.env.DB.prepare(
+      `SELECT * FROM cycle_periods WHERE couple_id = ? ORDER BY start_date DESC LIMIT 1`,
+    )
+      .bind(coupleId)
+      .first<Record<string, unknown>>();
+    if (latest) {
+      await c.env.DB.prepare(`UPDATE cycle_periods SET end_date = '', period_length_days = 0 WHERE id = ?`)
+        .bind(String(latest.id))
+        .run();
+      await c.env.DB.prepare(
+        `UPDATE cycle_profiles SET last_period_end = '', period_is_active = 1, updated_at = ? WHERE couple_id = ?`,
+      )
+        .bind(now, coupleId)
+        .run();
+    }
+  } else if (action === "update_upcoming") {
+    eventKind = "upcoming_updated";
+    const expectedOverride = (body.expectedDate ?? "").trim().slice(0, 10);
+    const factorsJson =
+      body.factors !== undefined
+        ? JSON.stringify(body.factors.map(String))
+        : String(profileRow?.cycle_factors_json || "[]");
+    const irr =
+      body.irregularMode !== undefined
+        ? body.irregularMode
+          ? 1
+          : 0
+        : Number(profileRow?.irregular_mode ?? 1);
+
+    if (!profileRow) {
+      const seedStart = isoAddDays(todayIso(), -20);
+      await c.env.DB.prepare(
+        `INSERT INTO cycle_profiles (couple_id, tracker_user_id, last_period_start, last_period_end, period_is_active, expected_next_override, cycle_length, period_length, luteal_length, partner_reminders, share_symptoms, irregular_mode, cycle_variation_days, cycle_factors_json, updated_at)
+         VALUES (?, ?, ?, ?, 0, ?, 28, 5, 14, 1, 1, ?, 3, ?, ?)`,
+      )
+        .bind(coupleId, user.id, seedStart, isoAddDays(seedStart, 4), expectedOverride, irr, factorsJson, now)
+        .run();
+    } else {
+      await c.env.DB.prepare(
+        `UPDATE cycle_profiles SET expected_next_override = ?, period_is_active = 0, cycle_factors_json = ?, irregular_mode = ?, updated_at = ? WHERE couple_id = ?`,
+      )
+        .bind(expectedOverride, factorsJson, irr, now, coupleId)
+        .run();
+    }
+  } else if (action === "update_factors") {
+    eventKind = "factors_updated";
+    const factorsJson = JSON.stringify((body.factors || []).map(String));
+    const irr =
+      body.irregularMode !== undefined
+        ? body.irregularMode
+          ? 1
+          : 0
+        : Number(profileRow?.irregular_mode ?? 1);
+    if (profileRow) {
+      await c.env.DB.prepare(
+        `UPDATE cycle_profiles SET cycle_factors_json = ?, irregular_mode = ?, updated_at = ? WHERE couple_id = ?`,
+      )
+        .bind(factorsJson, irr, now, coupleId)
+        .run();
+      const latest = await c.env.DB.prepare(
+        `SELECT id FROM cycle_periods WHERE couple_id = ? ORDER BY start_date DESC LIMIT 1`,
+      )
+        .bind(coupleId)
+        .first<{ id: string }>();
+      if (latest) {
+        await c.env.DB.prepare(`UPDATE cycle_periods SET factors_json = ? WHERE id = ?`)
+          .bind(factorsJson, latest.id)
+          .run();
+      }
+    }
+  } else if (action === "delete_period" && body.periodId) {
+    eventKind = "period_deleted";
+    await c.env.DB.prepare(`DELETE FROM cycle_periods WHERE id = ? AND couple_id = ?`)
+      .bind(body.periodId, coupleId)
+      .run();
+    await recomputeCycleStatsFromPeriods(c.env.DB, coupleId, user.id);
+  } else {
+    return c.json({ error: "Thao tác chu kỳ không hợp lệ" }, 400);
+  }
+
+  const full = await buildFullCyclePayload(c.env.DB, coupleId, user);
+  c.executionCtx.waitUntil(
+    emitToCouple(c.env, coupleId, {
+      type: "cycle_updated",
+      senderId: user.id,
+      timestamp: now,
+      payload: full.profile ? { ...full.profile, eventKind } : { eventKind },
+    }),
+  );
+  return c.json(full);
 });
 
 app.post("/api/cycle/care", async (c) => {
   const user = c.get("user");
   if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
-  const body = (await c.req.json().catch(() => ({}))) as { action?: string; message?: string };
+  const body = (await c.req.json().catch(() => ({}))) as {
+    action?: string;
+    title?: string;
+    message?: string;
+  };
   const action = (body.action || "hug").trim();
-  const message = (body.message || "Hôm nay em thấy thế nào? Anh luôn ở đây thương em ❤️").trim().slice(0, 200);
+  const title = (body.title || "").trim().slice(0, 100);
+  const message = (body.message || "Hôm nay em thấy thế nào? Anh luôn ở đây thương em ❤️").trim().slice(0, 240);
   c.executionCtx.waitUntil(
     emitToCouple(c.env, user.couple_id, {
       type: "cycle_care",
       senderId: user.id,
       timestamp: Date.now(),
-      payload: { action, message },
+      payload: { action, title, message, senderGender: user.gender || "" },
     }),
   );
   return c.json({ ok: true });
 });
 
-// Male-only AI Cycle Care Assistant (analyzes partner's real cycle data + logs)
+// Male-only AI Cycle Care Assistant (analyzes partner's real cycle data + irregular status + external factors + logs)
 app.post("/api/cycle/ai-assist", async (c) => {
   const user = c.get("user");
   if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
   if ((user.gender || "").toLowerCase() !== "male") {
     return c.json({ error: "Tính năng Trợ lý AI Cẩm nang chăm sóc chỉ dành cho bạn nam" }, 403);
   }
+  await ensureCycleSchema(c.env.DB);
 
   const body = (await c.req.json().catch(() => ({}))) as {
     question?: string;
@@ -1567,51 +2088,76 @@ app.post("/api/cycle/ai-assist", async (c) => {
 
   const todayStr = getVnToday();
   const lastPeriodStart = profile ? String(profile.last_period_start || todayStr) : todayStr;
+  const lastPeriodEnd = profile ? String(profile.last_period_end || "") : "";
+  const periodIsActive = profile ? Number(profile.period_is_active ?? 0) === 1 : false;
+  const expectedOverride = profile ? String(profile.expected_next_override || "") : "";
   const cycleLength = profile ? Number(profile.cycle_length || 28) : 28;
   const periodLength = profile ? Number(profile.period_length || 5) : 5;
   const lutealLength = profile ? Number(profile.luteal_length || 14) : 14;
+  const variationDays = profile ? Number(profile.cycle_variation_days || 3) : 3;
   const shareSymptoms = profile ? Number(profile.share_symptoms ?? 1) === 1 : true;
+  const activeFactors = shareSymptoms && profile ? parseJsonStringArray(profile.cycle_factors_json) : [];
 
   let logsText = "Chưa có triệu chứng nào được ghi nhận gần đây.";
   const recentSymptoms: string[] = [];
   if (shareSymptoms) {
     const { results: logRows } = await c.env.DB.prepare(
-      `SELECT log_date, flow_level, symptoms_json, note FROM cycle_logs WHERE couple_id = ? ORDER BY log_date DESC LIMIT 7`,
+      `SELECT log_date, flow_level, pain_level, symptoms_json, mood_tags_json, factors_json, note FROM cycle_logs WHERE couple_id = ? ORDER BY log_date DESC LIMIT 7`,
     )
       .bind(user.couple_id)
       .all();
     const lines: string[] = [];
     for (const r of (logRows || []) as Array<Record<string, unknown>>) {
-      let syms: string[] = [];
-      try { syms = JSON.parse(String(r.symptoms_json || "[]")); } catch { syms = []; }
+      const syms = [
+        ...parseJsonStringArray(r.symptoms_json),
+        ...parseJsonStringArray(r.mood_tags_json),
+      ];
       syms.forEach((s) => { if (!recentSymptoms.includes(s)) recentSymptoms.push(s); });
       const parts = [String(r.log_date)];
-      if (Number(r.flow_level || 0) > 0) parts.push(`mức ${r.flow_level}/4`);
+      if (Number(r.flow_level || 0) > 0) parts.push(`lượng kinh ${r.flow_level}/5`);
+      if (Number(r.pain_level || 0) > 0) parts.push(`đau bụng ${r.pain_level}/3`);
       if (syms.length > 0) parts.push(syms.join(", "));
+      const facs = parseJsonStringArray(r.factors_json);
+      if (facs.length > 0) parts.push(`yếu tố: ${facs.join(", ")}`);
       if (String(r.note || "").trim()) parts.push(`"${String(r.note).trim()}"`);
       lines.push("- " + parts.join(" | "));
     }
     if (lines.length > 0) logsText = lines.join("\n");
   }
 
-  // Compute cycle day & phase accurately (Vietnam UTC+7)
-  const startMs = Date.parse(lastPeriodStart + "T00:00:00Z");
-  const todayMs = Date.parse(todayStr + "T00:00:00Z");
-  const diffDays = Math.max(0, Math.floor((todayMs - startMs) / (24 * 3600 * 1000)));
-  const cycleDay = (diffDays % cycleLength) + 1;
+  // Accurate irregular-aware cycle day & phase (NEVER wraps back to Day 1 when period is late!)
+  const diffDays = Math.max(0, isoDaysDiff(lastPeriodStart, todayStr));
+  const cycleDay = diffDays + 1;
+  const expectedNextIso =
+    expectedOverride && isoDaysDiff(lastPeriodStart, expectedOverride) > 10
+      ? expectedOverride
+      : isoAddDays(lastPeriodStart, cycleLength);
+  const daysUntilNextRaw = isoDaysDiff(todayStr, expectedNextIso);
+  const isBleedingNow = lastPeriodEnd
+    ? isoDaysDiff(lastPeriodStart, todayStr) >= 0 && isoDaysDiff(todayStr, lastPeriodEnd) >= 0
+    : periodIsActive
+      ? diffDays <= 14
+      : diffDays < periodLength;
+  const isLate = !isBleedingNow && daysUntilNextRaw < 0;
+  const lateDays = isLate ? -daysUntilNextRaw : 0;
+  const daysUntilNext = Math.max(0, daysUntilNextRaw);
   const ovulationDay = Math.max(periodLength + 2, cycleLength - lutealLength);
-  const daysUntilNext = Math.max(0, cycleLength - cycleDay + 1);
 
-  const phase =
-    cycleDay <= periodLength
-      ? "Kỳ hành kinh"
-      : cycleDay < ovulationDay - 2
+  const phase = isBleedingNow
+    ? "Kỳ hành kinh"
+    : isLate
+      ? `Đang trễ kỳ ${lateDays} ngày (chờ kỳ kinh tới)`
+      : cycleDay < ovulationDay - 3
         ? "Giai đoạn nang trứng"
         : cycleDay <= ovulationDay + 1
           ? "Cửa sổ rụng trứng"
           : "Giai đoạn hoàng thể (PMS)";
 
-  const summary = `Ngày ${cycleDay}/${cycleLength} • ${phase} • Còn ~${daysUntilNext} ngày tới kỳ tiếp theo`;
+  const factorSummary =
+    activeFactors.length > 0 ? ` • Yếu tố ảnh hưởng: ${activeFactors.join(", ")}` : "";
+  const summary = isLate
+    ? `Ngày thứ ${cycleDay} • Trễ ${lateDays} ngày so với dự kiến (${expectedNextIso}, dao động ±${variationDays} ngày)${factorSummary}`
+    : `Ngày ${cycleDay}/${cycleLength} (±${variationDays} ngày) • ${phase} • Dự kiến kỳ tới: ${expectedNextIso} (còn ~${daysUntilNext} ngày)${factorSummary}`;
 
   // Optional live Gemini call if GEMINI_API_KEY is configured in Worker secrets
   const geminiKey = (c.env as unknown as Record<string, string | undefined>).GEMINI_API_KEY;
@@ -1621,7 +2167,7 @@ app.post("/api/cycle/ai-assist", async (c) => {
         "Bạn là trợ lý AI tâm lý & y khoa nhẹ nhàng dành cho bạn nam chăm sóc người yêu trong ứng dụng cặp đôi HIEULY.",
         "Trả lời bằng tiếng Việt ngắn gọn, ấm áp, thực tế (gạch đầu dòng rõ ràng, dễ làm theo ngay).",
         "Không chẩn đoán bệnh thay bác sĩ; nhắc đi khám nếu có dấu hiệu bất thường.",
-        `Dữ liệu chu kỳ hiện tại: ${summary}. Kỳ gần nhất: ${lastPeriodStart}, độ dài kỳ kinh: ${periodLength} ngày.`,
+        `Dữ liệu chu kỳ hiện tại: ${summary}. Kỳ gần nhất: ${lastPeriodStart}, độ dài kỳ kinh TB: ${periodLength} ngày.`,
         `Nhật ký gần đây:\n${logsText}`,
         `Câu hỏi của bạn nam: ${question}`,
       ].join("\n\n");
@@ -1653,13 +2199,21 @@ app.post("/api/cycle/ai-assist", async (c) => {
   const symsNote = recentSymptoms.length > 0 ? `Triệu chứng ghi nhận gần đây: ${recentSymptoms.join(", ")}.` : "Hiện chưa có triệu chứng đặc biệt nào được ghi nhận.";
   const advice: string[] = [];
 
-  if (q.includes("ăn") || q.includes("uống") || q.includes("nấu") || q.includes("món")) {
-    if (phase === "Kỳ hành kinh") {
+  if (isLate && (q.includes("trễ") || q.includes("chưa") || q.includes("phân tích") || q.includes("sắp"))) {
+    advice.push(`• Hiện kỳ kinh của em ấy đang trễ ${lateDays} ngày so với ngày dự kiến (${expectedNextIso}).`);
+    if (activeFactors.length > 0) {
+      advice.push(`• Em ấy có ghi nhận yếu tố bên ngoài (${activeFactors.join(", ")}) — đây là nguyên nhân rất phổ biến làm rụng trứng muộn và dời ngày đến tháng.`);
+    } else {
+      advice.push("• Chu kỳ lệch vài ngày do stress, thức khuya, thay đổi ăn uống hoặc thời tiết là rất thường gặp.");
+    }
+    advice.push("• Cách chăm sóc tốt nhất: trấn an nhẹ nhàng để em ấy không lo lắng, chuẩn bị sẵn băng dự phòng & đồ uống ấm, nhắc ngủ sớm và đi khám nếu trễ kéo dài kèm đau bất thường.");
+  } else if (q.includes("ăn") || q.includes("uống") || q.includes("nấu") || q.includes("món")) {
+    if (isBleedingNow) {
       advice.push("• Ưu tiên món ấm & giàu sắt: cháo gà hạt sen, canh bí đỏ thịt băm, thịt bò xào mềm, trứng luộc.");
       advice.push("• Đồ uống ấm: trà gừng mật ong, nước ấm, sữa hạt ấm.");
       advice.push("• Tránh đồ lạnh, trà sữa nhiều đá, cà phê đậm và đồ cay nóng vì dễ tăng co bóp bụng.");
-    } else if (phase.includes("hoàng thể")) {
-      advice.push("• Giai đoạn PMS hay thèm ngọt & dễ giữ nước: socola đen 70%, chuối, yến mạch, hạt óc chó, trà hoa cúc.");
+    } else if (phase.includes("hoàng thể") || isLate) {
+      advice.push("• Giai đoạn PMS / chờ kỳ hay thèm ngọt & dễ giữ nước: socola đen 70%, chuối, yến mạch, hạt óc chó, trà hoa cúc ấm.");
       advice.push("• Giảm đồ quá mặn & nhiều đường tinh luyện để em ấy đỡ chướng bụng, nổi mụn.");
     } else {
       advice.push("• Bổ sung rau xanh, trái cây tươi giàu vitamin C, cá hồi/trứng và uống đủ 1.5–2 lít nước/ngày.");
@@ -1667,25 +2221,25 @@ app.post("/api/cycle/ai-assist", async (c) => {
   } else if (q.includes("nói") || q.includes("an ủi") || q.includes("tâm trạng") || q.includes("dỗ") || q.includes("nhắn")) {
     advice.push("• Ưu tiên lắng nghe trước khi khuyên: \"Hôm nay em có mệt không? Kể anh nghe với nhé, anh luôn ở đây.\"");
     advice.push("• Hỏi cụ thể thay vì chung chung: \"Em muốn anh mua đồ ấm qua hay ôm em ngủ một lát?\"");
-    if (phase.includes("hoàng thể") || phase === "Kỳ hành kinh") {
+    if (phase.includes("hoàng thể") || isBleedingNow || isLate) {
       advice.push("• Tránh câu \"em nhạy cảm quá rồi\" — thay bằng sự kiên nhẫn, một cái ôm dài và hành động nhỏ.");
     }
   } else if (q.includes("chuẩn bị") || q.includes("sắp") || q.includes("khi nào")) {
-    advice.push(`• Dự kiến kỳ tiếp theo còn khoảng ${daysUntilNext} ngày (${summary}).`);
+    advice.push(`• Dự kiến kỳ tiếp theo: ${expectedNextIso} (khoảng dao động ±${variationDays} ngày).`);
     advice.push("• Nên chuẩn bị sẵn túi chườm ấm, trà gừng/mật ong, băng vệ sinh loại em ấy quen dùng và một món snack yêu thích.");
     advice.push("• Sắp xếp lịch rảnh nhẹ nhàng hơn trong 2 ngày đầu kỳ để em ấy có thể nghỉ ngơi thoải mái.");
   } else if (q.includes("đau") || q.includes("mệt") || q.includes("bụng") || q.includes("lưng")) {
-    advice.push("• Chườm ấm vùng bụng dưới hoặc thắt lưng khoảng 15–20 phút giúp giãn cơ, dịu cơn đau.");
-    advice.push("• Pha nước ấm/trà gừng và nhắc em ấy nghỉ ngơi ở tư thế thoải mái, tránh mang vác nặng.");
+    advice.push("• Chườm ấm vùng bụng dưới hoặc thắt lưng khoảng 15–20 phút (40–45°C) giúp giãn cơ, dịu cơn đau.");
+    advice.push("• Pha nước ấm/trà gừng và nhắc em ấy nghỉ ngơi ở tư thế nằm nghiêng co gối, tránh mang vác nặng.");
     advice.push("• Nếu đau dữ dội bất thường, kéo dài hoặc kèm sốt/chóng mặt thì nên đưa em ấy đi khám bác sĩ.");
   } else {
     advice.push(`• Phân tích nhanh: ${summary}. ${symsNote}`);
-    if (phase === "Kỳ hành kinh") {
+    if (isBleedingNow) {
       advice.push("• Trọng tâm hôm nay: GIỮ ẤM & NGHỈ NGƠI. Chủ động hỏi thăm nhẹ nhàng, mang đồ ấm, không hối thúc.");
       advice.push("• Gợi ý hành động: chuẩn bị túi chườm ấm, nấu/mua canh nóng và gửi một lời chúc ngọt ngào.");
-    } else if (phase.includes("hoàng thể")) {
+    } else if (phase.includes("hoàng thể") || isLate) {
       advice.push("• Trọng tâm hôm nay: KIÊN NHẪN & TINH TẾ. Hormon dao động khiến em ấy dễ mệt, ngủ kém hoặc nhạy cảm hơn bình thường.");
-      advice.push("• Gợi ý hành động: hạn chế tranh luận chuyện nhỏ, rủ đi dạo nhẹ buổi tối, tặng món ăn vặt lành mạnh.");
+      advice.push("• Gợi ý hành động: hạn chế tranh luận chuyện nhỏ, chuẩn bị sẵn đồ ấm dự phòng và tặng món ăn vặt lành mạnh.");
     } else if (phase.includes("rụng trứng")) {
       advice.push("• Trọng tâm hôm nay: KẾT NỐI & HẸN HÒ. Năng lượng và tâm trạng thường tích cực nhất chu kỳ!");
       advice.push("• Gợi ý hành động: lên kèo đi ăn hoặc dạo phố buổi tối, chụp vài tấm ảnh kỷ niệm hai đứa.");
@@ -1702,37 +2256,182 @@ app.post("/api/cycle/ai-assist", async (c) => {
   });
 });
 
+// Daily Cycle Log Upsert (1 clean record per day + smart auto-period start when flow >= 2 after >= 14 days!)
 app.post("/api/cycle/logs", async (c) => {
   const user = c.get("user");
   if (!user.couple_id) return c.json({ error: "Chưa liên kết cặp đôi" }, 400);
   if ((user.gender || "").toLowerCase() !== "female") {
     return c.json({ error: "Chỉ bạn nữ mới có thể nhập dữ liệu ngày đến tháng và triệu chứng" }, 403);
   }
+  await ensureCycleSchema(c.env.DB);
+  const coupleId = user.couple_id;
 
   const body = (await c.req.json().catch(() => ({}))) as {
     logDate?: string;
     flowLevel?: number;
+    painLevel?: number;
     symptoms?: string[];
+    moodTags?: string[];
+    factors?: string[];
+    waterCups?: number;
+    padChanges?: number;
     note?: string;
+    autoStartPeriod?: boolean;
   };
   const logDate = (body.logDate || todayIso()).slice(0, 10);
-  const flowLevel = Math.min(4, Math.max(0, Number(body.flowLevel || 0)));
-  const symptoms = Array.isArray(body.symptoms) ? body.symptoms.map(String) : [];
-  const note = (body.note || "").trim();
-  const id = generateId();
-  const now = Date.now();
 
-  await c.env.DB.prepare(
-    `INSERT INTO cycle_logs (id, couple_id, log_date, flow_level, symptoms_json, note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  const existing = await c.env.DB.prepare(
+    `SELECT * FROM cycle_logs WHERE couple_id = ? AND log_date = ? ORDER BY created_at DESC LIMIT 1`,
   )
-    .bind(id, user.couple_id, logDate, flowLevel, JSON.stringify(symptoms), note, now)
-    .run();
+    .bind(coupleId, logDate)
+    .first<Record<string, unknown>>();
 
-  const log = { id, coupleId: user.couple_id, logDate, flowLevel, symptoms, note, createdAt: now };
+  const flowLevel = Math.min(
+    5,
+    Math.max(0, Number(body.flowLevel !== undefined ? body.flowLevel : (existing?.flow_level ?? 0))),
+  );
+  const painLevel = Math.min(
+    3,
+    Math.max(0, Number(body.painLevel !== undefined ? body.painLevel : (existing?.pain_level ?? 0))),
+  );
+  const symptoms =
+    body.symptoms !== undefined
+      ? Array.isArray(body.symptoms)
+        ? body.symptoms.map(String)
+        : []
+      : parseJsonStringArray(existing?.symptoms_json);
+  const moodTags =
+    body.moodTags !== undefined
+      ? Array.isArray(body.moodTags)
+        ? body.moodTags.map(String)
+        : []
+      : parseJsonStringArray(existing?.mood_tags_json);
+  const factors =
+    body.factors !== undefined
+      ? Array.isArray(body.factors)
+        ? body.factors.map(String)
+        : []
+      : parseJsonStringArray(existing?.factors_json);
+  const waterCups = Math.min(
+    16,
+    Math.max(0, Number(body.waterCups !== undefined ? body.waterCups : (existing?.water_cups ?? 0))),
+  );
+  const padChanges = Math.min(
+    16,
+    Math.max(0, Number(body.padChanges !== undefined ? body.padChanges : (existing?.pad_changes ?? 0))),
+  );
+  const note =
+    body.note !== undefined ? String(body.note).trim().slice(0, 400) : String(existing?.note || "");
+  const now = Date.now();
+  let id = existing ? String(existing.id) : generateId();
+
+  if (existing) {
+    // Clean up any legacy duplicate rows for the same date while updating the canonical row
+    await c.env.DB.prepare(`DELETE FROM cycle_logs WHERE couple_id = ? AND log_date = ? AND id != ?`)
+      .bind(coupleId, logDate, id)
+      .run();
+    await c.env.DB.prepare(
+      `UPDATE cycle_logs
+       SET flow_level = ?, pain_level = ?, symptoms_json = ?, mood_tags_json = ?, factors_json = ?, water_cups = ?, pad_changes = ?, note = ?, created_at = ?
+       WHERE id = ?`,
+    )
+      .bind(
+        flowLevel,
+        painLevel,
+        JSON.stringify(symptoms),
+        JSON.stringify(moodTags),
+        JSON.stringify(factors),
+        waterCups,
+        padChanges,
+        note,
+        now,
+        id,
+      )
+      .run();
+  } else {
+    await c.env.DB.prepare(
+      `INSERT INTO cycle_logs (id, couple_id, log_date, flow_level, pain_level, symptoms_json, mood_tags_json, factors_json, water_cups, pad_changes, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        id,
+        coupleId,
+        logDate,
+        flowLevel,
+        painLevel,
+        JSON.stringify(symptoms),
+        JSON.stringify(moodTags),
+        JSON.stringify(factors),
+        waterCups,
+        padChanges,
+        note,
+        now,
+      )
+      .run();
+  }
+
+  // Smart auto-start new period episode if real flow (>= 2) is logged >= 14 days after lastPeriodStart!
+  let autoStartedPeriod = false;
+  if (flowLevel >= 2 && body.autoStartPeriod !== false) {
+    const profileRow = await c.env.DB.prepare("SELECT * FROM cycle_profiles WHERE couple_id = ?")
+      .bind(coupleId)
+      .first<Record<string, unknown>>();
+    const lastStart = profileRow ? String(profileRow.last_period_start || "") : "";
+    if (!lastStart || isoDaysDiff(lastStart, logDate) >= 14) {
+      await c.env.DB.prepare(
+        `INSERT OR IGNORE INTO cycle_periods (id, couple_id, start_date, end_date, cycle_length_days, period_length_days, factors_json, note, created_at)
+         VALUES (?, ?, ?, '', 0, 0, ?, ?, ?)`,
+      )
+        .bind(generateId(), coupleId, logDate, JSON.stringify(factors), note, now)
+        .run();
+      await recomputeCycleStatsFromPeriods(c.env.DB, coupleId, user.id);
+      await c.env.DB.prepare(
+        `UPDATE cycle_profiles SET expected_next_override = '', period_is_active = 1, last_period_end = '', updated_at = ? WHERE couple_id = ?`,
+      )
+        .bind(now, coupleId)
+        .run();
+      autoStartedPeriod = true;
+    }
+  }
+
+  const log = {
+    id,
+    coupleId,
+    logDate,
+    flowLevel,
+    painLevel,
+    symptoms,
+    moodTags,
+    factors,
+    waterCups,
+    padChanges,
+    note,
+    createdAt: now,
+  };
+
+  if (autoStartedPeriod) {
+    const full = await buildFullCyclePayload(c.env.DB, coupleId, user);
+    c.executionCtx.waitUntil(
+      Promise.all([
+        emitToCouple(c.env, coupleId, {
+          type: "cycle_updated",
+          senderId: user.id,
+          timestamp: now,
+          payload: full.profile ? { ...full.profile, eventKind: "period_started" } : { eventKind: "period_started" },
+        }),
+        emitToCouple(c.env, coupleId, {
+          type: "cycle_updated",
+          senderId: user.id,
+          timestamp: now,
+          payload: log,
+        }),
+      ]),
+    );
+    return c.json({ item: log, profile: full.profile, periods: full.periods, autoStartedPeriod: true }, 201);
+  }
 
   c.executionCtx.waitUntil(
-    emitToCouple(c.env, user.couple_id, {
+    emitToCouple(c.env, coupleId, {
       type: "cycle_updated",
       senderId: user.id,
       timestamp: now,

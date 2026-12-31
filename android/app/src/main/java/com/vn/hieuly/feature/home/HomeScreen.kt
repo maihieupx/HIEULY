@@ -122,8 +122,9 @@ fun HomeScreen(
             container.api.getCycle().onSuccess { resp ->
                 container.cachedCycleProfile = resp.profile
                 container.cachedCycleLogs = resp.logs
+                container.cachedCyclePeriods = resp.periods
                 container.cachedCycleLoaded = true
-                resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
+                container.sessionStore.saveCycleData(resp.profile, resp.periods)
             }
         }
     }
@@ -134,16 +135,18 @@ fun HomeScreen(
                 container.api.getCycle().onSuccess { resp ->
                     container.cachedCycleProfile = resp.profile
                     container.cachedCycleLogs = resp.logs
+                    container.cachedCyclePeriods = resp.periods
                     container.cachedCycleLoaded = true
-                    resp.profile?.let { container.sessionStore.saveCycleProfile(it) }
+                    container.sessionStore.saveCycleData(resp.profile, resp.periods)
                 }
             }
         }
     }
 
     val effectiveCycleProfile = session.cycleProfile ?: container.cachedCycleProfile
-    val cyclePred = remember(effectiveCycleProfile) {
-        effectiveCycleProfile?.let { CycleCalculator.predict(it) }
+    val effectiveCyclePeriods = session.cyclePeriods.ifEmpty { container.cachedCyclePeriods }
+    val cyclePred = remember(effectiveCycleProfile, effectiveCyclePeriods, today) {
+        effectiveCycleProfile?.let { CycleCalculator.predict(it, effectiveCyclePeriods, today) }
     }
 
     val myNick = couple.myCoupleNickname(user.id)
@@ -473,10 +476,15 @@ fun HomeScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (cyclePred != null) {
-                            "Ngày ${cyclePred.currentDayOfCycle} • ${cyclePred.phase.titleVi}"
-                        } else {
-                            "Chưa thiết lập lịch chu kỳ"
+                        text = when {
+                            cyclePred == null -> "Chưa thiết lập lịch chu kỳ"
+                            cyclePred.isCurrentlyBleeding ->
+                                "Ngày thứ ${cyclePred.currentPeriodDay} kỳ kinh • ${cyclePred.phase.titleVi}"
+                            cyclePred.isDueToday ->
+                                "Ngày ${cyclePred.currentDayOfCycle} • Dự kiến đến kỳ hôm nay"
+                            cyclePred.isLate ->
+                                "Ngày ${cyclePred.currentDayOfCycle} • Chậm dự kiến ${cyclePred.lateDays} ngày"
+                            else -> "Ngày ${cyclePred.currentDayOfCycle} • ${cyclePred.phase.titleVi}"
                         },
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -484,10 +492,16 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (cyclePred != null) {
-                            "Còn ${cyclePred.daysUntilNextPeriod} ngày tới kỳ • Rụng trứng ${cyclePred.ovulationDay.format(shortDateFmt)}"
-                        } else {
-                            "Chạm để xem chi tiết chu kỳ"
+                        text = when {
+                            cyclePred == null -> "Chạm để xem chi tiết chu kỳ"
+                            cyclePred.isCurrentlyBleeding ->
+                                "Giữ ấm bụng & nghỉ ngơi • Kỳ tới dự kiến ${cyclePred.nextPeriodStart.format(shortDateFmt)}"
+                            cyclePred.isDueToday ->
+                                "Khung dự báo ±${cyclePred.variationDays} ngày • Chạm để cập nhật trạng thái"
+                            cyclePred.isLate ->
+                                "Dự kiến ${cyclePred.nextPeriodStart.format(shortDateFmt)} (±${cyclePred.variationDays} ngày) • Chạm để cập nhật"
+                            else ->
+                                "Còn ~${cyclePred.daysUntilNextPeriod} ngày (±${cyclePred.variationDays}n) • Rụng trứng ${cyclePred.ovulationDay.format(shortDateFmt)}"
                         },
                         fontSize = 12.sp,
                         color = palette.textSecondary,

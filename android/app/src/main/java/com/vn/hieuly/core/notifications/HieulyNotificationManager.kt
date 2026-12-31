@@ -27,8 +27,10 @@ object HieulyNotificationManager {
     private const val CHANNEL_SCREEN_NOTE = "hieuly_screen_note_v3"
     private const val CHANNEL_UPDATES = "hieuly_updates_v3"
     private const val CHANNEL_MOOD_REMINDER = "hieuly_mood_reminder_v3"
+    private const val CHANNEL_PERIOD_CARE = "hieuly_period_care_v1"
 
     const val MOOD_REMINDER_NOTIF_ID = 1999
+    const val PERIOD_CARE_NOTIF_ID = 1998
     private val nextId = AtomicInteger(2000)
 
     private fun brieflyWakeCpu(context: Context) {
@@ -99,8 +101,21 @@ object HieulyNotificationManager {
             setShowBadge(true)
             lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
         }
+        val periodCareChannel = NotificationChannel(
+            CHANNEL_PERIOD_CARE,
+            "Chăm sóc riêng ngày đèn đỏ",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Nhắc riêng bạn nữ thay băng, giữ ấm và uống nước ấm trong kỳ kinh"
+            setSound(soundUri, audioAttrs)
+            enableVibration(true)
+            vibrationPattern = pattern
+            enableLights(true)
+            setShowBadge(true)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
+        }
         nm.createNotificationChannels(
-            listOf(noteChannel, updatesChannel, moodReminderChannel)
+            listOf(noteChannel, updatesChannel, moodReminderChannel, periodCareChannel)
         )
     }
 
@@ -227,6 +242,39 @@ object HieulyNotificationManager {
     fun cancelMoodReminder(context: Context) {
         runCatching {
             NotificationManagerCompat.from(context).cancel(MOOD_REMINDER_NOTIF_ID)
+        }
+    }
+
+    fun showPeriodCareNotification(
+        context: Context,
+        title: String,
+        body: String,
+    ) {
+        if (!canPostNotifications(context)) return
+        brieflyWakeCpu(context)
+        ensureChannels(context)
+        runCatching {
+            val notif = NotificationCompat.Builder(context, CHANNEL_PERIOD_CARE)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setSound(defaultSoundUri())
+                .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setOnlyAlertOnce(false)
+                .setAutoCancel(true)
+                .setContentIntent(openAppIntent(context, "cycle"))
+                .build()
+            NotificationManagerCompat.from(context).notify(PERIOD_CARE_NOTIF_ID, notif)
+        }
+    }
+
+    fun cancelPeriodCareReminder(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(PERIOD_CARE_NOTIF_ID)
         }
     }
 

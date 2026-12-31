@@ -236,6 +236,7 @@ class CycleSummaryWidget : GlanceAppWidget() {
         val user = session.user
         val couple = session.couple
         val profile = session.cycleProfile
+        val periods = session.cyclePeriods
         val isFemale = user?.isFemale == true
         val partnerName = if (couple != null && user != null) {
             couple.partnerCoupleNickname(user.id).ifBlank { "Người yêu" }
@@ -252,7 +253,7 @@ class CycleSummaryWidget : GlanceAppWidget() {
         )
         val hasBg = bg != null
 
-        val pred = profile?.let { CycleCalculator.predict(it) }
+        val pred = profile?.let { CycleCalculator.predict(it, periods) }
         val phaseShort = when (pred?.phase) {
             CyclePhase.MENSTRUAL -> "Đèn đỏ"
             CyclePhase.FOLLICULAR -> "Nang trứng"
@@ -276,34 +277,42 @@ class CycleSummaryWidget : GlanceAppWidget() {
                 "Nhắn hỏi thăm $partnerName một câu ngọt ngào"
             }
         } else if (isFemale) {
-            heroText = "Ngày ${pred.currentDayOfCycle}"
+            heroText = if (pred.isCurrentlyBleeding) "Kỳ ngày ${pred.currentPeriodDay}" else "Ngày ${pred.currentDayOfCycle}"
             subLine = when {
-                pred.phase == CyclePhase.MENSTRUAL -> "Đang trong kỳ kinh"
-                pred.isLate -> "Trễ ${pred.lateDays} ngày • $phaseShort"
-                else -> "Còn ${pred.daysUntilNextPeriod} ngày tới kỳ"
+                pred.isCurrentlyBleeding -> "Đang hành kinh"
+                pred.isDueToday -> "Dự kiến hôm nay (±${pred.variationDays}n)"
+                pred.isLate -> "Chậm ${pred.lateDays} ngày (±${pred.variationDays}n)"
+                else -> "Còn ~${pred.daysUntilNextPeriod} ngày (±${pred.variationDays}n)"
             }
-            tipLine = when (pred.phase) {
-                CyclePhase.MENSTRUAL -> "Giữ ấm bụng & nghỉ ngơi sớm nhé"
-                CyclePhase.FOLLICULAR -> "Năng lượng dồi dào, giữ nhịp ngủ ngon"
-                CyclePhase.FERTILE -> "Dễ thụ thai • Lắng nghe cơ thể"
-                CyclePhase.OVULATION -> "Hôm nay rụng trứng • Uống đủ nước"
-                CyclePhase.PMS -> "Sắp đến kỳ • Ăn nhẹ, thư giãn nhé"
-                CyclePhase.LUTEAL -> "Ngày bình thường • Uống đủ nước, ngủ sớm"
+            tipLine = when {
+                pred.isCurrentlyBleeding -> "Giữ ấm bụng, uống ấm & nghỉ sớm nhé"
+                pred.isDueToday || pred.isLate -> "Chạm mở app để cập nhật kỳ tới nhé"
+                pred.phase == CyclePhase.FOLLICULAR -> "Năng lượng dồi dào, giữ nhịp ngủ ngon"
+                pred.phase == CyclePhase.FERTILE -> "Dễ thụ thai • Lắng nghe cơ thể"
+                pred.phase == CyclePhase.OVULATION -> "Hôm nay rụng trứng • Uống đủ nước"
+                pred.phase == CyclePhase.PMS -> "Sắp đến kỳ • Ăn nhẹ, thư giãn nhé"
+                else -> "Ngày bình thường • Uống đủ nước, ngủ sớm"
             }
         } else {
             heroText = when {
-                pred.phase == CyclePhase.MENSTRUAL -> "Đang đến kỳ"
-                pred.isLate -> "Trễ ${pred.lateDays} ngày"
-                else -> "Còn ${pred.daysUntilNextPeriod} ngày"
+                pred.isCurrentlyBleeding -> "Đang đến kỳ"
+                pred.isDueToday -> "Dự kiến hôm nay"
+                pred.isLate -> "Chậm ${pred.lateDays} ngày"
+                else -> "Còn ~${pred.daysUntilNextPeriod} ngày"
             }
-            subLine = "Ngày ${pred.currentDayOfCycle} • $phaseShort"
-            tipLine = when (pred.phase) {
-                CyclePhase.MENSTRUAL -> "Pha trà ấm & chuẩn bị túi chườm nhé"
-                CyclePhase.FOLLICULAR -> "Ngày vui vẻ • Rủ đi ăn ngon, hẹn hò"
-                CyclePhase.FERTILE -> "Nhẹ nhàng & tinh tế bên người ấy"
-                CyclePhase.OVULATION -> "Quan tâm & dành lời khen ngọt ngào"
-                CyclePhase.PMS -> "Mua đồ ngọt nhỏ & hỏi thăm nhẹ"
-                CyclePhase.LUTEAL -> "Ngày thường • Lắng nghe, nhắc ngủ sớm"
+            subLine = if (pred.isCurrentlyBleeding) {
+                "Ngày thứ ${pred.currentPeriodDay} kỳ kinh"
+            } else {
+                "Ngày ${pred.currentDayOfCycle} • $phaseShort"
+            }
+            tipLine = when {
+                pred.isCurrentlyBleeding -> "Pha trà ấm & chuẩn bị túi chườm nhé"
+                pred.isDueToday || pred.isLate -> "Nhẹ nhàng hỏi thăm, chuẩn bị đồ ấm"
+                pred.phase == CyclePhase.FOLLICULAR -> "Ngày vui vẻ • Rủ đi ăn ngon, hẹn hò"
+                pred.phase == CyclePhase.FERTILE -> "Nhẹ nhàng & tinh tế bên người ấy"
+                pred.phase == CyclePhase.OVULATION -> "Quan tâm & dành lời khen ngọt ngào"
+                pred.phase == CyclePhase.PMS -> "Mua đồ ngọt nhỏ & hỏi thăm nhẹ"
+                else -> "Ngày thường • Lắng nghe, nhắc ngủ sớm"
             }
         }
 
@@ -317,6 +326,7 @@ class CycleSummaryWidget : GlanceAppWidget() {
             val activeMonth = YearMonth.now().plusMonths(monthOffset.toLong())
             val calBitmap = WidgetStore.renderCycleCalendarBitmap(
                 profile = profile,
+                periods = periods,
                 yearMonth = activeMonth,
                 hasBg = hasBg,
                 showHeader = false,
