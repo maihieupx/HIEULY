@@ -419,6 +419,12 @@ class HieulyApiClient(
         factors: List<String>? = null,
         irregularMode: Boolean? = null,
         note: String? = null,
+        lastPeriodStart: String? = null,
+        lastPeriodEnd: String? = null,
+        periodIsActive: Boolean? = null,
+        phaseOverrides: com.vn.hieuly.core.model.CyclePhaseOverrides? = null,
+        resetUpcoming: Boolean? = null,
+        todayFlowLevel: Int? = null,
     ): Result<CycleResponse> =
         execute(
             "POST",
@@ -431,6 +437,28 @@ class HieulyApiClient(
                 factors?.let { put("factors", JsonArray(it.map(::JsonPrimitive))) }
                 irregularMode?.let { put("irregularMode", it) }
                 note?.let { put("note", it) }
+                lastPeriodStart?.let { put("lastPeriodStart", it) }
+                lastPeriodEnd?.let { put("lastPeriodEnd", it) }
+                periodIsActive?.let { put("periodIsActive", it) }
+                resetUpcoming?.let { put("resetUpcoming", it) }
+                todayFlowLevel?.let { put("todayFlowLevel", it) }
+                phaseOverrides?.let { ov ->
+                    put(
+                        "phaseOverrides",
+                        buildJsonObject {
+                            put("follicularStart", ov.follicularStart)
+                            put("fertileStart", ov.fertileStart)
+                            put("fertileEnd", ov.fertileEnd)
+                            put("ovulationDate", ov.ovulationDate)
+                            put("lutealStart", ov.lutealStart)
+                            put("pmsStart", ov.pmsStart)
+                            put("currentPhase", ov.currentPhase)
+                            put("menstrualStage", ov.menstrualStage)
+                            put("ovulationSignal", ov.ovulationSignal)
+                            put("note", ov.note)
+                        }
+                    )
+                }
             }
         ).mapCatching { json.decodeFromString<CycleResponse>(it) }
 

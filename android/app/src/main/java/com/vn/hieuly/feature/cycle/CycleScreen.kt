@@ -88,6 +88,7 @@ import com.vn.hieuly.core.cycle.CyclePhase
 import com.vn.hieuly.core.model.CoupleInfo
 import com.vn.hieuly.core.model.CycleLog
 import com.vn.hieuly.core.model.CyclePeriod
+import com.vn.hieuly.core.model.CyclePhaseOverrides
 import com.vn.hieuly.core.model.CycleProfile
 import com.vn.hieuly.core.model.CycleResponse
 import com.vn.hieuly.core.model.UserProfile
@@ -159,6 +160,8 @@ fun CycleScreen(
     var showStartPeriodDialog by remember { mutableStateOf(false) }
     var showEndPeriodDialog by remember { mutableStateOf(false) }
     var showUpcomingDialog by remember { mutableStateOf(false) }
+    var showPhasesDialog by remember { mutableStateOf(false) }
+    var initialPhaseFocusKey by remember { mutableStateOf("") }
     var showReliefGuide by remember { mutableStateOf(false) }
     var inspectedDate by remember { mutableStateOf<LocalDate?>(null) }
 
@@ -417,7 +420,15 @@ fun CycleScreen(
                             color = palette.textPrimary
                         )
                         val ringSub = when {
-                            prediction.isCurrentlyBleeding -> "Chu kỳ ngày ${prediction.currentDayOfCycle}"
+                            prediction.hasManualPhaseOverride ->
+                                if (prediction.menstrualStageLabelVi.isNotBlank() && prediction.phase == CyclePhase.MENSTRUAL) {
+                                    prediction.menstrualStageLabelVi
+                                } else {
+                                    "Tự cập nhật • Chu kỳ ngày ${prediction.currentDayOfCycle}"
+                                }
+                            prediction.isCurrentlyBleeding ->
+                                if (prediction.menstrualStageLabelVi.isNotBlank()) prediction.menstrualStageLabelVi
+                                else "Chu kỳ ngày ${prediction.currentDayOfCycle}"
                             prediction.isDueToday -> "Dự kiến đến kỳ hôm nay"
                             prediction.isLate && prediction.isWithinIrregularWindow ->
                                 "Chậm ${prediction.lateDays} ngày (±${prediction.variationDays}n)"
@@ -462,17 +473,18 @@ fun CycleScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                if (prediction.hasManualUpcomingOverride && !prediction.isCurrentlyBleeding) {
+                if (prediction.customPhaseCount > 0) {
                     Box(
                         modifier = Modifier
                             .background(palette.accent.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "📌 Đã cập nhật ngày dự kiến kỳ tới: ${prediction.nextPeriodStart.format(ddMmYyyyFmt)}",
+                            text = "✨ Đã tùy chỉnh ${prediction.customPhaseCount} giai đoạn (mốc khác giữ mặc định)",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = palette.accent
+                            color = palette.accent,
+                            textAlign = TextAlign.Center
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -581,7 +593,6 @@ fun CycleScreen(
                                 color = palette.textPrimary
                             )
                         }
-
                         // Allow 1-tap reopen if she accidentally closed her period within the last 6 days
                         val lastEndLocal = CycleCalculator.parseDateOrNull(profile.lastPeriodEnd)
                         if (lastEndLocal != null && java.time.temporal.ChronoUnit.DAYS.between(lastEndLocal, today) in 0..5) {
@@ -605,6 +616,29 @@ fun CycleScreen(
                         }
                     }
 
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            initialPhaseFocusKey = ""
+                            showPhasesDialog = true
+                        },
+                        enabled = !actionBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Text(
+                            text = if (prediction.customPhaseCount > 0) {
+                                "🗓️ Cập nhật các giai đoạn chu kỳ (${prediction.customPhaseCount} đang chỉnh)"
+                            } else {
+                                "🗓️ Cập nhật các giai đoạn chu kỳ (giữ mặc định nếu bỏ trống)"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = palette.accent,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
                     if (statusBannerMsg != null) {
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -614,6 +648,180 @@ fun CycleScreen(
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center
                         )
+                    }
+                }
+            }
+        }
+
+        // 1b. Multi-Phase Cycle Roadmap (read-only for male, tap any stage to edit for female!)
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            cornerRadius = 24.dp
+        ) {
+            val ov = profile.phaseOverrides
+            val periodStartD = CycleCalculator.parseDate(profile.lastPeriodStart)
+            val periodEndD = CycleCalculator.parseDateOrNull(profile.lastPeriodEnd)
+            val phaseRows = listOf(
+                Triple(
+                    "MENSTRUAL",
+                    "🩸 Kỳ hành kinh",
+                    if (periodEndD != null) "${periodStartD.format(ddMmFmt)} – ${periodEndD.format(ddMmFmt)}"
+                    else "${periodStartD.format(ddMmFmt)} – Đang diễn ra"
+                ) to (ov.menstrualStage.isNotBlank() || prediction.isCurrentlyBleeding),
+                Triple(
+                    "FOLLICULAR",
+                    "🌱 Nang trứng",
+                    "${prediction.follicularStart.format(ddMmFmt)} – ${prediction.fertileStart.minusDays(1).format(ddMmFmt)}"
+                ) to ov.follicularStart.isNotBlank(),
+                Triple(
+                    "FERTILE",
+                    "💚 Dễ thụ thai",
+                    "${prediction.fertileStart.format(ddMmFmt)} – ${prediction.fertileEnd.format(ddMmFmt)}"
+                ) to (ov.fertileStart.isNotBlank() || ov.fertileEnd.isNotBlank()),
+                Triple(
+                    "OVULATION",
+                    "💧 Rụng trứng",
+                    buildString {
+                        append(prediction.ovulationDay.format(ddMmFmt))
+                        if (prediction.ovulationSignalLabelVi.isNotBlank()) append(" • ${prediction.ovulationSignalLabelVi}")
+                    }
+                ) to ov.ovulationDate.isNotBlank(),
+                Triple(
+                    "LUTEAL",
+                    "🌙 Hoàng thể",
+                    "${prediction.lutealStart.format(ddMmFmt)} – ${prediction.pmsStart.minusDays(1).format(ddMmFmt)}"
+                ) to ov.lutealStart.isNotBlank(),
+                Triple(
+                    "PMS",
+                    "⚡ Tiền kinh (PMS)",
+                    "${prediction.pmsStart.format(ddMmFmt)} – ${prediction.nextPeriodStart.minusDays(1).format(ddMmFmt)}"
+                ) to ov.pmsStart.isNotBlank(),
+                Triple(
+                    "UPCOMING",
+                    "📅 Dự kiến kỳ tới",
+                    "${prediction.nextPeriodStart.format(ddMmFmt)} (±${prediction.variationDays} ngày)"
+                ) to prediction.hasManualUpcomingOverride,
+            )
+
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Các giai đoạn chu kỳ",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        color = palette.textPrimary
+                    )
+                    if (canEditCycle) {
+                        Text(
+                            text = "Chỉnh sửa",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent,
+                            modifier = Modifier.clickable {
+                                initialPhaseFocusKey = ""
+                                showPhasesDialog = true
+                            }
+                        )
+                    }
+                }
+                Text(
+                    text = if (canEditCycle) {
+                        "Chạm bất kỳ giai đoạn nào để cập nhật riêng hoặc nhiều mục cùng lúc. Mục không sửa sẽ giữ nguyên mặc định."
+                    } else {
+                        "Đồng bộ trực tiếp theo lịch và các mốc $partnerNick đã cập nhật."
+                    },
+                    fontSize = 11.5.sp,
+                    color = palette.textSecondary
+                )
+                phaseRows.forEach { (info, isCustom) ->
+                    val (phaseKey, label, dateRange) = info
+                    val isCurrent = phaseKey == prediction.phase.name
+                    val accentCol = when (phaseKey) {
+                        "MENSTRUAL" -> Color(0xFFF43F5E)
+                        "FOLLICULAR" -> Color(0xFF8B5CF6)
+                        "FERTILE" -> Color(0xFF10B981)
+                        "OVULATION" -> Color(0xFF06B6D4)
+                        "LUTEAL" -> Color(0xFFA78BFA)
+                        "PMS" -> Color(0xFFF59E0B)
+                        else -> palette.accent
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isCurrent) accentCol.copy(alpha = 0.16f)
+                                else Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.34f)
+                            )
+                            .then(
+                                if (isCurrent) Modifier.border(1.dp, accentCol.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                else Modifier
+                            )
+                            .clickable(enabled = canEditCycle) {
+                                initialPhaseFocusKey = phaseKey
+                                showPhasesDialog = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.6.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary
+                                )
+                                if (isCurrent) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(accentCol, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    ) {
+                                        Text("Hiện tại", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = dateRange,
+                                fontSize = 11.4.sp,
+                                color = palette.textSecondary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    if (isCustom && phaseKey != "MENSTRUAL") palette.accent.copy(alpha = 0.18f)
+                                    else if (phaseKey == "MENSTRUAL" && ov.menstrualStage.isNotBlank()) Color(0xFFF43F5E).copy(alpha = 0.18f)
+                                    else Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.55f),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            val badgeText = when {
+                                phaseKey == "MENSTRUAL" && ov.menstrualStage.isNotBlank() ->
+                                    CycleCalculator.menstrualStageLabelVi(ov.menstrualStage).substringAfter(" ").ifBlank { "Tự chỉnh" }
+                                phaseKey == "MENSTRUAL" -> if (prediction.isCurrentlyBleeding) "Đang diễn ra" else "Đã ghi"
+                                isCustom -> "Tự chỉnh"
+                                else -> "Mặc định"
+                            }
+                            Text(
+                                text = badgeText,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isCustom) palette.accent else palette.textSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -1329,6 +1537,7 @@ fun CycleScreen(
                                     CycleDayKind.SPOTTING -> Color(0xFFFB7185).copy(alpha = 0.25f)
                                     CycleDayKind.OVULATION -> Color(0xFF06B6D4)
                                     CycleDayKind.FERTILE -> Color(0xFF10B981).copy(alpha = 0.24f)
+                                    CycleDayKind.PMS -> Color(0xFFF59E0B).copy(alpha = 0.22f)
                                     CycleDayKind.NORMAL -> Color.Transparent
                                 }
                                 val fg = when (cell.kind) {
@@ -1382,6 +1591,7 @@ fun CycleScreen(
                     LegendOutlineDot(Color(0xFFF43F5E), "Dự kiến")
                     LegendDot(Color(0xFF10B981), "Dễ thụ thai")
                     LegendDot(Color(0xFF06B6D4), "Rụng trứng")
+                    LegendDot(Color(0xFFF59E0B), "PMS")
                 }
             }
         }
@@ -2092,8 +2302,9 @@ fun CycleScreen(
                         val kindDesc = when (kind) {
                             CycleDayKind.ACTUAL_PERIOD -> "Ngày trong kỳ kinh thực tế của $partnerNick."
                             CycleDayKind.PREDICTED_PERIOD -> "Ngày dự kiến kỳ kinh tiếp theo (±${prediction.variationDays} ngày)."
-                            CycleDayKind.OVULATION -> "Ngày rụng trứng dự kiến."
-                            CycleDayKind.FERTILE -> "Khung ngày dễ thụ thai dự kiến."
+                            CycleDayKind.OVULATION -> "Ngày rụng trứng."
+                            CycleDayKind.FERTILE -> "Khung ngày dễ thụ thai."
+                            CycleDayKind.PMS -> "Giai đoạn tiền kinh nguyệt (PMS)."
                             else -> "Chưa có triệu chứng nào được ghi nhận trong ngày này."
                         }
                         Text(kindDesc)
@@ -2115,7 +2326,7 @@ fun CycleScreen(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Direct 1-tap shortcuts to mark this exact calendar date as Period Start / End / Upcoming!
+                        // Direct 1-tap shortcuts to mark this exact calendar date for period/phases!
                         if (!d.isAfter(today)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2136,7 +2347,7 @@ fun CycleScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
                                 ) {
-                                    Text("🩸 Đầu kỳ ngày này", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("🩸 Đầu kỳ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -2154,7 +2365,7 @@ fun CycleScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
                                 ) {
-                                    Text("✨ Cuối kỳ ngày này", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("✨ Cuối kỳ", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         } else {
@@ -2173,6 +2384,47 @@ fun CycleScreen(
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Text("📅 Đặt $dIso làm ngày dự kiến kỳ tới", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val nextOv = profile.phaseOverrides.copy(ovulationDate = dIso)
+                                        container.api.performCyclePeriodAction(action = "update_phases", phaseOverrides = nextOv)
+                                            .onSuccess { resp ->
+                                                applyCycleResponse(resp)
+                                                inspectedDate = null
+                                                statusBannerMsg = "Đã cập nhật ngày rụng trứng: $dIso!"
+                                            }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                            ) {
+                                Text("💧 Rụng trứng", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val nextOv = profile.phaseOverrides.copy(pmsStart = dIso)
+                                        container.api.performCyclePeriodAction(action = "update_phases", phaseOverrides = nextOv)
+                                            .onSuccess { resp ->
+                                                applyCycleResponse(resp)
+                                                inspectedDate = null
+                                                statusBannerMsg = "Đã cập nhật bắt đầu PMS: $dIso!"
+                                            }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                            ) {
+                                Text("⚡ Bắt đầu PMS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -2265,6 +2517,312 @@ fun CycleScreen(
             dismissButton = if (canEditCycle) {
                 { TextButton(onClick = { inspectedDate = null }) { Text("Hủy") } }
             } else null
+        )
+    }
+
+    // ==================== DIALOG 6: MULTI-PHASE CYCLE EDITOR (Leave untouched phases at DEFAULT!) ====================
+    if (canEditCycle && showPhasesDialog) {
+        val initialOv = profile.phaseOverrides
+        var editCurrentPhase by remember { mutableStateOf(initialOv.currentPhase) }
+        var editMenstrualStage by remember { mutableStateOf(initialOv.menstrualStage) }
+        var editBleedingNow by remember { mutableStateOf(prediction.isCurrentlyBleeding) }
+        var editPeriodStart by remember { mutableStateOf(profile.lastPeriodStart.take(10)) }
+        var editPeriodEnd by remember { mutableStateOf(profile.lastPeriodEnd.take(10)) }
+
+        var editFollicularStart by remember { mutableStateOf(initialOv.follicularStart) }
+        var editFertileStart by remember { mutableStateOf(initialOv.fertileStart) }
+        var editFertileEnd by remember { mutableStateOf(initialOv.fertileEnd) }
+        var editOvulationDate by remember { mutableStateOf(initialOv.ovulationDate) }
+        var editOvulationSignal by remember { mutableStateOf(initialOv.ovulationSignal) }
+        var editLutealStart by remember { mutableStateOf(initialOv.lutealStart) }
+        var editPmsStart by remember { mutableStateOf(initialOv.pmsStart) }
+        var editUpcomingDate by remember { mutableStateOf(profile.expectedNextOverride) }
+
+        val expandedSet = remember {
+            mutableStateMapOf<String, Boolean>().apply {
+                if (initialPhaseFocusKey.isNotBlank()) put(initialPhaseFocusKey, true)
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showPhasesDialog = false },
+            title = { Text("🗓️ Cập nhật các giai đoạn chu kỳ", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Bạn có thể sửa 1 hoặc nhiều giai đoạn cùng lúc. Mục nào không chỉnh sẽ giữ nguyên mặc định tự động.",
+                        fontSize = 11.8.sp,
+                        color = palette.textSecondary
+                    )
+
+                    // Optional: override which phase she is in RIGHT NOW (empty = automatic default)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.accent.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("Giai đoạn hiện tại hôm nay:", fontSize = 12.2.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(
+                                "" to "Mặc định",
+                                "MENSTRUAL" to "🩸 Đèn đỏ",
+                                "FOLLICULAR" to "🌱 Nang trứng",
+                                "FERTILE" to "💚 Dễ thụ thai",
+                                "OVULATION" to "💧 Rụng trứng",
+                                "LUTEAL" to "🌙 Hoàng thể",
+                                "PMS" to "⚡ PMS",
+                            ).forEach { (key, lbl) ->
+                                FilterChip(
+                                    selected = editCurrentPhase == key,
+                                    onClick = { editCurrentPhase = key },
+                                    label = { Text(lbl, fontSize = 10.8.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    // 1. Menstrual Period & Bleeding Sub-Stage
+                    PhaseAccordionCard(
+                        title = "🩸 Kỳ hành kinh",
+                        summary = if (editBleedingNow) "Đang diễn ra từ $editPeriodStart" else "$editPeriodStart – ${editPeriodEnd.ifBlank { "chưa đặt ngày kết thúc" }}",
+                        isCustom = editMenstrualStage.isNotBlank(),
+                        expanded = expandedSet["MENSTRUAL"] == true,
+                        onToggle = { expandedSet["MENSTRUAL"] = !(expandedSet["MENSTRUAL"] ?: false) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Hiện đang hành kinh", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Switch(
+                                checked = editBleedingNow,
+                                onCheckedChange = { active ->
+                                    editBleedingNow = active
+                                    if (active) editPeriodEnd = ""
+                                    else if (editPeriodEnd.isBlank()) editPeriodEnd = todayIso
+                                }
+                            )
+                        }
+                        DateStepperRow("Ngày bắt đầu kỳ", editPeriodStart) { editPeriodStart = it }
+                        if (!editBleedingNow) {
+                            DateStepperRow("Ngày cuối kỳ kinh", editPeriodEnd.ifBlank { todayIso }) { editPeriodEnd = it }
+                        }
+                        Text("Diễn biến trong kỳ (tùy chọn):", fontSize = 11.8.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(
+                                selected = editMenstrualStage.isBlank(),
+                                onClick = { editMenstrualStage = "" },
+                                label = { Text("Mặc định", fontSize = 10.8.sp) }
+                            )
+                            CycleCalculator.MENSTRUAL_STAGES.forEach { (k, label, _) ->
+                                FilterChip(
+                                    selected = editMenstrualStage == k,
+                                    onClick = { editMenstrualStage = k },
+                                    label = { Text(label, fontSize = 10.8.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Follicular Phase
+                    PhaseAccordionCard(
+                        title = "🌱 Giai đoạn nang trứng",
+                        summary = if (editFollicularStart.isNotBlank()) "Bắt đầu: $editFollicularStart" else "Mặc định: ${prediction.autoFollicularStart.format(ddMmFmt)}",
+                        isCustom = editFollicularStart.isNotBlank(),
+                        expanded = expandedSet["FOLLICULAR"] == true,
+                        onToggle = { expandedSet["FOLLICULAR"] = !(expandedSet["FOLLICULAR"] ?: false) }
+                    ) {
+                        OptionalPhaseDatePicker(
+                            label = "Ngày bắt đầu nang trứng",
+                            value = editFollicularStart,
+                            defaultDate = prediction.autoFollicularStart,
+                            onChange = { editFollicularStart = it }
+                        )
+                    }
+
+                    // 3. Fertile Window
+                    PhaseAccordionCard(
+                        title = "💚 Cửa sổ dễ thụ thai",
+                        summary = if (editFertileStart.isNotBlank() || editFertileEnd.isNotBlank()) {
+                            "${editFertileStart.ifBlank { prediction.autoFertileStart.toString() }} – ${editFertileEnd.ifBlank { prediction.autoFertileEnd.toString() }}"
+                        } else {
+                            "Mặc định: ${prediction.autoFertileStart.format(ddMmFmt)} – ${prediction.autoFertileEnd.format(ddMmFmt)}"
+                        },
+                        isCustom = editFertileStart.isNotBlank() || editFertileEnd.isNotBlank(),
+                        expanded = expandedSet["FERTILE"] == true,
+                        onToggle = { expandedSet["FERTILE"] = !(expandedSet["FERTILE"] ?: false) }
+                    ) {
+                        OptionalPhaseDatePicker(
+                            label = "Ngày bắt đầu dễ thụ thai",
+                            value = editFertileStart,
+                            defaultDate = prediction.autoFertileStart,
+                            onChange = { editFertileStart = it }
+                        )
+                        OptionalPhaseDatePicker(
+                            label = "Ngày kết thúc dễ thụ thai",
+                            value = editFertileEnd,
+                            defaultDate = prediction.autoFertileEnd,
+                            onChange = { editFertileEnd = it }
+                        )
+                    }
+
+                    // 4. Ovulation Day
+                    PhaseAccordionCard(
+                        title = "💧 Ngày rụng trứng",
+                        summary = if (editOvulationDate.isNotBlank()) "Đã chọn: $editOvulationDate" else "Mặc định: ${prediction.autoOvulationDay.format(ddMmFmt)}",
+                        isCustom = editOvulationDate.isNotBlank() || editOvulationSignal.isNotBlank(),
+                        expanded = expandedSet["OVULATION"] == true,
+                        onToggle = { expandedSet["OVULATION"] = !(expandedSet["OVULATION"] ?: false) }
+                    ) {
+                        OptionalPhaseDatePicker(
+                            label = "Ngày rụng trứng",
+                            value = editOvulationDate,
+                            defaultDate = prediction.autoOvulationDay,
+                            onChange = { editOvulationDate = it }
+                        )
+                        Text("Dấu hiệu nhận biết (tùy chọn):", fontSize = 11.8.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(
+                                selected = editOvulationSignal.isBlank(),
+                                onClick = { editOvulationSignal = "" },
+                                label = { Text("Không chọn", fontSize = 10.8.sp) }
+                            )
+                            CycleCalculator.OVULATION_SIGNALS.forEach { (k, label) ->
+                                FilterChip(
+                                    selected = editOvulationSignal == k,
+                                    onClick = { editOvulationSignal = k },
+                                    label = { Text(label, fontSize = 10.8.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    // 5. Luteal Phase
+                    PhaseAccordionCard(
+                        title = "🌙 Giai đoạn hoàng thể",
+                        summary = if (editLutealStart.isNotBlank()) "Bắt đầu: $editLutealStart" else "Mặc định: ${prediction.autoLutealStart.format(ddMmFmt)}",
+                        isCustom = editLutealStart.isNotBlank(),
+                        expanded = expandedSet["LUTEAL"] == true,
+                        onToggle = { expandedSet["LUTEAL"] = !(expandedSet["LUTEAL"] ?: false) }
+                    ) {
+                        OptionalPhaseDatePicker(
+                            label = "Ngày bắt đầu hoàng thể",
+                            value = editLutealStart,
+                            defaultDate = prediction.autoLutealStart,
+                            onChange = { editLutealStart = it }
+                        )
+                    }
+
+                    // 6. PMS Window
+                    PhaseAccordionCard(
+                        title = "⚡ Tiền kinh nguyệt (PMS)",
+                        summary = if (editPmsStart.isNotBlank()) "Bắt đầu: $editPmsStart" else "Mặc định: ${prediction.autoPmsStart.format(ddMmFmt)}",
+                        isCustom = editPmsStart.isNotBlank(),
+                        expanded = expandedSet["PMS"] == true,
+                        onToggle = { expandedSet["PMS"] = !(expandedSet["PMS"] ?: false) }
+                    ) {
+                        OptionalPhaseDatePicker(
+                            label = "Ngày bắt đầu PMS",
+                            value = editPmsStart,
+                            defaultDate = prediction.autoPmsStart,
+                            onChange = { editPmsStart = it }
+                        )
+                    }
+
+                    // 7. Next Expected Period
+                    PhaseAccordionCard(
+                        title = "📅 Dự kiến kỳ tới",
+                        summary = if (editUpcomingDate.isNotBlank()) "Đã chọn: $editUpcomingDate" else "Mặc định: ${prediction.autoNextPeriodStart.format(ddMmFmt)}",
+                        isCustom = editUpcomingDate.isNotBlank(),
+                        expanded = expandedSet["UPCOMING"] == true,
+                        onToggle = { expandedSet["UPCOMING"] = !(expandedSet["UPCOMING"] ?: false) }
+                    ) {
+                        OptionalPhaseDatePicker(
+                            label = "Ngày dự kiến kỳ tới",
+                            value = editUpcomingDate,
+                            defaultDate = prediction.autoNextPeriodStart,
+                            onChange = { editUpcomingDate = it }
+                        )
+                    }
+
+                    if (prediction.customPhaseCount > 0) {
+                        TextButton(
+                            onClick = {
+                                actionBusy = true
+                                scope.launch {
+                                    container.api.performCyclePeriodAction(
+                                        action = "reset_phases",
+                                        resetUpcoming = true
+                                    ).onSuccess { resp ->
+                                        applyCycleResponse(resp)
+                                        showPhasesDialog = false
+                                        statusBannerMsg = "Đã đặt lại tất cả các giai đoạn về mặc định tự động!"
+                                    }.onFailure { statusBannerMsg = it.message }
+                                    actionBusy = false
+                                }
+                            },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("🔄 Đặt lại tất cả về mặc định tự động", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.danger)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !actionBusy,
+                    onClick = {
+                        actionBusy = true
+                        val nextOverrides = CyclePhaseOverrides(
+                            follicularStart = editFollicularStart,
+                            fertileStart = editFertileStart,
+                            fertileEnd = editFertileEnd,
+                            ovulationDate = editOvulationDate,
+                            lutealStart = editLutealStart,
+                            pmsStart = editPmsStart,
+                            currentPhase = editCurrentPhase,
+                            menstrualStage = editMenstrualStage,
+                            ovulationSignal = editOvulationSignal,
+                        )
+                        val mappedFlow = if (editMenstrualStage.isNotBlank()) {
+                            CycleCalculator.MENSTRUAL_STAGES.firstOrNull { it.first == editMenstrualStage }?.third
+                        } else null
+                        scope.launch {
+                            container.api.performCyclePeriodAction(
+                                action = "update_phases",
+                                lastPeriodStart = editPeriodStart,
+                                lastPeriodEnd = if (editBleedingNow) "" else editPeriodEnd,
+                                periodIsActive = editBleedingNow,
+                                expectedDate = editUpcomingDate,
+                                phaseOverrides = nextOverrides,
+                                todayFlowLevel = mappedFlow,
+                            ).onSuccess { resp ->
+                                if (!editBleedingNow) {
+                                    PeriodSelfCareReminder.stopWhenPeriodEnded(context)
+                                }
+                                applyCycleResponse(resp)
+                                showPhasesDialog = false
+                                statusBannerMsg = "Đã cập nhật các giai đoạn chu kỳ (mục không chỉnh giữ mặc định)!"
+                            }.onFailure { statusBannerMsg = it.message }
+                            actionBusy = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                ) {
+                    Text("Lưu thay đổi", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPhasesDialog = false }) { Text("Hủy") }
+            }
         )
     }
 
@@ -2407,6 +2965,111 @@ private fun DateStepperRow(
                 .background(palette.accent.copy(alpha = 0.12f), CircleShape)
         ) {
             Icon(Icons.Default.Add, contentDescription = "Tăng 1 ngày", tint = palette.accent, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun PhaseAccordionCard(
+    title: String,
+    summary: String,
+    isCustom: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val palette = LocalHlyPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.45f))
+            .border(
+                1.dp,
+                if (isCustom) palette.accent.copy(alpha = 0.55f) else palette.textSecondary.copy(alpha = 0.16f),
+                RoundedCornerShape(14.dp)
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggle() },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                Text(title, fontSize = 12.6.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                Text(summary, fontSize = 11.sp, color = if (isCustom) palette.accent else palette.textSecondary)
+            }
+            Box(
+                modifier = Modifier
+                    .background(
+                        if (isCustom) palette.accent.copy(alpha = 0.16f) else palette.textSecondary.copy(alpha = 0.10f),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = if (isCustom) "Tự chỉnh" else "Mặc định",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isCustom) palette.accent else palette.textSecondary
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionalPhaseDatePicker(
+    label: String,
+    value: String,
+    defaultDate: LocalDate,
+    onChange: (String) -> Unit,
+) {
+    val palette = LocalHlyPalette.current
+    if (value.isBlank()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Đang dùng mặc định: $defaultDate",
+                fontSize = 11.5.sp,
+                color = palette.textSecondary,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = { onChange(defaultDate.toString()) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text("Tự chỉnh", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.accent)
+            }
+        }
+    } else {
+        DateStepperRow(label = label, dateIso = value, onDateChange = onChange)
+        TextButton(
+            onClick = { onChange("") },
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+        ) {
+            Text("↩ Giữ mặc định ($defaultDate)", fontSize = 11.sp, color = palette.textSecondary)
         }
     }
 }

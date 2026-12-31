@@ -393,6 +393,16 @@ class AppContainer(val context: Context) {
                                     "factors_updated" -> "$partnerName vừa cập nhật yếu tố chu kỳ 🌸" to
                                         if (factors.isNotEmpty()) "Yếu tố ảnh hưởng: ${factors.joinToString(", ")}"
                                         else "Đã xóa các yếu tố bên ngoài ảnh hưởng chu kỳ"
+                                    "phases_updated" -> {
+                                        val updatedLabels = (payload?.get("updatedPhaseLabels") as? JsonArray)
+                                            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                            .orEmpty()
+                                        "$partnerName vừa cập nhật giai đoạn chu kỳ 🌸" to
+                                            if (updatedLabels.isNotEmpty()) "Đã cập nhật: ${updatedLabels.joinToString(", ")}"
+                                            else "Chạm để xem lịch và các giai đoạn mới nhất"
+                                    }
+                                    "phases_reset" -> "$partnerName đã đặt lại giai đoạn mặc định 🌸" to
+                                        "Chu kỳ đã quay về tính toán tự động theo lịch sử"
                                     else -> "$partnerName vừa cập nhật kỳ kinh 🌸" to buildString {
                                         append("Kỳ gần nhất: $start")
                                         if (len != null && len > 0) append(" • Chu kỳ TB $len ngày")

@@ -277,9 +277,16 @@ class CycleSummaryWidget : GlanceAppWidget() {
                 "Nhắn hỏi thăm $partnerName một câu ngọt ngào"
             }
         } else if (isFemale) {
-            heroText = if (pred.isCurrentlyBleeding) "Kỳ ngày ${pred.currentPeriodDay}" else "Ngày ${pred.currentDayOfCycle}"
+            heroText = when {
+                pred.hasManualPhaseOverride -> phaseShort
+                pred.isCurrentlyBleeding -> "Kỳ ngày ${pred.currentPeriodDay}"
+                else -> "Ngày ${pred.currentDayOfCycle}"
+            }
             subLine = when {
-                pred.isCurrentlyBleeding -> "Đang hành kinh"
+                pred.hasManualPhaseOverride -> "Tự cập nhật • Ngày ${pred.currentDayOfCycle}"
+                pred.isCurrentlyBleeding ->
+                    if (pred.menstrualStageLabelVi.isNotBlank()) pred.menstrualStageLabelVi.substringAfter(" ")
+                    else "Đang hành kinh"
                 pred.isDueToday -> "Dự kiến hôm nay (±${pred.variationDays}n)"
                 pred.isLate -> "Chậm ${pred.lateDays} ngày (±${pred.variationDays}n)"
                 else -> "Còn ~${pred.daysUntilNextPeriod} ngày (±${pred.variationDays}n)"

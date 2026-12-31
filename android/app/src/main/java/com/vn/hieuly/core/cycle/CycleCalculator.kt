@@ -13,7 +13,12 @@ enum class CyclePhase(val titleVi: String, val colorHex: Long) {
     FERTILE("Cửa sổ dễ thụ thai", 0xFF10B981),
     OVULATION("Ngày rụng trứng", 0xFF06B6D4),
     LUTEAL("Giai đoạn hoàng thể", 0xFFA78BFA),
-    PMS("Tiền kinh nguyệt (PMS)", 0xFFF59E0B),
+    PMS("Tiền kinh nguyệt (PMS)", 0xFFF59E0B);
+
+    companion object {
+        fun fromKeyOrNull(key: String): CyclePhase? =
+            entries.firstOrNull { it.name.equals(key.trim(), ignoreCase = true) }
+    }
 }
 
 data class PhaseCareGuide(
@@ -31,10 +36,18 @@ data class CyclePrediction(
     val forecastWindowStart: LocalDate,
     val forecastWindowEnd: LocalDate,
     val variationDays: Int,
+    val follicularStart: LocalDate,
+    val autoFollicularStart: LocalDate,
     val ovulationDay: LocalDate,
+    val autoOvulationDay: LocalDate,
     val fertileStart: LocalDate,
+    val autoFertileStart: LocalDate,
     val fertileEnd: LocalDate,
+    val autoFertileEnd: LocalDate,
+    val lutealStart: LocalDate,
+    val autoLutealStart: LocalDate,
     val pmsStart: LocalDate,
+    val autoPmsStart: LocalDate,
     val phase: CyclePhase,
     val dailyTipForHer: String,
     val partnerCareTip: String,
@@ -46,6 +59,10 @@ data class CyclePrediction(
     val lateDays: Int = 0,
     val isWithinIrregularWindow: Boolean = false,
     val hasManualUpcomingOverride: Boolean = false,
+    val hasManualPhaseOverride: Boolean = false,
+    val menstrualStageLabelVi: String = "",
+    val ovulationSignalLabelVi: String = "",
+    val customPhaseCount: Int = 0,
     val regularityLabelVi: String = "Đều đặn",
     val minCycleLen: Int = 28,
     val maxCycleLen: Int = 28,
@@ -59,6 +76,7 @@ enum class CycleDayKind {
     SPOTTING,
     FERTILE,
     OVULATION,
+    PMS,
 }
 
 object CycleCalculator {
@@ -72,6 +90,27 @@ object CycleCalculator {
         "🏃‍♀️" to "Tập luyện nặng",
         "🧊" to "Đồ lạnh / Caffeine",
     )
+
+    val MENSTRUAL_STAGES: List<Triple<String, String, Int>> = listOf(
+        Triple("spotting", "🩸 Máu báo / Báo hiệu", 1),
+        Triple("starting", "💧 Bắt đầu ra kinh", 2),
+        Triple("heavy", "🔴 Ngày ra nhiều", 4),
+        Triple("tapering", "🌸 Giảm dần", 2),
+        Triple("ending", "✨ Sắp sạch", 1),
+    )
+
+    val OVULATION_SIGNALS: List<Pair<String, String>> = listOf(
+        "opk_pos" to "Que thử (+)",
+        "mucus" to "Dịch nhầy",
+        "pain" to "Đau nhẹ 1 bên",
+        "bbt" to "Tăng thân nhiệt",
+    )
+
+    fun menstrualStageLabelVi(key: String): String =
+        MENSTRUAL_STAGES.firstOrNull { it.first.equals(key, ignoreCase = true) }?.second.orEmpty()
+
+    fun ovulationSignalLabelVi(key: String): String =
+        OVULATION_SIGNALS.firstOrNull { it.first.equals(key, ignoreCase = true) }?.second.orEmpty()
 
     fun parseDate(iso: String): LocalDate =
         runCatching { LocalDate.parse(iso.take(10)) }.getOrElse { LocalDate.now().minusDays(10) }
@@ -170,10 +209,10 @@ object CycleCalculator {
     }
 
     /**
-     * Irregular-aware menstrual prediction:
+     * Irregular-aware & multi-phase-editable menstrual prediction:
+     * - Respects per-phase manual overrides (Kỳ kinh, Nang trứng, Dễ thụ thai, Rụng trứng, Hoàng thể, PMS, Kỳ tới).
+     * - Any phase NOT explicitly updated stays 100% automatic default.
      * - NEVER wraps an overdue/late unconfirmed period back to Day 1 via `% cycleLength`.
-     * - Honors real active/ended status (`periodIsActive` / `lastPeriodEnd`) and manual upcoming overrides (`expectedNextOverride`).
-     * - Computes flexible forecast window (`±variationDays`) and historical cycle spread from `periods`.
      */
     fun predict(
         profile: CycleProfile,
@@ -186,6 +225,7 @@ object CycleCalculator {
         val periodLen = profile.periodLength.coerceIn(2, 10)
         val lutealLen = profile.lutealLength.coerceIn(10, 18)
         val variationDays = if (profile.irregularMode) profile.cycleVariationDays.coerceIn(1, 10) else 1
+        val ov = profile.phaseOverrides
 
         val daysSinceStart = ChronoUnit.DAYS.between(lastStart, today).toInt()
         val currentDay = (daysSinceStart + 1).coerceAtLeast(1)
@@ -200,29 +240,61 @@ object CycleCalculator {
         val needsEndPeriodConfirm = profile.periodIsActive && daysSinceStart >= periodLen + 1
 
         val autoNextStart = lastStart.plusDays(cycleLen.toLong())
-        val overrideDate = parseDateOrNull(profile.expectedNextOverride)
+        val overrideNextDate = parseDateOrNull(profile.expectedNextOverride)
             ?.takeIf { ChronoUnit.DAYS.between(lastStart, it) >= 12 }
-        val nextPeriodStart = overrideDate ?: autoNextStart
-        val hasManualOverride = overrideDate != null
+        val nextPeriodStart = overrideNextDate ?: autoNextStart
+        val hasManualOverride = overrideNextDate != null
 
         val forecastWindowStart = nextPeriodStart.minusDays(variationDays.toLong())
         val forecastWindowEnd = nextPeriodStart.plusDays(variationDays.toLong())
+
+        // Helper: accept a manual phase date override only if it belongs reasonably to this cycle
+        val maxReasonableDate = maxOf(autoNextStart, nextPeriodStart).plusDays(21)
+        fun validOverrideDate(iso: String): LocalDate? =
+            parseDateOrNull(iso)?.takeIf { !it.isBefore(lastStart) && !it.isAfter(maxReasonableDate) }
+
+        val periodEffectiveEnd = lastEnd ?: lastStart.plusDays((periodLen - 1).toLong())
+        val autoFollicularStart = periodEffectiveEnd.plusDays(1)
+        val follicularOv = validOverrideDate(ov.follicularStart)
+        val follicularStart = follicularOv ?: autoFollicularStart
+
+        val autoOvulationDay = nextPeriodStart.minusDays(lutealLen.toLong())
+        val ovulationOv = validOverrideDate(ov.ovulationDate)
+        val ovulationDay = ovulationOv ?: autoOvulationDay
+
+        val autoFertileStart = ovulationDay.minusDays(5)
+        val autoFertileEnd = ovulationDay.plusDays(1)
+        val fertileStartOv = validOverrideDate(ov.fertileStart)
+        val fertileEndOv = validOverrideDate(ov.fertileEnd)
+        val fertileStart = fertileStartOv ?: autoFertileStart
+        val fertileEnd = (fertileEndOv ?: autoFertileEnd).let { if (it.isBefore(fertileStart)) fertileStart else it }
+
+        val autoLutealStart = maxOf(fertileEnd, ovulationDay).plusDays(1)
+        val lutealOv = validOverrideDate(ov.lutealStart)
+        val lutealStart = lutealOv ?: autoLutealStart
+
+        val autoPmsStart = nextPeriodStart.minusDays(5)
+        val pmsOv = validOverrideDate(ov.pmsStart)
+        val pmsStart = pmsOv ?: autoPmsStart
+
+        val manualCurrentPhase = CyclePhase.fromKeyOrNull(ov.currentPhase)
+        val customPhaseCount = listOfNotNull(
+            overrideNextDate,
+            follicularOv,
+            fertileStartOv ?: fertileEndOv,
+            ovulationOv,
+            lutealOv,
+            pmsOv,
+            manualCurrentPhase,
+            ov.menstrualStage.takeIf { it.isNotBlank() },
+        ).size
 
         val rawDaysUntilNext = ChronoUnit.DAYS.between(today, nextPeriodStart).toInt()
         val isDueToday = !isCurrentlyBleeding && rawDaysUntilNext == 0
         val isLate = !isCurrentlyBleeding && rawDaysUntilNext < 0
         val lateDays = if (isLate) -rawDaysUntilNext else 0
-        val daysUntilNext = if (isCurrentlyBleeding) {
-            rawDaysUntilNext.coerceAtLeast(0)
-        } else {
-            rawDaysUntilNext.coerceAtLeast(0)
-        }
+        val daysUntilNext = rawDaysUntilNext.coerceAtLeast(0)
         val isWithinIrregularWindow = profile.irregularMode && abs(rawDaysUntilNext) <= variationDays
-
-        val ovulationDay = nextPeriodStart.minusDays(lutealLen.toLong())
-        val fertileStart = ovulationDay.minusDays(5)
-        val fertileEnd = ovulationDay.plusDays(1)
-        val pmsStart = nextPeriodStart.minusDays(5)
 
         val validGaps = periods.mapNotNull { it.cycleLengthDays.takeIf { d -> d in 18..60 } }
         val minCycleLen = validGaps.minOrNull() ?: (cycleLen - variationDays).coerceAtLeast(20)
@@ -235,12 +307,14 @@ object CycleCalculator {
             else -> "Không đều ($minCycleLen–$maxCycleLen ngày)"
         }
 
-        val phase = when {
+        val phase = manualCurrentPhase ?: when {
             isCurrentlyBleeding -> CyclePhase.MENSTRUAL
             isDueToday || isLate -> CyclePhase.PMS
             today == ovulationDay -> CyclePhase.OVULATION
             !today.isBefore(fertileStart) && !today.isAfter(fertileEnd) -> CyclePhase.FERTILE
             !today.isBefore(pmsStart) && today.isBefore(nextPeriodStart) -> CyclePhase.PMS
+            lutealOv != null && !today.isBefore(lutealStart) && today.isBefore(pmsStart) -> CyclePhase.LUTEAL
+            follicularOv != null && !today.isBefore(follicularStart) && today.isBefore(fertileStart) -> CyclePhase.FOLLICULAR
             today.isBefore(fertileStart) -> CyclePhase.FOLLICULAR
             else -> CyclePhase.LUTEAL
         }
@@ -249,22 +323,40 @@ object CycleCalculator {
             " (yếu tố ghi nhận: ${profile.cycleFactors.take(2).joinToString(", ")})"
         } else ""
 
+        val stageLabel = menstrualStageLabelVi(ov.menstrualStage)
+        val ovSignalLabel = ovulationSignalLabelVi(ov.ovulationSignal)
+
         val (herTip, partnerTip) = when {
+            manualCurrentPhase != null -> when (manualCurrentPhase) {
+                CyclePhase.MENSTRUAL -> "Bạn đang tự đánh dấu ở giai đoạn đèn đỏ${if (stageLabel.isNotBlank()) " ($stageLabel)" else ""}. Giữ ấm bụng, uống ấm và nghỉ ngơi nhé 🌸" to
+                    "Người ấy đang ở giai đoạn đèn đỏ — chuẩn bị trà gừng ấm, túi chườm và ôm thật nhiều nhé ❤️"
+                CyclePhase.OVULATION -> "Bạn đang đánh dấu ngày rụng trứng${if (ovSignalLabel.isNotBlank()) " ($ovSignalLabel)" else ""}. Lắng nghe cơ thể và uống đủ nước nhé!" to
+                    "Người ấy đang ở ngày rụng trứng — dành lời khen ngọt ngào và ở bên người ấy nhiều hơn nhé."
+                CyclePhase.FERTILE -> "Bạn đang đánh dấu cửa sổ dễ thụ thai. Giữ tinh thần thoải mái và nghỉ ngơi đều nhé." to
+                    "Giai đoạn nhạy cảm và dễ thụ thai — hãy nhẹ nhàng, tinh tế và quan tâm hơn nhé."
+                CyclePhase.PMS -> "Bạn đang đánh dấu giai đoạn tiền kinh (PMS). Nghỉ sớm, ăn nhẹ và giảm căng thẳng nhé 💕" to
+                    "Người ấy đang ở giai đoạn PMS — kiên nhẫn, chiều chuộng thêm một chút và chuẩn bị đồ ấm nhé ❤️"
+                CyclePhase.FOLLICULAR -> "Bạn đang đánh dấu giai đoạn nang trứng — năng lượng đang hồi phục dần rồi!" to
+                    "Người ấy đang ở giai đoạn nang trứng — rủ đi ăn ngon hoặc hẹn hò nhẹ nhàng nhé!"
+                CyclePhase.LUTEAL -> "Bạn đang đánh dấu giai đoạn hoàng thể — uống đủ nước ấm, hạn chế đồ mặn và ngủ sớm." to
+                    "Người ấy đang ở giai đoạn hoàng thể — lắng nghe và quan tâm dịu dàng mỗi ngày nhé."
+            }
             isCurrentlyBleeding -> {
                 val pTip = if (needsEndPeriodConfirm) {
                     "Đã sang ngày thứ $currentPeriodDay của kỳ kinh — nếu đã hết hãy bấm 'Đã sạch kinh' để lưu chính xác độ dài kỳ này nhé ✨"
                 } else {
-                    "Ngày thứ $currentPeriodDay của kỳ kinh • Giữ ấm bụng, uống nước ấm, thay băng mỗi 3–4 giờ và nghỉ ngơi sớm nhé 🌸"
+                    val stageSuffix = if (stageLabel.isNotBlank()) " ($stageLabel)" else ""
+                    "Ngày thứ $currentPeriodDay của kỳ kinh$stageSuffix • Giữ ấm bụng, uống nước ấm, thay băng mỗi 3–4 giờ và nghỉ ngơi sớm nhé 🌸"
                 }
                 pTip to "Người ấy đang đến tháng (ngày $currentPeriodDay)! Chuẩn bị trà gừng ấm, túi chườm, đồ ngọt và ôm thật nhiều nhé ❤️"
             }
             isDueToday -> {
-                "Hôm nay là ngày dự kiến đến tháng (khung dao động ±$variationDays ngày). Nhấn 'Bắt đầu đến tháng' ngay khi có kinh hoặc cập nhật tình trạng kỳ tới nhé!" to
+                "Hôm nay là ngày dự kiến đến tháng (khung dao động ±$variationDays ngày). Nhấn 'Bắt đầu đến tháng' ngay khi có kinh hoặc cập nhật các giai đoạn nhé!" to
                     "Hôm nay dự kiến đầu kỳ của người ấy — chuẩn bị sẵn đồ ấm, băng dự phòng và hỏi thăm thật dịu dàng nhé ❤️"
             }
             isLate -> {
                 val herLate = if (isWithinIrregularWindow) {
-                    "Chậm $lateDays ngày so với mốc giữa, nhưng vẫn nằm trong khung dao động ±$variationDays ngày của bạn$factorText. Bạn có thể bấm 'Bắt đầu đến tháng' hoặc dời lịch kỳ tới bất cứ lúc nào."
+                    "Chậm $lateDays ngày so với mốc giữa, nhưng vẫn nằm trong khung dao động ±$variationDays ngày của bạn$factorText. Bạn có thể cập nhật tình trạng kỳ tới hoặc các giai đoạn bất cứ lúc nào."
                 } else {
                     "Kỳ kinh đang trễ $lateDays ngày so với dự kiến$factorText. Hãy ngủ sớm, giảm căng thẳng và cập nhật tình trạng kỳ tới nhé."
                 }
@@ -275,7 +367,7 @@ object CycleCalculator {
                 "Người ấy đang vui vẻ và tràn đầy năng lượng — rủ đi ăn ngon hoặc hẹn hò cuối tuần đi nào!"
             phase == CyclePhase.FERTILE -> "Cửa sổ dễ thụ thai • Lắng nghe cơ thể, uống đủ nước và giữ tinh thần thoải mái." to
                 "Giai đoạn nhạy cảm và dễ thụ thai — hãy nhẹ nhàng, tinh tế và quan tâm hơn nhé."
-            phase == CyclePhase.OVULATION -> "Hôm nay là ngày rụng trứng dự kiến (có thể dịch chuyển nếu chu kỳ dao động)." to
+            phase == CyclePhase.OVULATION -> "Hôm nay là ngày rụng trứng${if (ovSignalLabel.isNotBlank()) " ($ovSignalLabel)" else " dự kiến"}." to
                 "Ngày rụng trứng dự kiến — dành lời khen ngọt ngào và ở bên người ấy nhiều hơn nhé."
             phase == CyclePhase.LUTEAL -> "Giai đoạn hoàng thể • Uống đủ nước ấm, hạn chế đồ quá mặn và ngủ sớm." to
                 "Chuẩn bị tinh thần lắng nghe và chiều chuộng người ấy thêm một chút mỗi ngày."
@@ -291,10 +383,18 @@ object CycleCalculator {
             forecastWindowStart = forecastWindowStart,
             forecastWindowEnd = forecastWindowEnd,
             variationDays = variationDays,
+            follicularStart = follicularStart,
+            autoFollicularStart = autoFollicularStart,
             ovulationDay = ovulationDay,
+            autoOvulationDay = autoOvulationDay,
             fertileStart = fertileStart,
+            autoFertileStart = autoFertileStart,
             fertileEnd = fertileEnd,
+            autoFertileEnd = autoFertileEnd,
+            lutealStart = lutealStart,
+            autoLutealStart = autoLutealStart,
             pmsStart = pmsStart,
+            autoPmsStart = autoPmsStart,
             phase = phase,
             dailyTipForHer = herTip,
             partnerCareTip = partnerTip,
@@ -306,6 +406,10 @@ object CycleCalculator {
             lateDays = lateDays,
             isWithinIrregularWindow = isWithinIrregularWindow,
             hasManualUpcomingOverride = hasManualOverride,
+            hasManualPhaseOverride = manualCurrentPhase != null,
+            menstrualStageLabelVi = stageLabel,
+            ovulationSignalLabelVi = ovSignalLabel,
+            customPhaseCount = customPhaseCount,
             regularityLabelVi = regularityLabelVi,
             minCycleLen = minCycleLen,
             maxCycleLen = maxCycleLen,
@@ -314,10 +418,8 @@ object CycleCalculator {
     }
 
     /**
-     * Classifies a calendar date for highlighting without modular `% cycleLength` false-period bugs:
-     * - Past/today dates highlight ACTUAL_PERIOD strictly from real recorded `periods`, active bleeding, or `logs` with `flowLevel >= 2`.
-     * - `flowLevel == 1` highlights as `SPOTTING` (máu báo / ra chút).
-     * - Future predicted periods & ovulation anchor cleanly from `effectiveUpcomingStart` (never painting overdue unconfirmed past days red).
+     * Classifies a calendar date honoring real period episodes, daily logs, and per-phase manual overrides.
+     * Untouched phases remain strictly at automatic defaults and overdue unconfirmed past days are never painted red.
      */
     fun dayKind(
         date: LocalDate,
@@ -331,6 +433,7 @@ object CycleCalculator {
         val cycleLen = profile.cycleLength.coerceIn(20, 48)
         val periodLen = profile.periodLength.coerceIn(2, 10)
         val lutealLen = profile.lutealLength.coerceIn(10, 18)
+        val ov = profile.phaseOverrides
 
         // 1. Check daily log flow on this exact date
         val dateIso = date.toString()
@@ -367,7 +470,6 @@ object CycleCalculator {
                 }
             }
         } else {
-            // Fallback when periods list isn't loaded (e.g. legacy cached widget)
             if (lastEnd != null) {
                 if (!date.isBefore(lastStart) && !date.isAfter(lastEnd)) {
                     return CycleDayKind.ACTUAL_PERIOD
@@ -387,17 +489,28 @@ object CycleCalculator {
             return CycleDayKind.SPOTTING
         }
 
-        // 3. Current cycle ovulation & fertile window (between lastStart and expected next period)
+        // 3. Current cycle ovulation, fertile window & PMS (honoring manual per-phase overrides!)
         val autoNext = lastStart.plusDays(cycleLen.toLong())
         val overrideNext = parseDateOrNull(profile.expectedNextOverride)
             ?.takeIf { ChronoUnit.DAYS.between(lastStart, it) >= 12 }
         val expectedNext = overrideNext ?: autoNext
-        val currentCycleOvulation = expectedNext.minusDays(lutealLen.toLong())
-        if (currentCycleOvulation.isAfter(lastStart.plusDays((periodLen - 1).toLong()))) {
-            if (date == currentCycleOvulation) return CycleDayKind.OVULATION
-            if (!date.isBefore(currentCycleOvulation.minusDays(5)) && !date.isAfter(currentCycleOvulation.plusDays(1))) {
-                return CycleDayKind.FERTILE
-            }
+        val maxReasonableDate = maxOf(autoNext, expectedNext).plusDays(21)
+        fun validOverrideDate(iso: String): LocalDate? =
+            parseDateOrNull(iso)?.takeIf { !it.isBefore(lastStart) && !it.isAfter(maxReasonableDate) }
+
+        val currentCycleOvulation = validOverrideDate(ov.ovulationDate) ?: expectedNext.minusDays(lutealLen.toLong())
+        val fertileStart = validOverrideDate(ov.fertileStart) ?: currentCycleOvulation.minusDays(5)
+        val fertileEnd = (validOverrideDate(ov.fertileEnd) ?: currentCycleOvulation.plusDays(1))
+            .let { if (it.isBefore(fertileStart)) fertileStart else it }
+        val pmsStart = validOverrideDate(ov.pmsStart) ?: expectedNext.minusDays(5)
+        val hasManualPms = validOverrideDate(ov.pmsStart) != null
+
+        if (date == currentCycleOvulation) return CycleDayKind.OVULATION
+        if (!date.isBefore(fertileStart) && !date.isAfter(fertileEnd)) {
+            return CycleDayKind.FERTILE
+        }
+        if (hasManualPms && !date.isBefore(pmsStart) && date.isBefore(expectedNext)) {
+            return CycleDayKind.PMS
         }
 
         // 4. Future predicted periods & ovulation cycles (anchored cleanly so overdue past days are NEVER falsely red!)

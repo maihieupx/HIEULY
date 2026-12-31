@@ -1046,6 +1046,12 @@ object WidgetStore {
                     numPaint.color = if (hasBg) Color.WHITE else Color.rgb(18, 66, 49)
                     numPaint.isFakeBoldText = true
                 }
+                CycleDayKind.PMS -> {
+                    circlePaint.color = if (hasBg) Color.argb(120, 245, 158, 11) else Color.argb(85, 245, 158, 11)
+                    canvas.drawCircle(cx, cy, radius, circlePaint)
+                    numPaint.color = if (hasBg) Color.WHITE else Color.rgb(120, 53, 15)
+                    numPaint.isFakeBoldText = true
+                }
                 CycleDayKind.NORMAL -> {
                     numPaint.color = primaryText
                     numPaint.isFakeBoldText = isToday

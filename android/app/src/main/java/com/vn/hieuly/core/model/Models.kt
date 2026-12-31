@@ -215,6 +215,33 @@ data class PinResponse(val isPinned: Boolean = false)
 data class MediaUploadResponse(val key: String, val url: String)
 
 @Serializable
+data class CyclePhaseOverrides(
+    val follicularStart: String = "",
+    val fertileStart: String = "",
+    val fertileEnd: String = "",
+    val ovulationDate: String = "",
+    val lutealStart: String = "",
+    val pmsStart: String = "",
+    val currentPhase: String = "",
+    val currentPhaseSetDate: String = "",
+    val menstrualStage: String = "",
+    val ovulationSignal: String = "",
+    val note: String = "",
+) {
+    val hasAnyOverride: Boolean
+        get() = follicularStart.isNotBlank() ||
+            fertileStart.isNotBlank() ||
+            fertileEnd.isNotBlank() ||
+            ovulationDate.isNotBlank() ||
+            lutealStart.isNotBlank() ||
+            pmsStart.isNotBlank() ||
+            currentPhase.isNotBlank() ||
+            menstrualStage.isNotBlank() ||
+            ovulationSignal.isNotBlank() ||
+            note.isNotBlank()
+}
+
+@Serializable
 data class CycleProfile(
     val coupleId: String = "",
     val trackerUserId: String = "",
@@ -230,6 +257,7 @@ data class CycleProfile(
     val irregularMode: Boolean = true,
     val cycleVariationDays: Int = 3,
     val cycleFactors: List<String> = emptyList(),
+    val phaseOverrides: CyclePhaseOverrides = CyclePhaseOverrides(),
     val updatedAt: Long = 0L,
 )
 

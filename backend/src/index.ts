@@ -1445,6 +1445,7 @@ async function ensureCycleSchema(db: D1Database): Promise<void> {
     `ALTER TABLE cycle_profiles ADD COLUMN irregular_mode INTEGER NOT NULL DEFAULT 1`,
     `ALTER TABLE cycle_profiles ADD COLUMN cycle_variation_days INTEGER NOT NULL DEFAULT 3`,
     `ALTER TABLE cycle_profiles ADD COLUMN cycle_factors_json TEXT NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE cycle_profiles ADD COLUMN phase_overrides_json TEXT NOT NULL DEFAULT '{}'`,
     `ALTER TABLE cycle_logs ADD COLUMN pain_level INTEGER NOT NULL DEFAULT 0`,
     `ALTER TABLE cycle_logs ADD COLUMN mood_tags_json TEXT NOT NULL DEFAULT '[]'`,
     `ALTER TABLE cycle_logs ADD COLUMN factors_json TEXT NOT NULL DEFAULT '[]'`,
@@ -1479,8 +1480,82 @@ function isoAddDays(baseIso: string, deltaDays: number): string {
   return new Date(ms + deltaDays * 24 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
+const VALID_CYCLE_PHASES = new Set(["MENSTRUAL", "FOLLICULAR", "FERTILE", "OVULATION", "LUTEAL", "PMS"]);
+const VALID_MENSTRUAL_STAGES = new Set(["spotting", "starting", "heavy", "tapering", "ending"]);
+const VALID_OVULATION_SIGNALS = new Set(["opk_pos", "mucus", "pain", "bbt"]);
+
+interface CyclePhaseOverridesDto {
+  follicularStart: string;
+  fertileStart: string;
+  fertileEnd: string;
+  ovulationDate: string;
+  lutealStart: string;
+  pmsStart: string;
+  currentPhase: string;
+  currentPhaseSetDate: string;
+  menstrualStage: string;
+  ovulationSignal: string;
+  note: string;
+}
+
+function emptyPhaseOverrides(): CyclePhaseOverridesDto {
+  return {
+    follicularStart: "",
+    fertileStart: "",
+    fertileEnd: "",
+    ovulationDate: "",
+    lutealStart: "",
+    pmsStart: "",
+    currentPhase: "",
+    currentPhaseSetDate: "",
+    menstrualStage: "",
+    ovulationSignal: "",
+    note: "",
+  };
+}
+
+function sanitizeIsoDate(raw: unknown): string {
+  const s = String(raw || "").trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + "T00:00:00Z")) ? s : "";
+}
+
+function parsePhaseOverrides(raw: unknown): CyclePhaseOverridesDto {
+  const out = emptyPhaseOverrides();
+  try {
+    const obj = typeof raw === "string" ? JSON.parse(raw || "{}") : (raw as Record<string, unknown>);
+    if (!obj || typeof obj !== "object") return out;
+    out.follicularStart = sanitizeIsoDate((obj as Record<string, unknown>).follicularStart);
+    out.fertileStart = sanitizeIsoDate((obj as Record<string, unknown>).fertileStart);
+    out.fertileEnd = sanitizeIsoDate((obj as Record<string, unknown>).fertileEnd);
+    out.ovulationDate = sanitizeIsoDate((obj as Record<string, unknown>).ovulationDate);
+    out.lutealStart = sanitizeIsoDate((obj as Record<string, unknown>).lutealStart);
+    out.pmsStart = sanitizeIsoDate((obj as Record<string, unknown>).pmsStart);
+    const cp = String((obj as Record<string, unknown>).currentPhase || "").trim().toUpperCase();
+    out.currentPhase = VALID_CYCLE_PHASES.has(cp) ? cp : "";
+    out.currentPhaseSetDate = out.currentPhase ? sanitizeIsoDate((obj as Record<string, unknown>).currentPhaseSetDate) : "";
+    const ms = String((obj as Record<string, unknown>).menstrualStage || "").trim().toLowerCase();
+    out.menstrualStage = VALID_MENSTRUAL_STAGES.has(ms) ? ms : "";
+    const os = String((obj as Record<string, unknown>).ovulationSignal || "").trim().toLowerCase();
+    out.ovulationSignal = VALID_OVULATION_SIGNALS.has(os) ? os : "";
+    out.note = String((obj as Record<string, unknown>).note || "").trim().slice(0, 200);
+  } catch {
+    return out;
+  }
+  return out;
+}
+
 function formatCycleProfileDto(profile: Record<string, unknown>, includePrivateFactors: boolean) {
   const shareSymptoms = Number(profile.share_symptoms ?? 1) === 1;
+  const allowPrivate = includePrivateFactors || shareSymptoms;
+  const parsedOverrides = parsePhaseOverrides(profile.phase_overrides_json);
+  const phaseOverrides: CyclePhaseOverridesDto = allowPrivate
+    ? parsedOverrides
+    : {
+        ...parsedOverrides,
+        menstrualStage: "",
+        ovulationSignal: "",
+        note: "",
+      };
   return {
     coupleId: String(profile.couple_id),
     trackerUserId: String(profile.tracker_user_id),
@@ -1495,7 +1570,8 @@ function formatCycleProfileDto(profile: Record<string, unknown>, includePrivateF
     shareSymptoms,
     irregularMode: Number(profile.irregular_mode ?? 1) === 1,
     cycleVariationDays: Math.min(12, Math.max(1, Number(profile.cycle_variation_days || 3))),
-    cycleFactors: includePrivateFactors || shareSymptoms ? parseJsonStringArray(profile.cycle_factors_json) : [],
+    cycleFactors: allowPrivate ? parseJsonStringArray(profile.cycle_factors_json) : [],
+    phaseOverrides,
     updatedAt: Number(profile.updated_at || Date.now()),
   };
 }
@@ -1861,11 +1937,18 @@ app.post("/api/cycle/period-action", async (c) => {
     factors?: string[];
     irregularMode?: boolean;
     note?: string;
+    lastPeriodStart?: string;
+    lastPeriodEnd?: string;
+    periodIsActive?: boolean;
+    phaseOverrides?: Record<string, unknown>;
+    resetUpcoming?: boolean;
+    todayFlowLevel?: number;
   };
   const action = (body.action || "").trim();
   const targetDate = (body.date || todayIso()).slice(0, 10);
   const now = Date.now();
   let eventKind = "profile_updated";
+  let updatedPhaseLabels: string[] = [];
 
   const profileRow = await c.env.DB.prepare("SELECT * FROM cycle_profiles WHERE couple_id = ?")
     .bind(coupleId)
@@ -1925,10 +2008,14 @@ app.post("/api/cycle/period-action", async (c) => {
 
     await recomputeCycleStatsFromPeriods(c.env.DB, coupleId, user.id);
     // Clear manual upcoming override because the period has now started!
+    // If this is a BRAND-NEW period episode (not shifting within ±4 days), reset stale phase overrides from the previous cycle.
+    const nextOverridesJson = nearby
+      ? String(profileRow?.phase_overrides_json || "{}")
+      : "{}";
     await c.env.DB.prepare(
-      `UPDATE cycle_profiles SET expected_next_override = '', period_is_active = 1, last_period_end = '', cycle_factors_json = ?, updated_at = ? WHERE couple_id = ?`,
+      `UPDATE cycle_profiles SET expected_next_override = '', period_is_active = 1, last_period_end = '', cycle_factors_json = ?, phase_overrides_json = ?, updated_at = ? WHERE couple_id = ?`,
     )
-      .bind(factorsJson, now, coupleId)
+      .bind(factorsJson, nextOverridesJson, now, coupleId)
       .run();
   } else if (action === "end_period") {
     eventKind = "period_ended";
@@ -1945,10 +2032,16 @@ app.post("/api/cycle/period-action", async (c) => {
         .bind(safeEnd, pDays, String(latest.id))
         .run();
       await recomputeCycleStatsFromPeriods(c.env.DB, coupleId, user.id);
+      const curOv = parsePhaseOverrides(profileRow?.phase_overrides_json);
+      curOv.menstrualStage = "";
+      if (curOv.currentPhase === "MENSTRUAL") {
+        curOv.currentPhase = "";
+        curOv.currentPhaseSetDate = "";
+      }
       await c.env.DB.prepare(
-        `UPDATE cycle_profiles SET last_period_end = ?, period_is_active = 0, updated_at = ? WHERE couple_id = ?`,
+        `UPDATE cycle_profiles SET last_period_end = ?, period_is_active = 0, phase_overrides_json = ?, updated_at = ? WHERE couple_id = ?`,
       )
-        .bind(safeEnd, now, coupleId)
+        .bind(safeEnd, JSON.stringify(curOv), now, coupleId)
         .run();
     }
   } else if (action === "reopen_period") {
@@ -2023,6 +2116,163 @@ app.post("/api/cycle/period-action", async (c) => {
           .run();
       }
     }
+  } else if (action === "update_phases") {
+    eventKind = "phases_updated";
+    const existingOv = parsePhaseOverrides(profileRow?.phase_overrides_json);
+    const incoming = body.phaseOverrides || {};
+    const merged: CyclePhaseOverridesDto = { ...existingOv };
+
+    const applyDate = (key: keyof CyclePhaseOverridesDto, label: string) => {
+      if (Object.prototype.hasOwnProperty.call(incoming, key)) {
+        const clean = sanitizeIsoDate(incoming[key]);
+        if (clean !== existingOv[key] && clean) updatedPhaseLabels.push(label);
+        merged[key] = clean;
+      }
+    };
+
+    applyDate("follicularStart", "Nang trứng");
+    applyDate("fertileStart", "Dễ thụ thai");
+    applyDate("fertileEnd", "Dễ thụ thai");
+    applyDate("ovulationDate", "Rụng trứng");
+    applyDate("lutealStart", "Hoàng thể");
+    applyDate("pmsStart", "Tiền kỳ (PMS)");
+
+    // Ensure fertileEnd is never before fertileStart if both specified
+    if (merged.fertileStart && merged.fertileEnd && isoDaysDiff(merged.fertileStart, merged.fertileEnd) < 0) {
+      merged.fertileEnd = merged.fertileStart;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(incoming, "currentPhase")) {
+      const cp = String(incoming.currentPhase || "").trim().toUpperCase();
+      merged.currentPhase = VALID_CYCLE_PHASES.has(cp) ? cp : "";
+      merged.currentPhaseSetDate = merged.currentPhase ? todayIso() : "";
+      if (merged.currentPhase && merged.currentPhase !== existingOv.currentPhase) {
+        const phaseViMap: Record<string, string> = {
+          MENSTRUAL: "Ngày đèn đỏ",
+          FOLLICULAR: "Nang trứng",
+          FERTILE: "Dễ thụ thai",
+          OVULATION: "Rụng trứng",
+          LUTEAL: "Hoàng thể",
+          PMS: "Tiền kỳ (PMS)",
+        };
+        updatedPhaseLabels.push(phaseViMap[merged.currentPhase] || merged.currentPhase);
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(incoming, "menstrualStage")) {
+      const ms = String(incoming.menstrualStage || "").trim().toLowerCase();
+      merged.menstrualStage = VALID_MENSTRUAL_STAGES.has(ms) ? ms : "";
+      if (merged.menstrualStage && merged.menstrualStage !== existingOv.menstrualStage) {
+        updatedPhaseLabels.push("Diễn biến kỳ kinh");
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(incoming, "ovulationSignal")) {
+      const os = String(incoming.ovulationSignal || "").trim().toLowerCase();
+      merged.ovulationSignal = VALID_OVULATION_SIGNALS.has(os) ? os : "";
+    }
+    if (Object.prototype.hasOwnProperty.call(incoming, "note")) {
+      merged.note = String(incoming.note || "").trim().slice(0, 200);
+    }
+
+    updatedPhaseLabels = Array.from(new Set(updatedPhaseLabels));
+
+    // Also allow updating menstrual period start/end/active & upcoming period in the same single save!
+    const currentStart = sanitizeIsoDate(profileRow?.last_period_start) || isoAddDays(todayIso(), -12);
+    const nextStart = body.lastPeriodStart !== undefined ? sanitizeIsoDate(body.lastPeriodStart) || currentStart : currentStart;
+    const nextEnd = body.lastPeriodEnd !== undefined ? sanitizeIsoDate(body.lastPeriodEnd) : String(profileRow?.last_period_end || "");
+    const safeEnd = nextEnd && isoDaysDiff(nextStart, nextEnd) >= 0 ? nextEnd : "";
+    const nextActive =
+      body.periodIsActive !== undefined
+        ? body.periodIsActive
+          ? 1
+          : 0
+        : safeEnd === "" && body.lastPeriodEnd !== undefined
+          ? 1
+          : Number(profileRow?.period_is_active ?? 0);
+    const nextExpected =
+      body.expectedDate !== undefined
+        ? sanitizeIsoDate(body.expectedDate)
+        : String(profileRow?.expected_next_override || "");
+    if (body.expectedDate !== undefined && nextExpected && nextExpected !== String(profileRow?.expected_next_override || "")) {
+      updatedPhaseLabels.push("Dự kiến kỳ tới");
+    }
+    const nextFactorsJson =
+      body.factors !== undefined
+        ? JSON.stringify(body.factors.map(String))
+        : String(profileRow?.cycle_factors_json || "[]");
+    const nextIrr =
+      body.irregularMode !== undefined
+        ? body.irregularMode
+          ? 1
+          : 0
+        : Number(profileRow?.irregular_mode ?? 1);
+
+    // Sync latest cycle_periods row if start/end changed
+    if (body.lastPeriodStart !== undefined || body.lastPeriodEnd !== undefined) {
+      const latest = await c.env.DB.prepare(
+        `SELECT * FROM cycle_periods WHERE couple_id = ? ORDER BY start_date DESC LIMIT 1`,
+      )
+        .bind(coupleId)
+        .first<Record<string, unknown>>();
+      const pDays = safeEnd ? Math.min(14, Math.max(1, isoDaysDiff(nextStart, safeEnd) + 1)) : 0;
+      if (latest) {
+        await c.env.DB.prepare(
+          `UPDATE cycle_periods SET start_date = ?, end_date = ?, period_length_days = ? WHERE id = ?`,
+        )
+          .bind(nextStart, safeEnd, pDays, String(latest.id))
+          .run();
+      } else {
+        await c.env.DB.prepare(
+          `INSERT OR IGNORE INTO cycle_periods (id, couple_id, start_date, end_date, cycle_length_days, period_length_days, factors_json, note, created_at)
+           VALUES (?, ?, ?, ?, 0, ?, ?, '', ?)`,
+        )
+          .bind(generateId(), coupleId, nextStart, safeEnd, pDays, nextFactorsJson, now)
+          .run();
+      }
+      await recomputeCycleStatsFromPeriods(c.env.DB, coupleId, user.id);
+    }
+
+    await c.env.DB.prepare(
+      `UPDATE cycle_profiles
+       SET last_period_start = ?, last_period_end = ?, period_is_active = ?, expected_next_override = ?, cycle_factors_json = ?, irregular_mode = ?, phase_overrides_json = ?, updated_at = ?
+       WHERE couple_id = ?`,
+    )
+      .bind(nextStart, safeEnd, nextActive, nextExpected, nextFactorsJson, nextIrr, JSON.stringify(merged), now, coupleId)
+      .run();
+
+    // Optionally sync today's flow level log if she chose a menstrual bleeding sub-stage
+    if (body.todayFlowLevel !== undefined) {
+      const fLv = Math.min(5, Math.max(0, Number(body.todayFlowLevel)));
+      const tIso = todayIso();
+      const exLog = await c.env.DB.prepare(
+        `SELECT * FROM cycle_logs WHERE couple_id = ? AND log_date = ? ORDER BY created_at DESC LIMIT 1`,
+      )
+        .bind(coupleId, tIso)
+        .first<Record<string, unknown>>();
+      if (exLog) {
+        await c.env.DB.prepare(`UPDATE cycle_logs SET flow_level = ?, created_at = ? WHERE id = ?`)
+          .bind(fLv, now, String(exLog.id))
+          .run();
+      } else if (fLv > 0) {
+        await c.env.DB.prepare(
+          `INSERT INTO cycle_logs (id, couple_id, log_date, flow_level, pain_level, symptoms_json, mood_tags_json, factors_json, water_cups, pad_changes, note, created_at)
+           VALUES (?, ?, ?, ?, 0, '[]', '[]', ?, 0, 0, '', ?)`,
+        )
+          .bind(generateId(), coupleId, tIso, fLv, nextFactorsJson, now)
+          .run();
+      }
+    }
+  } else if (action === "reset_phases") {
+    eventKind = "phases_reset";
+    if (profileRow) {
+      const clearUpcoming = body.resetUpcoming === true;
+      await c.env.DB.prepare(
+        clearUpcoming
+          ? `UPDATE cycle_profiles SET phase_overrides_json = '{}', expected_next_override = '', updated_at = ? WHERE couple_id = ?`
+          : `UPDATE cycle_profiles SET phase_overrides_json = '{}', updated_at = ? WHERE couple_id = ?`,
+      )
+        .bind(now, coupleId)
+        .run();
+    }
   } else if (action === "delete_period" && body.periodId) {
     eventKind = "period_deleted";
     await c.env.DB.prepare(`DELETE FROM cycle_periods WHERE id = ? AND couple_id = ?`)
@@ -2039,7 +2289,9 @@ app.post("/api/cycle/period-action", async (c) => {
       type: "cycle_updated",
       senderId: user.id,
       timestamp: now,
-      payload: full.profile ? { ...full.profile, eventKind } : { eventKind },
+      payload: full.profile
+        ? { ...full.profile, eventKind, updatedPhaseLabels }
+        : { eventKind, updatedPhaseLabels },
     }),
   );
   return c.json(full);
@@ -2125,7 +2377,8 @@ app.post("/api/cycle/ai-assist", async (c) => {
     if (lines.length > 0) logsText = lines.join("\n");
   }
 
-  // Accurate irregular-aware cycle day & phase (NEVER wraps back to Day 1 when period is late!)
+  // Accurate irregular-aware cycle day & phase honoring per-phase overrides (NEVER wraps back to Day 1 when period is late!)
+  const phaseOv = profile ? parsePhaseOverrides(profile.phase_overrides_json) : emptyPhaseOverrides();
   const diffDays = Math.max(0, isoDaysDiff(lastPeriodStart, todayStr));
   const cycleDay = diffDays + 1;
   const expectedNextIso =
@@ -2141,23 +2394,59 @@ app.post("/api/cycle/ai-assist", async (c) => {
   const isLate = !isBleedingNow && daysUntilNextRaw < 0;
   const lateDays = isLate ? -daysUntilNextRaw : 0;
   const daysUntilNext = Math.max(0, daysUntilNextRaw);
-  const ovulationDay = Math.max(periodLength + 2, cycleLength - lutealLength);
+  const defaultOvIso = isoAddDays(expectedNextIso, -lutealLength);
+  const effOvIso =
+    phaseOv.ovulationDate && isoDaysDiff(lastPeriodStart, phaseOv.ovulationDate) >= 0
+      ? phaseOv.ovulationDate
+      : defaultOvIso;
+  const effFertileStartIso =
+    phaseOv.fertileStart && isoDaysDiff(lastPeriodStart, phaseOv.fertileStart) >= 0
+      ? phaseOv.fertileStart
+      : isoAddDays(effOvIso, -5);
+  const effFertileEndIso =
+    phaseOv.fertileEnd && isoDaysDiff(effFertileStartIso, phaseOv.fertileEnd) >= 0
+      ? phaseOv.fertileEnd
+      : isoAddDays(effOvIso, 1);
+  const effPmsStartIso =
+    phaseOv.pmsStart && isoDaysDiff(lastPeriodStart, phaseOv.pmsStart) >= 0
+      ? phaseOv.pmsStart
+      : isoAddDays(expectedNextIso, -5);
 
-  const phase = isBleedingNow
-    ? "Kỳ hành kinh"
-    : isLate
-      ? `Đang trễ kỳ ${lateDays} ngày (chờ kỳ kinh tới)`
-      : cycleDay < ovulationDay - 3
-        ? "Giai đoạn nang trứng"
-        : cycleDay <= ovulationDay + 1
-          ? "Cửa sổ rụng trứng"
-          : "Giai đoạn hoàng thể (PMS)";
+  const phaseNameVi: Record<string, string> = {
+    MENSTRUAL: "Kỳ hành kinh",
+    FOLLICULAR: "Giai đoạn nang trứng",
+    FERTILE: "Cửa sổ dễ thụ thai",
+    OVULATION: "Ngày rụng trứng",
+    LUTEAL: "Giai đoạn hoàng thể",
+    PMS: "Tiền kinh nguyệt (PMS)",
+  };
+  const phase = phaseOv.currentPhase && phaseNameVi[phaseOv.currentPhase]
+    ? `${phaseNameVi[phaseOv.currentPhase]} (đã tự cập nhật)`
+    : isBleedingNow
+      ? "Kỳ hành kinh"
+      : isLate
+        ? `Đang trễ kỳ ${lateDays} ngày (chờ kỳ kinh tới)`
+        : todayStr === effOvIso
+          ? "Ngày rụng trứng"
+          : isoDaysDiff(effFertileStartIso, todayStr) >= 0 && isoDaysDiff(todayStr, effFertileEndIso) >= 0
+            ? "Cửa sổ dễ thụ thai"
+            : isoDaysDiff(effPmsStartIso, todayStr) >= 0 && isoDaysDiff(todayStr, expectedNextIso) < 0
+              ? "Giai đoạn hoàng thể (PMS)"
+              : isoDaysDiff(todayStr, effFertileStartIso) > 0
+                ? "Giai đoạn nang trứng"
+                : "Giai đoạn hoàng thể";
+
+  const customPhaseNotes: string[] = [];
+  if (phaseOv.ovulationDate) customPhaseNotes.push(`Rụng trứng ${phaseOv.ovulationDate}`);
+  if (phaseOv.fertileStart || phaseOv.fertileEnd) customPhaseNotes.push(`Dễ thụ thai ${effFertileStartIso}–${effFertileEndIso}`);
+  if (phaseOv.pmsStart) customPhaseNotes.push(`PMS từ ${phaseOv.pmsStart}`);
+  const customNoteStr = customPhaseNotes.length > 0 ? ` • Mốc tự chỉnh: ${customPhaseNotes.join(", ")}` : "";
 
   const factorSummary =
     activeFactors.length > 0 ? ` • Yếu tố ảnh hưởng: ${activeFactors.join(", ")}` : "";
   const summary = isLate
-    ? `Ngày thứ ${cycleDay} • Trễ ${lateDays} ngày so với dự kiến (${expectedNextIso}, dao động ±${variationDays} ngày)${factorSummary}`
-    : `Ngày ${cycleDay}/${cycleLength} (±${variationDays} ngày) • ${phase} • Dự kiến kỳ tới: ${expectedNextIso} (còn ~${daysUntilNext} ngày)${factorSummary}`;
+    ? `Ngày thứ ${cycleDay} • Trễ ${lateDays} ngày so với dự kiến (${expectedNextIso}, dao động ±${variationDays} ngày)${customNoteStr}${factorSummary}`
+    : `Ngày ${cycleDay}/${cycleLength} (±${variationDays} ngày) • ${phase} • Dự kiến kỳ tới: ${expectedNextIso} (còn ~${daysUntilNext} ngày)${customNoteStr}${factorSummary}`;
 
   // Optional live Gemini call if GEMINI_API_KEY is configured in Worker secrets
   const geminiKey = (c.env as unknown as Record<string, string | undefined>).GEMINI_API_KEY;

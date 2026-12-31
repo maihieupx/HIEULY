@@ -478,6 +478,8 @@ fun HomeScreen(
                     Text(
                         text = when {
                             cyclePred == null -> "Chưa thiết lập lịch chu kỳ"
+                            cyclePred.hasManualPhaseOverride ->
+                                "Ngày ${cyclePred.currentDayOfCycle} • ${cyclePred.phase.titleVi} (tự cập nhật)"
                             cyclePred.isCurrentlyBleeding ->
                                 "Ngày thứ ${cyclePred.currentPeriodDay} kỳ kinh • ${cyclePred.phase.titleVi}"
                             cyclePred.isDueToday ->
