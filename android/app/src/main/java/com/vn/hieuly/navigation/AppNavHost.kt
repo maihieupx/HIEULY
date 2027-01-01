@@ -119,7 +119,8 @@ fun AppNavHost(
     // System Back gesture / hardware Back support across all sub-screens & dock tabs
     BackHandler(enabled = session.user != null && session.couple != null && currentRoute != "home") {
         currentRoute = when (currentRoute) {
-            "daily_question", "memories", "events", "wheel", "pet", "wellness", "wishlist" -> "extras"
+            "daily_question", "memories", "events", "wheel", "wellness", "wishlist" -> "extras"
+            "pet" -> "home"
             "widgets" -> "settings"
             else -> "home"
         }
@@ -192,7 +193,8 @@ fun AppNavHost(
 
     val dockTabs = remember { bottomTabs.map { DockTabItem(it.icon, it.label) } }
     val selectedTabIndex = when (currentRoute) {
-        "daily_question", "memories", "events", "wheel", "pet", "wellness", "wishlist" -> 2 // Tiện ích
+        "daily_question", "memories", "events", "wheel", "wellness", "wishlist" -> 2 // Tiện ích
+        "pet" -> 0 // Trang chủ
         else -> bottomTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     }
 
@@ -315,7 +317,7 @@ fun AppNavHost(
                             onBack = { currentRoute = "extras" }
                         )
                         "pet" -> CouplePetScreen(
-                            onBack = { currentRoute = "extras" }
+                            onBack = { currentRoute = "home" }
                         )
                         "wellness" -> WellnessScreen(
                             user = user,

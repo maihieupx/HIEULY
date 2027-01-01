@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MarkEmailRead
-import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Icon
@@ -100,10 +99,9 @@ fun CoupleHubScreen(
         prefs.edit().putString("layout_mode", next.key).apply()
     }
 
-    // Pet stands first in Tiện ích (Note is now on the main bottom dock; dead Box Chat removed)
+    // Balanced 6-tile grid (Pet moved to Home screen for easy 1-tap access)
     val tiles = remember {
         listOf(
-            HubTile("pet", "Thú cưng", "Chăm sóc & chơi cùng Mèo Tom", Icons.Rounded.Pets, Color(0xFFF59E0B)),
             HubTile("wishlist", "Wishlist", "Món đồ mong muốn của hai bạn", Icons.Rounded.CardGiftcard, Color(0xFFF43F5E)),
             HubTile("daily_question", "Câu hỏi mỗi ngày", "Cùng trả lời để mở khóa", Icons.Rounded.MarkEmailRead, Color(0xFFDB2777)),
             HubTile("memories", "Album kỷ niệm", "Dòng thời gian của 2 đứa", Icons.Rounded.PhotoLibrary, Color(0xFF8B5CF6)),
