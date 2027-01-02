@@ -12,6 +12,7 @@ declare global {
             client_id: string;
             ux_mode?: 'popup' | 'redirect';
             use_fedcm_for_prompt?: boolean;
+            auto_select?: boolean;
             callback: (r: { credential: string }) => void;
           }) => void;
           renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
@@ -27,16 +28,24 @@ export function AuthPage({
   onAuth: (user: UserProfile, couple: CoupleInfo | null, token: string) => void;
 }) {
   const googleBtnRef = useRef<HTMLDivElement>(null);
+  const onAuthRef = useRef(onAuth);
+  onAuthRef.current = onAuth;
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    let initialized = false;
     const tryInit = () => {
+      if (initialized) return true;
       const g = window.google?.accounts?.id;
-      if (!g || !googleBtnRef.current) return false;
+      const container = googleBtnRef.current;
+      if (!g || !container) return false;
+      initialized = true;
       g.initialize({
         client_id: GOOGLE_WEB_CLIENT_ID,
         ux_mode: 'popup',
+        auto_select: false,
         use_fedcm_for_prompt: false,
         callback: async ({ credential }) => {
           setBusy(true);
@@ -44,7 +53,7 @@ export function AuthPage({
           try {
             const res = await api.loginGoogle(credential);
             setToken(res.token);
-            onAuth(res.user, res.couple, res.token);
+            onAuthRef.current(res.user, res.couple, res.token);
           } catch (e) {
             setError(e instanceof Error ? e.message : 'Đăng nhập Google thất bại');
           } finally {
@@ -52,11 +61,13 @@ export function AuthPage({
           }
         },
       });
-      g.renderButton(googleBtnRef.current, {
+      container.innerHTML = '';
+      g.renderButton(container, {
         theme: 'outline',
         size: 'large',
         shape: 'pill',
         text: 'signin_with',
+        locale: 'vi',
         width: 280,
       });
       return true;
@@ -64,10 +75,10 @@ export function AuthPage({
     if (!tryInit()) {
       const id = window.setInterval(() => {
         if (tryInit()) window.clearInterval(id);
-      }, 400);
+      }, 250);
       return () => window.clearInterval(id);
     }
-  }, [onAuth]);
+  }, []);
 
   return (
     <div className="min-h-screen flex items-center justify-center p-5">
@@ -85,7 +96,7 @@ export function AuthPage({
         </div>
 
         <div className="flex flex-col items-center gap-3 pt-1">
-          <div ref={googleBtnRef} className="min-h-[44px] flex items-center justify-center" />
+          <div ref={googleBtnRef} className="min-h-[44px] flex items-center justify-center relative z-10" />
           {busy && (
             <p className="text-xs font-semibold text-violet-700 dark:text-violet-300">
               Đang xác thực tài khoản Google...
