@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +66,7 @@ private val bottomTabs = listOf(
     NavTab("home", "Trang chủ", Icons.Rounded.Home),
     NavTab("mood", "Tâm trạng", Icons.Rounded.Mood),
     NavTab("extras", "Tiện ích", Icons.Rounded.AutoAwesome),
-    NavTab("screen_note", "Note", Icons.Rounded.Brush),
+    NavTab("pet", "Thú cưng", Icons.Rounded.Pets),
     NavTab("cycle", "Chu kỳ", Icons.Rounded.CalendarMonth),
 )
 
@@ -96,7 +96,7 @@ fun AppNavHost(
     val mountedPrimaryTabs = remember {
         mutableStateMapOf<String, Boolean>().apply {
             put("home", true)
-            if (initialRoute in setOf("mood", "extras", "screen_note", "cycle")) {
+            if (initialRoute in setOf("mood", "extras", "pet", "cycle")) {
                 put(initialRoute, true)
             }
         }
@@ -109,7 +109,7 @@ fun AppNavHost(
     // Pre-warm remaining primary dock tabs quietly in idle frames right after launch so even the VERY FIRST tap is instant!
     LaunchedEffect(session.token, session.couple?.id) {
         if (session.token.isNotBlank() && session.couple != null) {
-            listOf("mood", "extras", "screen_note", "cycle").forEach { tabRoute ->
+            listOf("mood", "extras", "pet", "cycle").forEach { tabRoute ->
                 kotlinx.coroutines.delay(140L)
                 mountedPrimaryTabs[tabRoute] = true
             }
@@ -120,7 +120,7 @@ fun AppNavHost(
     BackHandler(enabled = session.user != null && session.couple != null && currentRoute != "home") {
         currentRoute = when (currentRoute) {
             "daily_question", "memories", "events", "wheel", "wellness", "wishlist" -> "extras"
-            "pet" -> "home"
+            "screen_note" -> "home"
             "widgets" -> "settings"
             else -> "home"
         }
@@ -145,7 +145,7 @@ fun AppNavHost(
     }
 
     LaunchedEffect(currentRoute) {
-        if (currentRoute in setOf("home", "mood", "extras", "screen_note", "cycle")) {
+        if (currentRoute in setOf("home", "mood", "extras", "pet", "cycle")) {
             mountedPrimaryTabs[currentRoute] = true
         }
         routeBackdropTick = (routeBackdropTick + 17f) % 10000f
@@ -194,7 +194,7 @@ fun AppNavHost(
     val dockTabs = remember { bottomTabs.map { DockTabItem(it.icon, it.label) } }
     val selectedTabIndex = when (currentRoute) {
         "daily_question", "memories", "events", "wheel", "wellness", "wishlist" -> 2 // Tiện ích
-        "pet" -> 0 // Trang chủ
+        "screen_note" -> 0 // Trang chủ
         else -> bottomTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     }
 
@@ -245,12 +245,12 @@ fun AppNavHost(
                     )
                 }
                 else -> {
-                    val isPrimaryTab = currentRoute in setOf("home", "mood", "extras", "screen_note", "cycle")
+                    val isPrimaryTab = currentRoute in setOf("home", "mood", "extras", "pet", "cycle")
 
                     // Keep-Alive Primary Bottom-Dock Tabs: 0.00ms draw/pointer cost when hidden, <1ms switch when selected!
                     if (mountedPrimaryTabs["home"] == true) {
                         KeepAliveTabSlot(active = currentRoute == "home" || (!isPrimaryTab && currentRoute !in setOf(
-                            "wishlist", "daily_question", "memories", "events", "wheel", "pet", "wellness", "widgets", "settings"
+                            "wishlist", "daily_question", "memories", "events", "wheel", "screen_note", "wellness", "widgets", "settings"
                         ))) {
                             HomeScreen(
                                 user = user,
@@ -276,11 +276,9 @@ fun AppNavHost(
                             )
                         }
                     }
-                    if (mountedPrimaryTabs["screen_note"] == true) {
-                        KeepAliveTabSlot(active = currentRoute == "screen_note") {
-                            ScreenNoteScreen(
-                                user = user,
-                                couple = couple,
+                    if (mountedPrimaryTabs["pet"] == true) {
+                        KeepAliveTabSlot(active = currentRoute == "pet") {
+                            CouplePetScreen(
                                 onBack = { currentRoute = "home" }
                             )
                         }
@@ -316,7 +314,9 @@ fun AppNavHost(
                         "wheel" -> SpinWheelScreen(
                             onBack = { currentRoute = "extras" }
                         )
-                        "pet" -> CouplePetScreen(
+                        "screen_note" -> ScreenNoteScreen(
+                            user = user,
+                            couple = couple,
                             onBack = { currentRoute = "home" }
                         )
                         "wellness" -> WellnessScreen(

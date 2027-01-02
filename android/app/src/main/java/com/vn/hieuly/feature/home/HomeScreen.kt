@@ -150,32 +150,6 @@ fun HomeScreen(
         effectiveCycleProfile?.let { CycleCalculator.predict(it, effectiveCyclePeriods, today) }
     }
 
-    // Live Couple Pet summary (0ms from RAM cache / widget prefs, synced realtime on "pet_updated")
-    var petState by remember { mutableStateOf(container.cachedPet) }
-    val fallbackPet = remember(context) {
-        com.vn.hieuly.feature.extras.WidgetStore.getPetSummary(context)
-    }
-    LaunchedEffect(couple.id) {
-        if (petState == null) {
-            container.api.getPet().onSuccess { resp ->
-                container.cachedPet = resp.pet
-                container.cachedPetLogs = resp.logs
-                petState = resp.pet
-            }
-        }
-    }
-    LaunchedEffect(Unit) {
-        container.realtime.events.collect { env ->
-            if (env.type == "pet_updated") {
-                container.api.getPet().onSuccess { resp ->
-                    container.cachedPet = resp.pet
-                    container.cachedPetLogs = resp.logs
-                    petState = resp.pet
-                }
-            }
-        }
-    }
-
     val myNick = couple.myCoupleNickname(user.id)
     val partnerNick = couple.partnerCoupleNickname(user.id)
 
@@ -541,15 +515,24 @@ fun HomeScreen(
             }
         }
 
-        // 3. Thú cưng (tách riêng bên dưới lịch chu kỳ để dễ nhấn)
-        val petName = petState?.petName?.ifBlank { fallbackPet.first } ?: fallbackPet.first
-        val petAge = petState?.age ?: fallbackPet.second
-        val petStage = petState?.ageStage?.ifBlank { fallbackPet.third } ?: fallbackPet.third
-        val petStreak = petState?.streakDays ?: fallbackPet.fourth
+        // 3. Note (thế chỗ Thú cưng — tách riêng bên dưới lịch chu kỳ để dễ nhấn)
+        val noteTimeFmt = remember { SimpleDateFormat("HH:mm • dd/MM", Locale.getDefault()) }
+        val latestNoteTitle = if (session.latestNoteAuthor.isNotBlank()) {
+            "Note • ${session.latestNoteAuthor}"
+        } else {
+            "Note"
+        }
+        val latestNoteSubtitle = when {
+            session.latestNoteTime > 0L && session.latestNoteCaption.isNotBlank() ->
+                "${session.latestNoteCaption} (${noteTimeFmt.format(Date(session.latestNoteTime))})"
+            session.latestNoteTime > 0L ->
+                "Vừa gửi nét vẽ mới lúc ${noteTimeFmt.format(Date(session.latestNoteTime))}"
+            else -> "Vẽ tay gửi lời nhắn lên màn hình $partnerNick"
+        }
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 24.dp,
-            onClick = { onNavigate("pet") }
+            onClick = { onNavigate("screen_note") }
         ) {
             Row(
                 modifier = Modifier.padding(16.dp),
@@ -560,20 +543,20 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(46.dp)
                         .background(
-                            Color(0xFFF59E0B).copy(alpha = 0.16f),
+                            Color(0xFF2563EB).copy(alpha = 0.16f),
                             CircleShape
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Default.Pets,
-                        contentDescription = "Thú cưng",
-                        tint = Color(0xFFF59E0B)
+                        Icons.Default.Brush,
+                        contentDescription = "Note",
+                        tint = Color(0xFF2563EB)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Thú cưng • $petName",
+                        text = latestNoteTitle,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = palette.textPrimary,
@@ -581,42 +564,20 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(2.dp))
-                    val petSubtitle = when {
-                        petState == null -> "$petAge tuổi • $petStage • Chạm để chăm sóc"
-                        petState!!.isSleeping -> "$petAge tuổi • $petStage • Đang ngủ 😴"
-                        else -> "$petAge tuổi • $petStage • No ${petState!!.hunger}% • Vui ${petState!!.happiness}%"
-                    }
                     Text(
-                        text = petSubtitle,
+                        text = latestNoteSubtitle,
                         fontSize = 12.sp,
                         color = palette.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0xFFF59E0B).copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "🔥 $petStreak",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFEA580C)
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                        contentDescription = null,
-                        tint = palette.textSecondary.copy(alpha = 0.6f),
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = palette.textSecondary.copy(alpha = 0.6f),
+                    modifier = Modifier.size(13.dp)
+                )
             }
         }
     }
