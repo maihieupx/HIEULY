@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Heart, Sparkles } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import { api, GOOGLE_WEB_CLIENT_ID, setToken } from '../lib/api';
 import type { CoupleInfo, UserProfile } from '../lib/types';
 
@@ -8,7 +8,12 @@ declare global {
     google?: {
       accounts?: {
         id?: {
-          initialize: (cfg: { client_id: string; callback: (r: { credential: string }) => void }) => void;
+          initialize: (cfg: {
+            client_id: string;
+            ux_mode?: 'popup' | 'redirect';
+            use_fedcm_for_prompt?: boolean;
+            callback: (r: { credential: string }) => void;
+          }) => void;
           renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
         };
       };
@@ -22,8 +27,6 @@ export function AuthPage({
   onAuth: (user: UserProfile, couple: CoupleInfo | null, token: string) => void;
 }) {
   const googleBtnRef = useRef<HTMLDivElement>(null);
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -33,6 +36,8 @@ export function AuthPage({
       if (!g || !googleBtnRef.current) return false;
       g.initialize({
         client_id: GOOGLE_WEB_CLIENT_ID,
+        ux_mode: 'popup',
+        use_fedcm_for_prompt: false,
         callback: async ({ credential }) => {
           setBusy(true);
           setError('');
@@ -64,22 +69,6 @@ export function AuthPage({
     }
   }, [onAuth]);
 
-  async function handleDemoLogin(e: React.FormEvent) {
-    e.preventDefault();
-    if (!email.trim()) return;
-    setBusy(true);
-    setError('');
-    try {
-      const res = await api.loginDemo(email.trim(), name.trim() || email.split('@')[0], name.trim());
-      setToken(res.token);
-      onAuth(res.user, res.couple, res.token);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Đăng nhập thất bại');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="min-h-screen flex items-center justify-center p-5">
       <div className="hly-glass rounded-[32px] p-8 w-full max-w-[400px] text-center space-y-6">
@@ -91,47 +80,18 @@ export function AuthPage({
             HIEULY
           </h1>
           <p className="text-sm text-violet-900/70 dark:text-violet-100/75">
-            Không gian riêng tư 2 người — đồng bộ tức thì giữa Web &amp; App Android
+            Không gian riêng tư 2 người
           </p>
         </div>
 
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-3 pt-1">
           <div ref={googleBtnRef} className="min-h-[44px] flex items-center justify-center" />
-          <p className="text-[11px] text-violet-900/55 dark:text-violet-200/55 leading-relaxed">
-            Nếu nút Google báo lỗi domain mới, hãy thêm link web này vào Google Cloud OAuth Authorized JavaScript Origins hoặc dùng đăng nhập email bên dưới.
-          </p>
+          {busy && (
+            <p className="text-xs font-semibold text-violet-700 dark:text-violet-300">
+              Đang xác thực tài khoản Google...
+            </p>
+          )}
         </div>
-
-        <div className="flex items-center gap-3 text-xs text-violet-900/50 dark:text-violet-200/50">
-          <div className="flex-1 h-px bg-violet-900/15 dark:bg-white/15" />
-          <span className="flex items-center gap-1"><Sparkles className="w-3.5 h-3.5" /> Đăng nhập nhanh</span>
-          <div className="flex-1 h-px bg-violet-900/15 dark:bg-white/15" />
-        </div>
-
-        <form onSubmit={handleDemoLogin} className="space-y-3 text-left">
-          <input
-            type="email"
-            required
-            placeholder="Email (ví dụ: hieu@hieuly.app)"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-2xl px-4 py-3 text-sm bg-white/70 dark:bg-white/10 border border-white/80 dark:border-white/15 outline-none focus:ring-2 focus:ring-violet-500"
-          />
-          <input
-            type="text"
-            placeholder="Tên / biệt danh (tùy chọn)"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-2xl px-4 py-3 text-sm bg-white/70 dark:bg-white/10 border border-white/80 dark:border-white/15 outline-none focus:ring-2 focus:ring-violet-500"
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-2xl py-3 text-sm font-bold text-white bg-gradient-to-r from-violet-600 to-pink-500 shadow-lg hover:opacity-95 active:scale-[0.98] transition disabled:opacity-50"
-          >
-            {busy ? 'Đang kết nối...' : 'Vào HIEULY Web'}
-          </button>
-        </form>
 
         {error && (
           <p className="text-xs font-semibold text-rose-600 dark:text-rose-300 bg-rose-500/10 rounded-xl px-3 py-2">
