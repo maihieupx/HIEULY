@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+:root {
+  --hly-glass-blur: 18px;
+  --hly-glass-opacity: 0.42;
+  --hly-accent: #7c3aed;
+  --hly-accent-2: #ec4899;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.hly-aurora-bg {
+  background:
+    radial-gradient(60% 45% at 18% 12%, rgba(196, 181, 253, 0.85) 0%, rgba(196, 181, 253, 0) 70%),
+    radial-gradient(55% 45% at 88% 18%, rgba(249, 168, 212, 0.78) 0%, rgba(249, 168, 212, 0) 72%),
+    radial-gradient(60% 50% at 75% 86%, rgba(147, 197, 253, 0.75) 0%, rgba(147, 197, 253, 0) 72%),
+    radial-gradient(55% 50% at 15% 88%, rgba(253, 186, 116, 0.35) 0%, rgba(253, 186, 116, 0) 72%),
+    linear-gradient(155deg, #f3eeff 0%, #fff0f7 48%, #edf2ff 100%);
+}
+
+.hly-aurora-dark {
+  background:
+    radial-gradient(55% 45% at 15% 15%, rgba(109, 40, 217, 0.55) 0%, rgba(109, 40, 217, 0) 72%),
+    radial-gradient(55% 45% at 85% 20%, rgba(190, 24, 93, 0.42) 0%, rgba(190, 24, 93, 0) 72%),
+    radial-gradient(60% 55% at 65% 85%, rgba(29, 78, 216, 0.42) 0%, rgba(29, 78, 216, 0) 72%),
+    linear-gradient(160deg, #130b24 0%, #1d1233 50%, #0f172a 100%);
+}
+
+.hly-glass {
+  backdrop-filter: blur(var(--hly-glass-blur)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--hly-glass-blur)) saturate(165%);
+  background-color: rgba(255, 255, 255, var(--hly-glass-opacity));
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  box-shadow:
+    0 10px 32px rgba(76, 58, 122, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+.dark .hly-glass {
+  background-color: rgba(24, 16, 44, calc(var(--hly-glass-opacity) * 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 12px 34px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.hly-glass-dock {
+  backdrop-filter: blur(calc(var(--hly-glass-blur) + 6px)) saturate(185%);
+  -webkit-backdrop-filter: blur(calc(var(--hly-glass-blur) + 6px)) saturate(185%);
+  background-color: rgba(255, 255, 255, calc(var(--hly-glass-opacity) + 0.12));
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 16px 42px rgba(76, 58, 122, 0.2),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+}
+
+.dark .hly-glass-dock {
+  background-color: rgba(24, 16, 44, calc(var(--hly-glass-opacity) + 0.18));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

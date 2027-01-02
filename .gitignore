@@ -11,10 +11,13 @@ android/.kotlin/
 *.jks
 *.keystore
 
-# Backend / Node / Cloudflare
+# Backend / Node / Cloudflare / Web
 backend/node_modules/
 backend/.wrangler/
 backend/.dev.vars
+web/node_modules/
+web/dist/
+web/.vercel/
 .env
 .env.*
 
